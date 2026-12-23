@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 from dark_factory.catalog.agents import Catalogo
 from dark_factory.domain.models import Persona
@@ -92,7 +93,10 @@ class SupervisorSessoes:
         cwd = self.store.raiz / "worktrees"
         cwd.mkdir(exist_ok=True)
         token = self.tokens.emitir(persona.uuid)
-        servidores = {"dark-factory": {"type": "http", "url": f"{self.url_mcp}/{token}"}}
+        servidores: dict[str, dict[str, Any]] = {
+            nome: fabrica.mcps_disponiveis[nome] for nome in persona.mcps if nome in fabrica.mcps_disponiveis
+        }
+        servidores["dark-factory"] = {"type": "http", "url": f"{self.url_mcp}/{token}"}
         return SessaoSpec(persona.uuid, cwd, persona.modelo, arq_contexto, dir_sessao, servidores, retomar_id)
 
     async def _iniciar(self, persona: Persona, mensagem: str, handoff: str | None = None) -> Sessao:

@@ -169,6 +169,18 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         )
 
     @mcp.tool()
+    def designar_habilidades(
+        para: str,
+        ctx: Context,
+        skills: list[str] | None = None,
+        mcps: list[str] | None = None,
+        modo: str = "adicionar",
+    ) -> str:
+        """Chefe designa skills e MCPs a alguém abaixo dele conforme a necessidade da tarefa.
+        modo: 'adicionar', 'remover' ou 'substituir'. MCPs vêm do catálogo da fábrica (ver_minha_equipe)."""
+        return f.designar_habilidades(quem(ctx), para, skills, mcps, modo)
+
+    @mcp.tool()
     def registrar_aprendizado(texto: str, ctx: Context, geral: bool = False) -> str:
         """Grava um aprendizado na sua memória; geral=true também o promove à knowledgebase."""
         return f.registrar_aprendizado(quem(ctx), texto, geral)

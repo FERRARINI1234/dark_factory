@@ -86,6 +86,8 @@ class Fabrica:
     paralelismo_max: int = 6
     teto_gasto_usd: float | None = None
     precos_usd_por_mtok: dict[str, dict[str, float]] = field(default_factory=dict)
+    mcps_disponiveis: dict[str, dict[str, Any]] = field(default_factory=dict)
+    skills_disponiveis: tuple[str, ...] = ()
     descricao: str = ""
 
 

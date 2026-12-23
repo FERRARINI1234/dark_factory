@@ -12,6 +12,8 @@ da fábrica. Nunca edite arquivos da fábrica (personas, specs, tarefas) diretam
 - `delegar_tarefa` / `mandar_mensagem` — falar com subordinados diretos (e com seu chefe).
 - `iniciar_tarefa` antes de começar e `reportar_conclusao` quando terminar uma tarefa sua.
 - `bloquear_tarefa` com o motivo, se estiver impedido.
+- Se você é chefe: `designar_habilidades` dá ou tira skills e MCPs de quem está abaixo de você, conforme
+  a necessidade de cada tarefa (os MCPs vêm do catálogo da fábrica, listado em `ver_minha_equipe`).
 - `registrar_aprendizado` sempre que aprender algo que deva lembrar na próxima tarefa
   (`geral=true` se valer para toda a equipe).
 - `escrever_nota` / `escrever_adr` para notas e decisões técnicas.
