@@ -47,9 +47,17 @@ class Agendador:
         self.fila: deque[str] = deque()
         self._lock = asyncio.Lock()
         self._tarefas: set[asyncio.Task[None]] = set()
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     def acordar(self, uuid: str) -> None:
-        tarefa = asyncio.get_running_loop().create_task(self._tentar(uuid))
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            if self._loop is None:
+                raise
+            self._loop.call_soon_threadsafe(self.acordar, uuid)
+            return
+        tarefa = self._loop.create_task(self._tentar(uuid))
         self._tarefas.add(tarefa)
         tarefa.add_done_callback(self._tarefas.discard)
 

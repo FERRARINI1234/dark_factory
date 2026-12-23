@@ -10,6 +10,7 @@ from dark_factory.mcp_server.server import Tokens
 from dark_factory.mcp_server.tools import FerramentasFabrica, FluxoSpec
 from dark_factory.orchestrator.brakes import Freios
 from dark_factory.orchestrator.events import EventBus
+from dark_factory.orchestrator.intake import Intake
 from dark_factory.orchestrator.mailbox import Mailbox
 from dark_factory.orchestrator.scheduler import Agendador
 from dark_factory.orchestrator.supervisor import SupervisorSessoes
@@ -33,6 +34,7 @@ class Orquestrador:
     supervisor: SupervisorSessoes
     agendador: Agendador
     ferramentas: FerramentasFabrica = field(init=False)
+    intake: Intake = field(init=False)
 
     @classmethod
     def montar(
@@ -58,6 +60,7 @@ class Orquestrador:
         agendador_ref.append(agendador)
         mailbox.ao_entregar = agendador.ao_entregar
         orq = cls(store, eventos, telemetria, tokens, worktrees, integracao, mailbox, freios, supervisor, agendador)
+        orq.intake = Intake(store, mailbox)
         orq.ferramentas = FerramentasFabrica(store, worktrees, integracao, mailbox, fluxo(orq), eventos)
         return orq
 
