@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from dark_factory.store.factory_store import FactoryStore
+
 
 def _run(cwd: Path, *args: str) -> str:
     return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout
@@ -23,3 +25,13 @@ def repo_remoto(tmp_path: Path) -> Path:
     _run(trabalho, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
     _run(trabalho, "git", "push", "-q", "origin", "main")
     return remoto
+
+
+@pytest.fixture
+async def store_api(tmp_path: Path, repo_remoto: Path) -> FactoryStore:
+    from dark_factory.git_svc.worktrees import Worktrees
+    from tests.fakes import fabrica_com_equipe
+
+    s = fabrica_com_equipe(tmp_path / "fab", repo_remoto)
+    await Worktrees(s.raiz).clonar(str(repo_remoto))
+    return s

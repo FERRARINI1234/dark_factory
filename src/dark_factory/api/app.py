@@ -26,15 +26,15 @@ async def _vigiar_demandas(orq: Orquestrador, intervalo: float) -> None:
         await asyncio.sleep(intervalo)
 
 
-def criar_app(orq: Orquestrador, mcp: MCPServer | None = None, intervalo_demandas: float = 2.0) -> FastAPI:
-    """API REST + SSE + UI. Com `mcp`, o lifespan também roda o gerenciador de sessões do MCP;
-    use `com_mcp` para servir /mcp/<token> no mesmo processo."""
+def criar_app(orq: Orquestrador, mcps: tuple[MCPServer, ...] = (), intervalo_demandas: float = 2.0) -> FastAPI:
+    """API REST + SSE + UI. O lifespan roda o gerenciador de sessões de cada MCP em `mcps`;
+    use `com_mcp` para servir /mcp/<token> e /admin/<token> no mesmo processo."""
 
     @contextlib.asynccontextmanager
     async def ciclo(_: FastAPI) -> AsyncIterator[None]:
         vigia = asyncio.create_task(_vigiar_demandas(orq, intervalo_demandas))
         async with contextlib.AsyncExitStack() as pilha:
-            if mcp is not None:
+            for mcp in mcps:
                 await pilha.enter_async_context(mcp.session_manager.run())
             orq.agendador.retomar_todas()
             try:
@@ -55,19 +55,27 @@ def criar_app(orq: Orquestrador, mcp: MCPServer | None = None, intervalo_demanda
 
 
 class Despachante:
-    """Um só servidor: /mcp/... vai para o MCP da fábrica; o resto (e o lifespan) para a API."""
+    """Um só servidor: /mcp/... vai para o MCP da fábrica, /admin/... para o MCP de administração e o
+    resto (e o lifespan) para a API."""
 
-    def __init__(self, api: FastAPI, mcp: ASGIApp) -> None:
+    def __init__(self, api: FastAPI, rotas: dict[str, ASGIApp]) -> None:
         self.api = api
-        self.mcp = mcp
+        self.rotas = rotas
 
     async def __call__(self, scope: Escopo, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and scope["path"].startswith("/mcp/"):
-            await self.mcp(scope, receive, send)
-        else:
-            await self.api(scope, receive, send)
+        if scope["type"] == "http":
+            for prefixo, app in self.rotas.items():
+                if scope["path"].startswith(prefixo + "/"):
+                    await app(scope, receive, send)
+                    return
+        await self.api(scope, receive, send)
 
 
-def com_mcp(orq: Orquestrador, mcp: MCPServer, intervalo_demandas: float = 2.0) -> Despachante:
-    _, asgi_mcp = app_mcp(mcp)
-    return Despachante(criar_app(orq, mcp, intervalo_demandas), asgi_mcp)
+def com_mcp(
+    orq: Orquestrador, mcp: MCPServer, admin: MCPServer | None = None, intervalo_demandas: float = 2.0
+) -> Despachante:
+    rotas: dict[str, ASGIApp] = {"/mcp": app_mcp(mcp, "/mcp")[1]}
+    if admin is not None:
+        rotas["/admin"] = app_mcp(admin, "/admin")[1]
+    servidores = (mcp, admin) if admin is not None else (mcp,)
+    return Despachante(criar_app(orq, servidores, intervalo_demandas), rotas)
