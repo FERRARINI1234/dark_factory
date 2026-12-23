@@ -172,6 +172,37 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
 
 
 @app.command()
+def status(
+    fabrica: OpcFabrica = None,
+    todas: Annotated[bool, typer.Option("--todas", help="Inclui specs já mergeadas.")] = False,
+    spec: Annotated[str | None, typer.Option(help="Mostra as tarefas de uma spec (ex.: SPEC-003).")] = None,
+) -> None:
+    """Panorama da fábrica: situação, equipe, specs em aberto e demandas. Funciona com a fábrica fora do ar."""
+    from dark_factory.admin.panorama import AoVivo, detalhe_spec, panorama
+    from dark_factory.orchestrator.processos import RegistroServe
+
+    store = _fabrica(fabrica)
+    if spec:
+        try:
+            typer.echo(detalhe_spec(store, spec.upper()))
+        except NaoEncontrado:
+            typer.secho(f"A spec {spec} não existe.", fg="red", err=True)
+            raise typer.Exit(1) from None
+        return
+    ao_vivo = None
+    if (ativo := RegistroServe(store.runtime).ativo()) is not None:
+        try:
+            r = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/fabrica", timeout=5).json()
+            personas = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/personas", timeout=5).json()
+            ao_vivo = AoVivo(
+                r["pausada"], r["motivo"], r["custo_total_usd"], {p["uuid"]: p["estado"] for p in personas}
+            )
+        except (httpx.HTTPError, KeyError, ValueError):
+            ao_vivo = None
+    typer.echo(panorama(store, ao_vivo, todas))
+
+
+@app.command()
 def stop(fabrica: OpcFabrica = None) -> None:
     """Para o serve desta fábrica (SIGTERM, com SIGKILL após 15 s) e encerra sessões que tenham sobrado."""
     from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas

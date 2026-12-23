@@ -1,19 +1,22 @@
 from __future__ import annotations
 
 import secrets
+import uuid
 from pathlib import Path
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 
 from dark_factory.admin.fabricas import criar_fabrica
+from dark_factory.admin.panorama import detalhe_spec, panorama
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
+from dark_factory.domain.models import Mensagem, TipoMensagem
 from dark_factory.mcp_server.server import CABECALHO_TOKEN
 from dark_factory.mcp_server.tools import Recusa
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store import registry
-from dark_factory.store.factory_store import FactoryStore, NaoEncontrado
+from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 
 
 def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
@@ -222,6 +225,33 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         d = admin.registrar_demanda(titulo, texto, origem="mcp-admin", prioridade=prioridade)
         orq.intake.entregar_pendentes()
         return f"Demanda registrada ({d.arquivo}) e entregue ao Supervisor."
+
+    @mcp.tool()
+    def admin_status(ctx: Context, todas_as_specs: bool = False) -> str:
+        """Panorama da fábrica: situação, gasto, quem está trabalhando em quê, personas travadas, specs em
+        aberto (com tarefas por status e PR) e demandas esperando. Comece por aqui."""
+        autorizar(ctx)
+        return panorama(orq.store, orq.ao_vivo(), todas_as_specs)
+
+    @mcp.tool()
+    def admin_ver_spec(spec_id: str, ctx: Context) -> str:
+        """Tarefas de uma spec (ex.: SPEC-003): status, responsável, bloqueios, revisão pendente e commits."""
+        autorizar(ctx)
+        try:
+            return detalhe_spec(orq.store, spec_id.upper())
+        except NaoEncontrado as exc:
+            raise Recusa(f"A spec {spec_id} não existe.") from exc
+
+    @mcp.tool()
+    def admin_falar_com_persona(persona: str, texto: str, ctx: Context, urgente: bool = False) -> str:
+        """Manda uma mensagem sua para uma persona (como no chat da UI). Urgente interrompe o turno atual.
+        Para trabalho novo, prefira registrar_demanda: ela chega ao Supervisor e vira spec."""
+        autorizar(ctx)
+        uuid_p = persona_por_ref(persona)
+        orq.mailbox.entregar(
+            Mensagem(str(uuid.uuid4()), "usuario", uuid_p, TipoMensagem.MENSAGEM, texto, agora(), urgente=urgente)
+        )
+        return f"Mensagem entregue a {orq.store.obter_persona(uuid_p).nome}."
 
     @mcp.tool()
     def admin_pausar(ctx: Context) -> str:
