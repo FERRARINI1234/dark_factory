@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from uuid import uuid4
 
-from dark_factory.domain.models import Mensagem
+from dark_factory.domain.models import Mensagem, StatusSpec, StatusTarefa, TipoMensagem
 from dark_factory.orchestrator.brakes import Freios
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.orchestrator.mailbox import Mailbox
-from dark_factory.orchestrator.supervisor import SupervisorSessoes
-from dark_factory.store.factory_store import FactoryStore, NaoEncontrado
+from dark_factory.orchestrator.supervisor import REMETENTE, SupervisorSessoes
+from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 from dark_factory.telemetry.index import Telemetria
 
 
@@ -72,6 +73,43 @@ class Agendador:
     def retomar_todas(self) -> None:
         for p in self.store.listar_personas():
             self.acordar(p.uuid)
+
+    def retomar_apos_reinicio(self) -> None:
+        """No serve: quem tinha trabalho em aberto retoma a própria sessão, com a lista do que está pendente."""
+        for p in self.store.listar_personas():
+            if not p.ativo or self.supervisor.travada(p.uuid):
+                continue
+            pendencias = self._pendencias(p.uuid)
+            estado = self.supervisor.estados.ler(p.uuid)
+            if estado.em_turno and estado.ultima_entrada:
+                pendencias.append(f"o turno em andamento foi interrompido; a entrada era:\n\n{estado.ultima_entrada}")
+            if pendencias or self.mailbox.pendentes(p.uuid):
+                self.supervisor.marcar_para_retomar(p.uuid)
+            if pendencias:
+                lista = "\n".join(f"- {x}" for x in pendencias)
+                self.mailbox.entregar(
+                    Mensagem(
+                        id=str(uuid4()),
+                        de=REMETENTE,
+                        para=p.uuid,
+                        tipo=TipoMensagem.SISTEMA,
+                        texto=f"[dark_factory] A fábrica reiniciou. Retome de onde parou. Suas pendências:\n{lista}",
+                        criada_em=agora(),
+                    )
+                )
+        self.retomar_todas()
+
+    def _pendencias(self, uuid: str) -> list[str]:
+        saida = []
+        for spec in self.store.listar_specs():
+            if spec.status in (StatusSpec.ARQUIVADA, StatusSpec.MERGEADA):
+                continue
+            for t in self.store.listar_tarefas(spec.id):
+                if t.status is StatusTarefa.DOING and t.responsavel == uuid and not t.aguardando_revisao:
+                    saida.append(f'{spec.id}/{t.id} "{t.titulo}" está em andamento com você')
+                elif t.status is StatusTarefa.DOING and t.aguardando_revisao and t.revisor == uuid:
+                    saida.append(f'{spec.id}/{t.id} "{t.titulo}" aguarda a sua revisão (integrar ou devolver)')
+        return saida
 
     async def _tentar(self, uuid: str) -> None:
         async with self._lock:

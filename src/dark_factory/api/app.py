@@ -38,7 +38,7 @@ def criar_app(orq: Orquestrador, mcps: tuple[MCPServer, ...] = (), intervalo_dem
         async with contextlib.AsyncExitStack() as pilha:
             for mcp in mcps:
                 await pilha.enter_async_context(mcp.session_manager.run())
-            orq.agendador.retomar_todas()
+            orq.agendador.retomar_apos_reinicio()
             try:
                 yield
             finally:

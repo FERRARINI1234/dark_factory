@@ -12,6 +12,7 @@ class EstadoSessao:
     sessao_id: str | None = None
     ultima_entrada: str | None = None
     tentativas: int = 0
+    em_turno: bool = False  # True do envio até o fim do turno: se o processo morrer aqui, o turno se perdeu
     travada: bool = False
     motivo: str | None = None
 

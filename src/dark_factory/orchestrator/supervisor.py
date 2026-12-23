@@ -80,11 +80,17 @@ class SupervisorSessoes:
         self.sessoes: dict[str, Sessao] = {}
         self.estados = EstadoSessoes(store.runtime)
         self._retomadas: set[asyncio.Task[None]] = set()
+        self._reabrir: set[str] = set()
         for uuid in self.estados.travadas():
             self.telemetria.personas[uuid].status = "travada"
 
     def travada(self, uuid: str) -> bool:
         return self.estados.ler(uuid).travada
+
+    def marcar_para_retomar(self, uuid: str) -> None:
+        """A próxima sessão desta persona retoma a anterior (sessao_id) em vez de começar do zero."""
+        if self.estados.ler(uuid).sessao_id:
+            self._reabrir.add(uuid)
 
     def ocupada(self, uuid: str) -> bool:
         s = self.sessoes.get(uuid)
@@ -151,10 +157,12 @@ class SupervisorSessoes:
 
     async def enviar(self, uuid: str, texto: str, urgente: bool = False) -> None:
         self._conversa(uuid, "entrada", texto)
-        self.estados.atualizar(uuid, ultima_entrada=texto)
+        self.estados.atualizar(uuid, ultima_entrada=texto, em_turno=True)
         sessao = self.sessoes.get(uuid)
         if sessao is None:
-            await self._iniciar(self.store.obter_persona(uuid), texto)
+            retomar_id = self.estados.ler(uuid).sessao_id if uuid in self._reabrir else None
+            self._reabrir.discard(uuid)
+            await self._iniciar(self.store.obter_persona(uuid), texto, retomar_id=retomar_id)
             return
         if sessao.ocupada and urgente:
             await sessao.adaptador.interrupt(texto)
@@ -300,8 +308,7 @@ class SupervisorSessoes:
         )
         sessao.turno_in = sessao.turno_out = sessao.turno_cache = 0
         sessao.alertada_em = None
-        if self.estados.ler(persona.uuid).tentativas:
-            self.estados.atualizar(persona.uuid, tentativas=0)
+        self.estados.atualizar(persona.uuid, tentativas=0, em_turno=False)
         sessao.turnos += 1
         sessao.ocupada = False
         estado = self.telemetria.personas[persona.uuid]
