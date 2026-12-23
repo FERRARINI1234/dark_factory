@@ -95,7 +95,7 @@ class FluxoDeSpec:
     async def _sincronizar(self, spec: Spec) -> bool:
         """Atualiza a base e rebaseia a integração. Com conflito, abre a tarefa de sincronização e devolve False."""
         base = self.store.carregar_fabrica().branch_base
-        await self.worktrees.atualizar_base(base)
+        await self.integracao.atualizar_base(base)
         r = await self.integracao.sincronizar_com_base(spec.id, base)
         if r.ok:
             return True
@@ -184,7 +184,7 @@ class FluxoDeSpec:
     async def _mergear(self, spec: Spec) -> None:
         base = self.store.carregar_fabrica().branch_base
         try:
-            await self.worktrees.atualizar_base(base)
+            await self.integracao.atualizar_base(base)
             if await self.worktrees.base_avancou(spec.id, base):
                 if not await self._sincronizar(spec) or not await self._gate_de_merge(spec):
                     return

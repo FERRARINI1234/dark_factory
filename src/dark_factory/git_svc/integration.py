@@ -49,6 +49,24 @@ class Integracao:
     def __init__(self, worktrees: Worktrees) -> None:
         self.worktrees = worktrees
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._lock_base = asyncio.Lock()
+
+    async def atualizar_base(self, branch_base: str) -> None:
+        """Fetch da base no clone bare, um de cada vez (fetches simultâneos disputam o lock da ref)."""
+        async with self._lock_base:
+            await self.worktrees.atualizar_base(branch_base)
+
+    async def preparar_executor(self, spec_id: str, branch_base: str, nome: str, manter: bool) -> Path:
+        """Integração da spec (nascendo da base atual) e worktree do executor, sob o lock da spec.
+        Com `manter`, um worktree que já existe fica como está (tarefa devolvida ou retomada)."""
+        async with self._locks[spec_id]:
+            if not self.worktrees.pasta(spec_id, "integracao").exists():
+                await self.atualizar_base(branch_base)
+            await self.worktrees.preparar_integracao(spec_id, branch_base)
+            pasta = self.worktrees.pasta(spec_id, nome)
+            if manter and pasta.exists():
+                return pasta
+            return await self.worktrees.preparar_executor(spec_id, nome)
 
     async def integrar_tarefa(
         self,

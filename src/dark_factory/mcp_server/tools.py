@@ -265,13 +265,9 @@ class FerramentasFabrica:
             self._salvar_tarefa(replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}")
         elif not retomando:
             raise Recusa(f"{tarefa_id} está em {t.status.value}.")
-        fabrica = self.store.carregar_fabrica()
-        if not self.worktrees.pasta(spec_id, "integracao").exists():
-            await self.worktrees.atualizar_base(fabrica.branch_base)
-        await self.worktrees.preparar_integracao(spec_id, fabrica.branch_base)
-        pasta = self.worktrees.pasta(spec_id, _nome_wt(ch))
-        if not (retomando and pasta.exists()):  # tarefa devolvida: o trabalho já feito no worktree fica
-            pasta = await self.worktrees.preparar_executor(spec_id, _nome_wt(ch))
+        base = self.store.carregar_fabrica().branch_base
+        # tarefa devolvida ou retomada: o trabalho já feito no worktree fica
+        pasta = await self.integracao.preparar_executor(spec_id, base, _nome_wt(ch), manter=retomando)
         await self.fluxo.apos_mudanca_de_tarefa(spec_id)
         branch = self.worktrees.branch(spec_id, _nome_wt(ch))
         return f"Tarefa {tarefa_id} em andamento. Trabalhe em: {pasta} (branch {branch})."
