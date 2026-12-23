@@ -7,18 +7,29 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any
+from uuid import uuid4
 
 from dark_factory.catalog.agents import Catalogo
-from dark_factory.domain.models import Persona
+from dark_factory.domain.models import Mensagem, Persona, TipoMensagem
 from dark_factory.mcp_server.server import Tokens
 from dark_factory.orchestrator.context_guard import RETOMADA, GuardaContexto
 from dark_factory.orchestrator.events import EventBus
+from dark_factory.orchestrator.retry import PoliticaDeRetry
+from dark_factory.orchestrator.session_state import EstadoSessoes
 from dark_factory.prompting.compose import ContextoSessao, compor_contexto
 from dark_factory.providers.base import AdapterEvent, ProviderAdapter, SessaoSpec
 from dark_factory.store import jsonl_io
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry import pricing
 from dark_factory.telemetry.index import Telemetria
+
+REMETENTE = "dark_factory"
+AVISO_QUEDA = "[dark_factory] Sua sessão caiu e foi retomada. Continue de onde parou."
+AVISO_DESTRAVADA = "[dark_factory] O dono da fábrica destravou você. Continue de onde parou."
+PEDIDO_STATUS = (
+    "[dark_factory] Seu turno passou do tempo limite. Pare o que estiver fazendo e responda em uma frase: "
+    "em que ponto está e o que falta."
+)
 
 
 class Fase(Enum):
@@ -39,6 +50,7 @@ class Sessao:
     turno_out: int = 0
     turno_cache: int = 0
     turno_desde: datetime | None = None
+    alertada_em: datetime | None = None
     consumidor: asyncio.Task[None] | None = field(default=None, repr=False)
 
 
@@ -55,6 +67,7 @@ class SupervisorSessoes:
         telemetria: Telemetria,
         eventos: EventBus,
         ao_ficar_ociosa: Callable[[str], None],
+        avisar: Callable[[Mensagem], None] | None = None,
     ) -> None:
         self.store = store
         self.criar_adaptador = criar_adaptador
@@ -63,7 +76,15 @@ class SupervisorSessoes:
         self.telemetria = telemetria
         self.eventos = eventos
         self.ao_ficar_ociosa = ao_ficar_ociosa
+        self.avisar = avisar
         self.sessoes: dict[str, Sessao] = {}
+        self.estados = EstadoSessoes(store.runtime)
+        self._retomadas: set[asyncio.Task[None]] = set()
+        for uuid in self.estados.travadas():
+            self.telemetria.personas[uuid].status = "travada"
+
+    def travada(self, uuid: str) -> bool:
+        return self.estados.ler(uuid).travada
 
     def ocupada(self, uuid: str) -> bool:
         s = self.sessoes.get(uuid)
@@ -101,13 +122,15 @@ class SupervisorSessoes:
         servidores["dark-factory"] = {"type": "http", "url": f"{self.url_mcp}/{token}"}
         return SessaoSpec(persona.uuid, cwd, persona.modelo, arq_contexto, dir_sessao, servidores, retomar_id)
 
-    async def _iniciar(self, persona: Persona, mensagem: str, handoff: str | None = None) -> Sessao:
+    async def _iniciar(
+        self, persona: Persona, mensagem: str, handoff: str | None = None, retomar_id: str | None = None
+    ) -> Sessao:
         adaptador = self.criar_adaptador(persona)
         sessao = Sessao(persona, adaptador, renovada=handoff is not None)
         self.sessoes[persona.uuid] = sessao
         sessao.consumidor = asyncio.create_task(self._consumir(sessao))
         self._marcar_ocupada(sessao)
-        await adaptador.start(self._especificacao(persona, handoff, None), mensagem)
+        await adaptador.start(self._especificacao(persona, handoff, retomar_id), mensagem)
         return sessao
 
     def _marcar_ocupada(self, sessao: Sessao) -> None:
@@ -128,6 +151,7 @@ class SupervisorSessoes:
 
     async def enviar(self, uuid: str, texto: str, urgente: bool = False) -> None:
         self._conversa(uuid, "entrada", texto)
+        self.estados.atualizar(uuid, ultima_entrada=texto)
         sessao = self.sessoes.get(uuid)
         if sessao is None:
             await self._iniciar(self.store.obter_persona(uuid), texto)
@@ -147,6 +171,8 @@ class SupervisorSessoes:
         estado = self.telemetria.personas[uuid]
         if ev.tipo == "sessao":
             estado.sessao_id = ev.dados.get("sessao_id")
+            if estado.sessao_id:
+                self.estados.atualizar(uuid, sessao_id=estado.sessao_id)
         elif ev.tipo == "uso":
             sessao.turno_in += ev.tokens_in
             sessao.turno_out += ev.tokens_out
@@ -162,9 +188,94 @@ class SupervisorSessoes:
         elif ev.tipo == "fim_turno":
             await self._fim_de_turno(sessao, ev)
         elif ev.tipo == "encerrada":
+            if self.sessoes.get(uuid) is sessao:
+                self.sessoes.pop(uuid)
+            self.tokens.revogar_da_persona(uuid)
+            if ev.dados.get("inesperada"):
+                self._agendar_retomada(uuid, ev.dados.get("codigo"))
+            else:
+                estado.status = "ociosa"
+                self.eventos.publicar("persona", persona=uuid, status="encerrada")
+
+    # ---------- queda do provedor, travamento e retomada ----------
+    def _agendar_retomada(self, uuid: str, codigo: object) -> None:
+        tentativa = self.estados.ler(uuid).tentativas + 1
+        atraso = PoliticaDeRetry(self.store.carregar_fabrica().retries_provedor).proximo(tentativa)
+        if atraso is None:
+            self._marcar_travada(uuid, f"o provedor caiu {tentativa - 1} vezes seguidas (último código {codigo})")
+            return
+        self.estados.atualizar(uuid, tentativas=tentativa)
+        self.telemetria.personas[uuid].status = "retomando"
+        self.eventos.publicar("persona", persona=uuid, status="retomando", tentativa=tentativa, atraso_s=atraso)
+        asyncio.get_running_loop().call_later(atraso, self._disparar_retomada, uuid)
+
+    def _disparar_retomada(self, uuid: str) -> None:
+        tarefa = asyncio.get_running_loop().create_task(self._retomar(uuid, AVISO_QUEDA))
+        self._retomadas.add(tarefa)
+        tarefa.add_done_callback(self._retomadas.discard)
+
+    async def _retomar(self, uuid: str, aviso: str) -> None:
+        if uuid in self.sessoes:
+            return
+        estado = self.estados.ler(uuid)
+        mensagem = (
+            aviso if not estado.ultima_entrada else f"{aviso}\n\nSua última entrada foi:\n\n{estado.ultima_entrada}"
+        )
+        try:
+            await self._iniciar(self.store.obter_persona(uuid), mensagem, retomar_id=estado.sessao_id)
+        except Exception as exc:  # o provedor nem subiu: conta como mais uma queda
+            self.eventos.publicar("trace", persona=uuid, evento="erro", dados={"stderr": repr(exc)})
             self.sessoes.pop(uuid, None)
-            estado.status = "ociosa"
-            self.eventos.publicar("persona", persona=uuid, status="encerrada")
+            self._agendar_retomada(uuid, repr(exc))
+
+    async def travar(self, uuid: str, motivo: str) -> None:
+        """Encerra a sessão e deixa a persona travada até o dono retomá-la."""
+        await self.encerrar(uuid)
+        self._marcar_travada(uuid, motivo)
+
+    def _marcar_travada(self, uuid: str, motivo: str) -> None:
+        self.estados.atualizar(uuid, travada=True, motivo=motivo, tentativas=0)
+        estado = self.telemetria.personas[uuid]
+        estado.status, estado.turno_desde = "travada", None
+        self.eventos.publicar("persona", persona=uuid, status="travada", motivo=motivo)
+        persona = self.store.obter_persona(uuid)
+        if self.avisar and persona.superior:
+            self.avisar(
+                Mensagem(
+                    id=str(uuid4()),
+                    de=REMETENTE,
+                    para=persona.superior,
+                    tipo=TipoMensagem.SISTEMA,
+                    texto=f"{persona.nome} travou: {motivo}. O dono da fábrica precisa retomá-la; "
+                    "redistribua o trabalho urgente se não puder esperar.",
+                    criada_em=datetime.now().astimezone(),
+                )
+            )
+        self.ao_ficar_ociosa(uuid)
+
+    async def retomar_persona(self, uuid: str) -> None:
+        """Destrava a persona e retoma a sessão pelo sessao_id, com a última entrada."""
+        self.estados.atualizar(uuid, travada=False, motivo=None, tentativas=0)
+        self.telemetria.personas[uuid].status = "ociosa"
+        self.eventos.publicar("persona", persona=uuid, status="ociosa")
+        await self.encerrar(uuid)
+        if self.estados.ler(uuid).ultima_entrada:
+            await self._retomar(uuid, AVISO_DESTRAVADA)
+        else:
+            self.ao_ficar_ociosa(uuid)
+
+    async def verificar_turnos(self, agora: datetime) -> None:
+        """Watchdog: turno acima do tempo recebe um pedido de status; sem resposta no mesmo tempo, trava."""
+        limite = self.store.carregar_fabrica().timeout_turno_s
+        for uuid, sessao in list(self.sessoes.items()):
+            if not sessao.ocupada or sessao.turno_desde is None:
+                continue
+            if sessao.alertada_em is None and (agora - sessao.turno_desde).total_seconds() > limite:
+                sessao.alertada_em = agora
+                self.eventos.publicar("persona", persona=uuid, status="alertada")
+                await sessao.adaptador.interrupt(PEDIDO_STATUS)
+            elif sessao.alertada_em is not None and (agora - sessao.alertada_em).total_seconds() > limite:
+                await self.travar(uuid, f"turno sem resposta por mais de {2 * limite} s")
 
     async def _fim_de_turno(self, sessao: Sessao, ev: AdapterEvent) -> None:
         persona = sessao.persona
@@ -188,6 +299,9 @@ class SupervisorSessoes:
             }
         )
         sessao.turno_in = sessao.turno_out = sessao.turno_cache = 0
+        sessao.alertada_em = None
+        if self.estados.ler(persona.uuid).tentativas:
+            self.estados.atualizar(persona.uuid, tentativas=0)
         sessao.turnos += 1
         sessao.ocupada = False
         estado = self.telemetria.personas[persona.uuid]

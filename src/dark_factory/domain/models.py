@@ -99,6 +99,8 @@ class Fabrica:
     mcps_disponiveis: dict[str, dict[str, Any]] = field(default_factory=dict)
     skills_disponiveis: tuple[str, ...] = ()
     gates: Gate | None = None
+    timeout_turno_s: int = 1800
+    retries_provedor: tuple[float, ...] = (10, 60, 300)
     descricao: str = ""
 
 

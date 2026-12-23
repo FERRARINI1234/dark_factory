@@ -82,7 +82,7 @@ class Agendador:
             pendentes = self.mailbox.pendentes(uuid)
             if not pendentes:
                 return
-            if not self.store.obter_persona(uuid).ativo:
+            if not self.store.obter_persona(uuid).ativo or self.supervisor.travada(uuid):
                 return
             urgente = any(m.urgente for m in pendentes)
             if self.supervisor.ocupada(uuid) and not urgente:

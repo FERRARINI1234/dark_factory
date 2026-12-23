@@ -80,6 +80,8 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "precos_usd_por_mtok": f.precos_usd_por_mtok,
         "mcps_disponiveis": f.mcps_disponiveis,
         "skills_disponiveis": list(f.skills_disponiveis),
+        "timeout_turno_s": f.timeout_turno_s,
+        "retries_provedor": list(f.retries_provedor),
         "gates": None
         if f.gates is None
         else {
@@ -122,6 +124,8 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         mcps_disponiveis=dict(meta.get("mcps_disponiveis") or {}),
         skills_disponiveis=tuple(meta.get("skills_disponiveis") or ()),
         gates=_gate(meta.get("gates")),
+        timeout_turno_s=int(meta.get("timeout_turno_s", 1800)),
+        retries_provedor=tuple(float(x) for x in meta.get("retries_provedor", (10, 60, 300))),
         descricao=descricao,
     )
 

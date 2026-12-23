@@ -148,3 +148,12 @@ async def test_ui_servida_com_escape_e_specs_com_status(store: FactoryStore) -> 
         spec = (await c.get("/api/specs")).json()[0]
         assert spec["tarefas"][0]["status"] == "todo"
     await orq.parar()
+
+
+async def test_retomar_persona_travada(cliente: tuple[httpx.AsyncClient, Orquestrador]) -> None:
+    c, orq = cliente
+    orq.supervisor._marcar_travada(DIEGO, "teste")
+    assert (await c.get(f"/api/personas/{DIEGO}")).json()["estado"]["status"] == "travada"
+    r = await c.post(f"/api/personas/{DIEGO}/retomar")
+    assert r.status_code == 202 and not orq.supervisor.travada(DIEGO)
+    assert (await c.post("/api/personas/nao-existe/retomar")).status_code == 404

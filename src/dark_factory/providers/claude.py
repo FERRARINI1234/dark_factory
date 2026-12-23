@@ -138,7 +138,7 @@ class ClaudeAdapter:
             erro = (await proc.stderr.read()).decode(errors="replace")[-2000:] if proc.stderr else ""
             self._fila.publicar(AdapterEvent("erro", {"codigo": codigo, "stderr": erro}))
         if not self._parando:
-            self._fila.publicar(AdapterEvent("encerrada", {"codigo": codigo}))
+            self._fila.publicar(AdapterEvent("encerrada", {"codigo": codigo, "inesperada": True}))
 
     async def send(self, mensagem: str) -> None:
         if self._proc is None or self._proc.stdin is None or self._proc.returncode is not None:

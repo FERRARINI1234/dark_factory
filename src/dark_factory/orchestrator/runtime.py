@@ -54,7 +54,14 @@ class Orquestrador:
         freios = Freios(teto_usd=fabrica.teto_gasto_usd)
         agendador_ref: list[Agendador] = []
         supervisor = SupervisorSessoes(
-            store, criar_adaptador, tokens, url_mcp, telemetria, eventos, lambda u: agendador_ref[0].ao_ficar_ociosa(u)
+            store,
+            criar_adaptador,
+            tokens,
+            url_mcp,
+            telemetria,
+            eventos,
+            lambda u: agendador_ref[0].ao_ficar_ociosa(u),
+            mailbox.entregar,
         )
         agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos)
         agendador_ref.append(agendador)

@@ -140,10 +140,12 @@ class CursorAdapter:
             limit=16 * 1024 * 1024,
         )
         assert self._proc.stdout is not None
+        terminou = False
         async for bruto in ler_ndjson(self._proc.stdout):
             for ev in traduzir(bruto):
                 if ev.dados.get("sessao_id"):
                     self._sessao_id = ev.dados["sessao_id"]
+                terminou = terminou or ev.tipo == "fim_turno"
                 self._fila.publicar(ev)
         codigo = await self._proc.wait()
         if self._parando:
@@ -151,6 +153,10 @@ class CursorAdapter:
         if codigo != 0:
             erro = (await self._proc.stderr.read()).decode(errors="replace")[-2000:] if self._proc.stderr else ""
             self._fila.publicar(AdapterEvent("erro", {"codigo": codigo, "stderr": erro}))
+        if not terminou:  # o processo do turno morreu sem result: a sessão caiu
+            self._pendentes.clear()
+            self._fila.publicar(AdapterEvent("encerrada", {"codigo": codigo, "inesperada": True}))
+            return
         if self._pendentes:
             self._disparar("\n\n".join(self._pendentes))
             self._pendentes.clear()

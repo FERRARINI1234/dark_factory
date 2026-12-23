@@ -278,6 +278,25 @@ def persona_desativar(persona: str, fabrica: OpcFabrica = None) -> None:
     typer.echo(f"{p.nome} desativada")
 
 
+@persona_app.command("retomar")
+def persona_retomar(persona: str, fabrica: OpcFabrica = None) -> None:
+    """Destrava uma persona travada. Com a fábrica no ar, a sessão é retomada na hora; senão, no próximo serve."""
+    import httpx
+
+    from dark_factory.orchestrator.session_state import EstadoSessoes
+
+    store = _fabrica(fabrica)
+    uuid_p = _persona_uuid(store, persona)
+    url = f"http://127.0.0.1:{registry.carregar().porta_ui}/api/personas/{uuid_p}/retomar"
+    try:
+        r = httpx.post(url, timeout=30)
+        r.raise_for_status()
+        typer.echo(f"{persona} retomada")
+    except httpx.HTTPError:
+        EstadoSessoes(store.runtime).atualizar(uuid_p, travada=False, motivo=None, tentativas=0)
+        typer.echo(f"{persona} destravada; a fábrica não está no ar, a sessão volta no próximo serve")
+
+
 # ---------------------------------------------------------------- agentes
 @agente_app.command("list")
 def agente_listar(fabrica: OpcFabrica = None) -> None:

@@ -159,6 +159,14 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         return f"{p.nome} desativada."
 
     @mcp.tool()
+    async def admin_retomar_persona(persona: str, ctx: Context) -> str:
+        """Destrava uma persona travada (turno sem resposta ou provedor caindo) e retoma a sessão."""
+        autorizar(ctx)
+        uuid_p = persona_por_ref(persona)
+        await orq.supervisor.retomar_persona(uuid_p)
+        return f"{orq.store.obter_persona(uuid_p).nome} retomada."
+
+    @mcp.tool()
     def admin_listar_agentes(ctx: Context) -> str:
         """Agentes-base disponíveis e quem usa cada um."""
         autorizar(ctx)
