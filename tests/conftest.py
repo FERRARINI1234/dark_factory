@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 
@@ -29,16 +30,26 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return pasta
 
 
-@pytest.fixture
-def repo_remoto(tmp_path: Path) -> Path:
-    """Repositório "remoto" bare, com um commit inicial (`init`) na main: `pyproject.toml` e `app.py`."""
-    remoto = tmp_path / "remoto.git"
-    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remoto))
-    semente = tmp_path / "semente"
-    git(tmp_path, "clone", "-q", str(remoto), str(semente))
+@pytest.fixture(scope="session")
+def _modelo_do_repo_remoto(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Criado uma vez por sessão; cada teste recebe uma cópia própria em `repo_remoto`."""
+    raiz = tmp_path_factory.mktemp("modelo")
+    remoto = raiz / "remoto.git"
+    git(raiz, "init", "-q", "--bare", "-b", "main", str(remoto))
+    semente = raiz / "semente"
+    git(raiz, "clone", "-q", str(remoto), str(semente))
     (semente / "pyproject.toml").write_text('[project]\nname = "alvo"\nversion = "0.1.0"\n')
     commitar(semente, "app.py", "print('oi')\n", "init")
     git(semente, "push", "-q", "origin", "main")
+    return remoto
+
+
+@pytest.fixture
+def repo_remoto(tmp_path: Path, _modelo_do_repo_remoto: Path) -> Path:
+    """Repositório "remoto" bare, só deste teste, com um commit inicial (`init`) na main: `pyproject.toml`
+    e `app.py`. É o repositório alvo das fábricas e o destino dos merges."""
+    remoto = tmp_path / "remoto.git"
+    shutil.copytree(_modelo_do_repo_remoto, remoto)
     return remoto
 
 
