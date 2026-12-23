@@ -8,7 +8,7 @@ chamar as ferramentas da fábrica (`orq.ferramentas`) como um agente faria e dev
             ...  # iniciar_tarefa, commitar, reportar_conclusao
         return USO
 
-    cena = montar_cena({"Sofia": sofia, "Diego": diego})   # fixture do conftest
+    cena = montar_cena(fabrica_clonada, {"Sofia": sofia, "Diego": diego})   # fixtures do conftest
     demanda(cena.orq, "Demanda: parser")
     await cena.esperar_quieto()
 
