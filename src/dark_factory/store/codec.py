@@ -149,6 +149,7 @@ def tarefa_para_meta(t: Tarefa) -> dict[str, Any]:
         "aguardando_revisao": t.aguardando_revisao,
         "bloqueio": t.bloqueio,
         "commit": t.commit,
+        "sistema": t.sistema,
     }
 
 
@@ -166,6 +167,7 @@ def tarefa_de_meta(meta: dict[str, Any], status: StatusTarefa, corpo: str) -> Ta
         bloqueio=meta.get("bloqueio"),
         commit=meta.get("commit"),
         corpo=corpo,
+        sistema=meta.get("sistema"),
     )
 
 

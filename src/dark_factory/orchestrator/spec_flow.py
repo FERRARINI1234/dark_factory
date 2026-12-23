@@ -5,11 +5,12 @@ import uuid
 from collections import defaultdict
 from dataclasses import replace
 
-from dark_factory.domain.models import Mensagem, Spec, StatusSpec, TipoMensagem
+from dark_factory.domain.models import Mensagem, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem
 from dark_factory.domain.states import status_derivado_da_spec, validar_transicao_spec
+from dark_factory.git_svc.integration import Integracao
 from dark_factory.git_svc.worktrees import GitErro, Worktrees, git
 from dark_factory.host_svc.base import HostErro, HostPR, PedidoPR
-from dark_factory.mcp_server.tools import Correio
+from dark_factory.mcp_server.tools import SINCRONIZACAO, Correio
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.store.factory_store import FactoryStore, agora
 
@@ -19,9 +20,18 @@ REMETENTE = "dark_factory"
 class FluxoDeSpec:
     """Transições automáticas da spec: tarefas → concluída → PR → revisão do agente → merge → limpeza."""
 
-    def __init__(self, store: FactoryStore, worktrees: Worktrees, host: HostPR, correio: Correio, eventos: EventBus):
+    def __init__(
+        self,
+        store: FactoryStore,
+        worktrees: Worktrees,
+        host: HostPR,
+        correio: Correio,
+        eventos: EventBus,
+        integracao: Integracao | None = None,
+    ):
         self.store = store
         self.worktrees = worktrees
+        self.integracao = integracao or Integracao(worktrees)
         self.host = host
         self.correio = correio
         self.eventos = eventos
@@ -34,7 +44,7 @@ class FluxoDeSpec:
             if novo is not spec.status:
                 spec = self._mudar(spec, novo)
             if spec.status is StatusSpec.CONCLUIDA:
-                await self._abrir_pr(spec)
+                await self._preparar_pr(spec)
 
     async def apos_revisao_de_pr(self, spec_id: str, aprovado: bool, comentarios: str) -> None:
         async with self._locks[spec_id]:
@@ -79,6 +89,54 @@ class FluxoDeSpec:
         saida = await git(pasta, "log", "--reverse", "--format=%s", f"{base}..HEAD")
         return saida.splitlines()
 
+    async def _sincronizar(self, spec: Spec) -> bool:
+        """Atualiza a base e rebaseia a integração. Com conflito, abre a tarefa de sincronização e devolve False."""
+        base = self.store.carregar_fabrica().branch_base
+        await self.worktrees.atualizar_base(base)
+        r = await self.integracao.sincronizar_com_base(spec.id, base)
+        if r.ok:
+            return True
+        pasta = self.worktrees.pasta(spec.id, "integracao")
+        lista = "\n".join(f"- {c}" for c in r.conflitos)
+        self._tarefa_de_sistema(
+            spec,
+            SINCRONIZACAO,
+            "Sincronizar com a base",
+            StatusTarefa.DOING,
+            f"A base ({base}) andou e conflita com a spec. O rebase está parado em {pasta}.\n\n"
+            f"Arquivos em conflito:\n{lista}\n\nResolva cada arquivo mantendo as duas intenções, rode os testes, "
+            "faça git add e chame concluir_sincronizacao. Não use git rebase --abort.",
+        )
+        return False
+
+    def _tarefa_de_sistema(self, spec: Spec, tipo: str, titulo: str, status: StatusTarefa, texto: str) -> None:
+        supervisor = spec.supervisor or spec.dono
+        tarefa = Tarefa(
+            id=self.store.proximo_id_tarefa(spec.id),
+            spec=spec.id,
+            titulo=titulo,
+            status=status,
+            responsavel=supervisor if status is StatusTarefa.DOING else None,
+            revisor=supervisor,
+            criada_por=REMETENTE,
+            sistema=tipo,
+            corpo=f"## Descrição\n{texto}\n\n## Histórico\n",
+        )
+        self.store.salvar_tarefa(tarefa)
+        self.store.commit(f"{spec.id}/{tarefa.id}: tarefa de sistema '{titulo}'")
+        self.eventos.publicar("tarefa", spec=spec.id, tarefa=tarefa.id, status=status.value)
+        self._mudar(spec, StatusSpec.EM_ANDAMENTO)
+        self._avisar(supervisor, spec, f"[{spec.id} · {tarefa.id}] {titulo}\n\n{texto}")
+
+    async def _preparar_pr(self, spec: Spec) -> None:
+        try:
+            if not await self._sincronizar(spec):
+                return
+        except GitErro as exc:
+            self._avisar(spec.supervisor, spec, f"Não consegui sincronizar a {spec.id} com a base: {exc}")
+            return
+        await self._abrir_pr(spec)
+
     async def _abrir_pr(self, spec: Spec) -> None:
         fabrica = self.store.carregar_fabrica()
         try:
@@ -103,6 +161,16 @@ class FluxoDeSpec:
         )
 
     async def _mergear(self, spec: Spec) -> None:
+        base = self.store.carregar_fabrica().branch_base
+        try:
+            await self.worktrees.atualizar_base(base)
+            if await self.worktrees.base_avancou(spec.id, base):
+                if not await self._sincronizar(spec):
+                    return
+                await self.worktrees.publicar(spec.id)
+        except GitErro as exc:
+            self._avisar(spec.supervisor, spec, f"Não consegui atualizar a {spec.id} antes do merge: {exc}")
+            return
         if not await self.host.merge(spec.pr):
             spec = self._mudar(spec, StatusSpec.AGUARDANDO_POLITICA)
             self._avisar(spec.supervisor, spec, f"PR da {spec.id} aprovado, mas uma política do host impediu o merge.")

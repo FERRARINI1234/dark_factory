@@ -181,6 +181,12 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         return f.designar_habilidades(quem(ctx), para, skills, mcps, modo)
 
     @mcp.tool()
+    async def concluir_sincronizacao(spec_id: str, ctx: Context) -> str:
+        """Depois de resolver os conflitos da sincronização com a base (git add no worktree de integração),
+        segue o rebase. Só para a tarefa de sistema 'Sincronizar com a base'."""
+        return await f.concluir_sincronizacao(quem(ctx), spec_id)
+
+    @mcp.tool()
     def registrar_aprendizado(texto: str, ctx: Context, geral: bool = False) -> str:
         """Grava um aprendizado na sua memória; geral=true também o promove à knowledgebase."""
         return f.registrar_aprendizado(quem(ctx), texto, geral)

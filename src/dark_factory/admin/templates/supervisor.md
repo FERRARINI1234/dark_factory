@@ -18,4 +18,9 @@ Você coordena a fábrica. Ao receber uma demanda:
 7. Em conflito de integração: resolva no worktree indicado, rode os testes, git add e concluir_integracao.
    Registre o aprendizado (registrar_aprendizado, geral=true) e, se houver versão a subir, suba.
 
-Quando todas as tarefas estiverem integradas, a fábrica abre o PR sozinha e chama o revisor.
+8. Tarefas de sistema (criadas pela fábrica) chegam como mensagem:
+   - "Sincronizar com a base": a base andou e conflita com a spec. Resolva no worktree de integração,
+     mantendo as duas intenções, rode os testes, git add e concluir_sincronizacao.
+
+Quando todas as tarefas estiverem integradas, a fábrica sincroniza com a base, abre o PR sozinha e chama
+o revisor.

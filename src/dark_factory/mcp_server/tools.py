@@ -15,6 +15,9 @@ from dark_factory.git_svc.worktrees import GitErro, Worktrees
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 
+SINCRONIZACAO = "sincronizacao"
+GATE_MERGE = "gate_merge"
+
 
 class Correio(Protocol):
     def entregar(self, mensagem: Mensagem) -> None: ...
@@ -247,11 +250,19 @@ class FerramentasFabrica:
         t = self._tarefa(spec_id, tarefa_id)
         if t.responsavel != ch.uuid:
             raise Recusa(f"{tarefa_id} não é sua.")
+        if t.sistema == SINCRONIZACAO:
+            raise Recusa(
+                f"{tarefa_id} é a sincronização com a base: resolva os conflitos e chame concluir_sincronizacao."
+            )
+        if await self.worktrees.rebase_em_andamento(spec_id):
+            raise Recusa(f"A {spec_id} está sincronizando com a base; aguarde o Supervisor concluir.")
         if t.status is StatusTarefa.TODO:
             self._salvar_tarefa(replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}")
         elif t.status is not StatusTarefa.DOING:
             raise Recusa(f"{tarefa_id} está em {t.status.value}.")
         fabrica = self.store.carregar_fabrica()
+        if not self.worktrees.pasta(spec_id, "integracao").exists():
+            await self.worktrees.atualizar_base(fabrica.branch_base)
         await self.worktrees.preparar_integracao(spec_id, fabrica.branch_base)
         pasta = await self.worktrees.preparar_executor(spec_id, _nome_wt(ch))
         await self.fluxo.apos_mudanca_de_tarefa(spec_id)
@@ -262,6 +273,8 @@ class FerramentasFabrica:
         t = self._tarefa(spec_id, tarefa_id)
         if t.responsavel != ch.uuid or t.status is not StatusTarefa.DOING:
             raise Recusa(f"{tarefa_id} não está em andamento com você.")
+        if t.sistema == SINCRONIZACAO:
+            raise Recusa(f"{tarefa_id} termina com concluir_sincronizacao, não com reportar_conclusao.")
         if not t.revisor:
             raise Recusa(f"{tarefa_id} não tem revisor (você não tem chefe).")
         corpo = t.corpo.rstrip() + f"\n- {agora():%Y-%m-%d %H:%M} {ch.nome} concluiu: {resumo}\n"
@@ -334,6 +347,8 @@ class FerramentasFabrica:
 
     async def integrar_tarefa(self, ch: Persona, spec_id: str, tarefa_id: str) -> str:
         t = self._tarefa(spec_id, tarefa_id)
+        if t.sistema == SINCRONIZACAO:
+            raise Recusa(f"{tarefa_id} termina com concluir_sincronizacao.")
         if t.revisor != ch.uuid or not t.aguardando_revisao or not t.responsavel:
             raise Recusa(f"{tarefa_id} não está aguardando a sua revisão.")
         executor = self.store.obter_persona(t.responsavel)
@@ -376,6 +391,33 @@ class FerramentasFabrica:
         )
         await self.fluxo.apos_mudanca_de_tarefa(t.spec)
         return f"{t.id} integrada: commit {r.commit}."
+
+    async def concluir_sincronizacao(self, ch: Persona, spec_id: str) -> str:
+        """Segue o rebase da integração na base depois que o chefe resolveu os conflitos (git add)."""
+        abertas = [
+            t
+            for t in self.store.listar_tarefas(spec_id)
+            if t.sistema == SINCRONIZACAO and t.status is StatusTarefa.DOING
+        ]
+        if not abertas:
+            raise Recusa(f"A {spec_id} não tem sincronização com a base em aberto.")
+        t = abertas[0]
+        if t.responsavel != ch.uuid:
+            raise Recusa(f"A sincronização da {spec_id} é responsabilidade de outra persona.")
+        try:
+            r = await self.integracao.continuar_sincronizacao(spec_id)
+        except GitErro as exc:
+            raise Recusa(str(exc)) from exc
+        pasta = self.worktrees.pasta(spec_id, "integracao")
+        if not r.ok:
+            return (
+                f"Ainda há conflitos em {pasta}: {', '.join(r.conflitos)}. Resolva, rode os testes, faça git add "
+                "dos arquivos e chame concluir_sincronizacao de novo."
+            )
+        concluida = replace(t, status=StatusTarefa.DONE, commit=r.head)
+        self._salvar_tarefa(concluida, f"{spec_id}/{t.id}: sincronizada com a base ({(r.head or '')[:8]})")
+        await self.fluxo.apos_mudanca_de_tarefa(spec_id)
+        return f"{spec_id} sincronizada com a base (HEAD {(r.head or '')[:8]}). O PR segue automaticamente."
 
     # ---------- personas ----------
     def criar_persona(

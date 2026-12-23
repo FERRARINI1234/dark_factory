@@ -90,7 +90,12 @@ async def test_demanda_ate_pr_mergeado_com_uma_rodada_de_mudancas(store: Factory
 
     def fluxo(orq: Orquestrador) -> FluxoDeSpec:
         return FluxoDeSpec(
-            orq.store, orq.worktrees, escolher_host(orq.store.carregar_fabrica()), orq.mailbox, orq.eventos
+            orq.store,
+            orq.worktrees,
+            escolher_host(orq.store.carregar_fabrica()),
+            orq.mailbox,
+            orq.eventos,
+            orq.integracao,
         )
 
     orq = Orquestrador.montar(store, "http://127.0.0.1:1/mcp", criar, fluxo)

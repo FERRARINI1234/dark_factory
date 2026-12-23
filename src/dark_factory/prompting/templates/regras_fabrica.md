@@ -24,6 +24,9 @@ da fábrica. Nunca edite arquivos da fábrica (personas, specs, tarefas) diretam
 - Nunca faça push, merge ou rebase em branches da fábrica por conta própria.
 - Se você é chefe e uma integração der conflito, resolva no worktree indicado pela ferramenta,
   rode os testes e chame `concluir_integracao`. Registre o que aprendeu.
+- Antes do PR, a fábrica rebaseia a branch da spec na base atual. Se der conflito, ela cria a tarefa de
+  sistema "Sincronizar com a base" para o Supervisor: resolva os arquivos no worktree de integração, rode
+  os testes, faça `git add` e chame `concluir_sincronizacao`. Nunca use `git rebase --abort`.
 
 ## Ao terminar uma tarefa
 1. Garanta que os testes passam.

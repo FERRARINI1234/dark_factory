@@ -130,6 +130,7 @@ class Tarefa:
     bloqueio: str | None = None
     commit: str | None = None
     corpo: str = ""
+    sistema: str | None = None  # tarefa criada pela fábrica: "sincronizacao" ou "gate_merge"
 
 
 @dataclass(frozen=True, slots=True)

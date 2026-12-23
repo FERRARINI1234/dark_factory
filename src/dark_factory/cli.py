@@ -116,7 +116,9 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
         store,
         f"http://127.0.0.1:{porta}/mcp",
         lambda p: criar_adaptador(p.provedor),
-        lambda o: FluxoDeSpec(o.store, o.worktrees, escolher_host(o.store.carregar_fabrica()), o.mailbox, o.eventos),
+        lambda o: FluxoDeSpec(
+            o.store, o.worktrees, escolher_host(o.store.carregar_fabrica()), o.mailbox, o.eventos, o.integracao
+        ),
     )
     asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
     typer.echo(f"dark_factory · {store.carregar_fabrica().nome} → http://127.0.0.1:{porta}")
