@@ -100,6 +100,38 @@ class Worktrees:
         saida = await git(self.repo, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{prefixo}")
         for branch in saida.split():
             await git(self.repo, "branch", "-D", branch)
+        refs = await git(
+            self.repo, "for-each-ref", "--format=%(refname)", f"refs/dark-factory/integrado/{spec_id.lower()}/"
+        )
+        for ref in refs.split():
+            await git(self.repo, "update-ref", "-d", ref)
+
+    @staticmethod
+    def _ref_integrado(spec_id: str, nome: str) -> str:
+        return f"refs/dark-factory/integrado/{spec_id.lower()}/{nome}"
+
+    async def marcar_integrado(self, spec_id: str, nome: str) -> None:
+        """Guarda até onde a branch do executor já foi integrada (o squash não deixa rastro na integração)."""
+        await git(
+            self.repo, "update-ref", self._ref_integrado(spec_id, nome), f"refs/heads/{self.branch(spec_id, nome)}"
+        )
+
+    async def trabalho_pendente(self, spec_id: str, nome: str) -> list[str]:
+        """O que há no worktree do executor que ainda não entrou na integração: arquivos e commits."""
+        pasta = self.pasta(spec_id, nome)
+        if not pasta.exists():
+            return []
+        itens = [f"não commitado: {linha[3:]}" for linha in (await git(pasta, "status", "--porcelain")).splitlines()]
+        excluir = [self.branch(spec_id, "integracao")]
+        ref = self._ref_integrado(spec_id, nome)
+        if await git_ok(self.repo, "rev-parse", "--verify", "-q", ref):
+            excluir.append(ref)
+        commits = (await git(pasta, "log", "--format=%h %s", "HEAD", "--not", *excluir)).splitlines()
+        if commits:
+            nomes = await git(pasta, "log", "--format=", "--name-only", "HEAD", "--not", *excluir)
+            arquivos = sorted({n for n in nomes.splitlines() if n})
+            itens += [f"commit {c}" for c in commits] + [f"arquivos nesses commits: {', '.join(arquivos)}"]
+        return itens
 
     async def publicar(self, spec_id: str) -> str:
         """Push da integração. Forçado: a branch é da fábrica e é rebaseada na base antes do PR e do merge."""

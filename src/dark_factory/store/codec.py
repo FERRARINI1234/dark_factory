@@ -13,6 +13,7 @@ from dark_factory.domain.models import (
     Persona,
     Provedor,
     PullRequest,
+    Sandbox,
     Spec,
     StatusSpec,
     StatusTarefa,
@@ -80,6 +81,7 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "precos_usd_por_mtok": f.precos_usd_por_mtok,
         "mcps_disponiveis": f.mcps_disponiveis,
         "skills_disponiveis": list(f.skills_disponiveis),
+        "sandbox": {"negar": list(f.sandbox.negar)},
         "timeout_turno_s": f.timeout_turno_s,
         "retries_provedor": list(f.retries_provedor),
         "gates": None
@@ -104,6 +106,12 @@ def _gate(bruto: Any) -> Gate | None:
     )
 
 
+def _sandbox(bruto: Any) -> Sandbox:
+    if not isinstance(bruto, dict) or "negar" not in bruto:
+        return Sandbox()
+    return Sandbox(negar=tuple(str(c).strip() for c in bruto["negar"] or () if str(c).strip()))
+
+
 def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fabrica:
     return Fabrica(
         raiz=raiz,
@@ -124,6 +132,7 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         mcps_disponiveis=dict(meta.get("mcps_disponiveis") or {}),
         skills_disponiveis=tuple(meta.get("skills_disponiveis") or ()),
         gates=_gate(meta.get("gates")),
+        sandbox=_sandbox(meta.get("sandbox")),
         timeout_turno_s=int(meta.get("timeout_turno_s", 1800)),
         retries_provedor=tuple(float(x) for x in meta.get("retries_provedor", (10, 60, 300))),
         descricao=descricao,

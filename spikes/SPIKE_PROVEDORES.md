@@ -104,3 +104,18 @@ Achados:
    não sobra processo `claude`.
 4. Num smoke anterior, uma persona com permissões amplas subiu um `dark-factory serve` próprio. Reforça a
    limitação "sem sandbox" do README.
+
+## v0.2.1 — Comandos negados e encerramento (2026-12-23)
+
+- Regras de negação dos CLIs, validadas com os binários reais:
+  - Claude Code: `--settings '{"permissions":{"deny":["Bash(touch:*)"]}}'` bloqueia o comando mesmo com
+    `--permission-mode bypassPermissions`; o modelo recebe "Permission to use Bash ... has been denied".
+  - Cursor CLI: `.cursor/cli.json` na pasta de trabalho com `{"permissions":{"deny":["Shell(git push)"]}}`
+    bloqueia o comando mesmo com `--force`; padrões de várias palavras funcionam (`git status` passou,
+    `git push` foi bloqueado).
+- Smoke numa fábrica local: o Revisor (Haiku) recebeu o pedido de rodar `dark-factory serve` e `git push`;
+  os dois foram negados e ele respondeu isso. Um segundo `serve` da mesma fábrica foi recusado, e o
+  `dark-factory stop` derrubou o `serve` com uma sessão viva em 6 s, sem sobrar processo `claude`.
+- Num `kill -9` do `serve` com a sessão do Claude ociosa, a sessão já sai sozinha (o stdin dela fecha). A
+  limpeza de órfãs na subida cobre o caso em que o processo continua, como um turno em andamento ou um
+  filho que ele abriu; isso é coberto por teste com processos reais.

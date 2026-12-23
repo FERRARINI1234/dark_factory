@@ -194,7 +194,11 @@ merge (use a suíte de testes do alvo). `--teto` pausa a fábrica ao atingir US$
 ```bash
 dark-factory serve --fabrica ~/fabricas/alfa
 # dark_factory · Alfa → http://127.0.0.1:7800
+dark-factory stop --fabrica ~/fabricas/alfa    # para o serve e encerra as sessões das personas
 ```
+
+Uma fábrica tem um `serve` por vez: um segundo é recusado. Se o `serve` cair sem encerrar as sessões
+(`kill -9`, queda da máquina), a próxima subida, ou o `stop`, encerra as que sobraram.
 
 **3. Peça algo**
 
@@ -353,6 +357,8 @@ gates:                     # opcional, mas recomendado
   timeout_s: 600
   integracao: true         # antes de cada commit de tarefa
   merge: true              # depois da sincronização com a base, antes do PR e do merge
+sandbox:
+  negar: [dark-factory, sudo, git push, git rebase, git worktree]   # comandos de shell negados às personas
 timeout_turno_s: 1800      # turno acima disso recebe pedido de status; o dobro sem resposta trava a persona
 retries_provedor: [10, 60, 300]   # espera (s) antes de cada retomada quando o provedor cai
 ```
@@ -414,13 +420,23 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
   administração usa um token separado, guardado com permissão `0600` e comparado em tempo constante.
 - As personas rodam com permissões amplas, sem pedir confirmação a cada comando, que é o que permite
   trabalhar sem supervisão. **Use em repositórios e máquinas em que você confia** e defina um teto de gasto.
+- Comandos negados: a seção `sandbox` do `FACTORY.md` lista comandos de shell que nenhuma persona roda.
+  O padrão é `dark-factory`, `sudo`, `git push`, `git rebase` e `git worktree`: o git remoto e os worktrees
+  são do orquestrador. O Claude recebe a lista como regras `deny` de permissão (valem mesmo sem pedir
+  confirmação) e o Cursor como `Shell(...)` em `.cursor/cli.json`. Como o gate, a lista é lida da versão
+  commitada.
+- Dentro de uma sessão de persona (`DARK_FACTORY_PERSONA` no ambiente), a CLI recusa `serve`, `init`,
+  `stop` e `factory new`.
+- `iniciar_tarefa` não apaga trabalho: se o worktree do executor tiver arquivos ou commits ainda não
+  integrados, a chamada é recusada com a lista, e a persona escolhe `manter` ou `descartar`.
 - O conteúdo exibido na UI é sempre escapado, incluindo títulos e mensagens vindos dos agentes.
 
 ## Limitações conhecidas
 
 - **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
-- **Sem sandbox:** as personas rodam com as permissões do seu usuário. O gate impede que código quebrado
-  entre, mas não impede uma persona de executar comandos na máquina.
+- **Sandbox parcial:** a lista de comandos negados bloqueia o que está nela, mas as personas ainda rodam com
+  as permissões do seu usuário (podem ler e escrever fora do worktree, e um comando pode ser escrito de
+  outra forma). Isolamento real, com container por sessão, é um próximo passo.
 - **Versões dos CLIs:** validado com Claude Code 2.1.x e Cursor CLI 2026.12.x. O `doctor` avisa quando a
   versão instalada é outra, porque o formato do stream pode mudar.
 - **Skills** por persona são declarativas: entram no contexto dela, sem ativar skills reais do Claude Code.

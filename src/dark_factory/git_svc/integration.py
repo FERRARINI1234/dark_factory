@@ -88,8 +88,16 @@ class Integracao:
             await git(pasta, *await self._identidade(pasta), "merge", "--squash", branch, checar=False)
             conflitos = await self._conflitos(spec_id)
             if conflitos:
+                await self.worktrees.marcar_integrado(spec_id, executor)
                 return ResultadoIntegracao(commit=None, conflitos=conflitos)
-            return await self._verificar_commitar(spec_id, tarefa_id, titulo, autor, verificar)
+            r = await self._verificar_commitar(spec_id, tarefa_id, titulo, autor, verificar)
+            if r.commit:
+                await self.worktrees.marcar_integrado(spec_id, executor)
+            return r
+
+    async def trabalho_pendente(self, spec_id: str, nome: str) -> list[str]:
+        async with self._locks[spec_id]:
+            return await self.worktrees.trabalho_pendente(spec_id, nome)
 
     async def concluir_integracao(
         self, spec_id: str, tarefa_id: str, titulo: str, autor: Autor, verificar: Verificador | None = None

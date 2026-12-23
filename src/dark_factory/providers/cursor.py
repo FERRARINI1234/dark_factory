@@ -10,6 +10,7 @@ from dark_factory.providers.base import (
     FilaDeEventos,
     SessaoSpec,
     encerrar_processo,
+    iniciar_processo,
     ler_ndjson,
 )
 
@@ -118,6 +119,8 @@ class CursorAdapter:
         arq = pasta / "mcp.json"
         arq.write_text(json.dumps({"mcpServers": spec.mcp_servers}, indent=2), encoding="utf-8")
         arq.chmod(0o600)
+        negar = [f"Shell({c})" for c in spec.negar_comandos]
+        (pasta / "cli.json").write_text(json.dumps({"permissions": {"allow": [], "deny": negar}}, indent=2))
 
     async def start(self, spec: SessaoSpec, primeira_mensagem: str) -> None:
         self._spec = spec
@@ -132,12 +135,12 @@ class CursorAdapter:
 
     async def _rodar_turno(self, mensagem: str) -> None:
         assert self._spec is not None
-        self._proc = await asyncio.create_subprocess_exec(
+        self._proc = await iniciar_processo(
+            self._spec,
             *self.argumentos(self._spec, mensagem),
             cwd=self._spec.dir_runtime,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            limit=16 * 1024 * 1024,
         )
         assert self._proc.stdout is not None
         terminou = False

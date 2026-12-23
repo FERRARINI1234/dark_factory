@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
+import signal
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +33,15 @@ class SessaoSpec:
     dir_runtime: Path
     mcp_servers: dict[str, dict[str, Any]]
     retomar_id: str | None = None
+    negar_comandos: tuple[str, ...] = ()
+
+
+VARIAVEL_PERSONA = "DARK_FACTORY_PERSONA"
+
+
+def ambiente_da_sessao(spec: SessaoSpec) -> dict[str, str]:
+    """Ambiente do processo do provedor: marca que é uma persona (a CLI recusa serve/init dentro dela)."""
+    return {**os.environ, VARIAVEL_PERSONA: spec.persona_uuid}
 
 
 class ProviderAdapter(Protocol):
@@ -81,14 +92,30 @@ async def ler_ndjson(stream: asyncio.StreamReader) -> AsyncIterator[dict[str, An
             yield {"type": "_nao_json", "texto": texto}
 
 
+async def iniciar_processo(spec: SessaoSpec, *args: str, cwd: Path, **kw: Any) -> asyncio.subprocess.Process:
+    """Processo do provedor num grupo próprio (para matar também os filhos) e com o pid registrado."""
+    proc = await asyncio.create_subprocess_exec(
+        *args, cwd=cwd, env=ambiente_da_sessao(spec), start_new_session=True, limit=16 * 1024 * 1024, **kw
+    )
+    spec.dir_runtime.mkdir(parents=True, exist_ok=True)
+    (spec.dir_runtime / "pid").write_text(str(proc.pid), encoding="utf-8")
+    return proc
+
+
+def _sinalizar_grupo(proc: asyncio.subprocess.Process, sinal: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, sinal)
+
+
 async def encerrar_processo(proc: asyncio.subprocess.Process | None, espera: float = 5.0) -> None:
-    if proc is None or proc.returncode is not None:
+    """Encerra o processo e todo o seu grupo: SIGTERM, prazo, SIGKILL. Filhos que sobram também morrem."""
+    if proc is None:
         return
-    with contextlib.suppress(ProcessLookupError):
-        proc.terminate()
-    try:
-        await asyncio.wait_for(proc.wait(), espera)
-    except TimeoutError:
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-        await proc.wait()
+    if proc.returncode is None:
+        _sinalizar_grupo(proc, signal.SIGTERM)
+        try:
+            await asyncio.wait_for(proc.wait(), espera)
+        except TimeoutError:
+            _sinalizar_grupo(proc, signal.SIGKILL)
+            await proc.wait()
+    _sinalizar_grupo(proc, signal.SIGKILL)
