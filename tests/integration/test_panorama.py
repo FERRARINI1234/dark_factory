@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-from pathlib import Path
-
 import pytest
-import uvicorn
 from typer.testing import CliRunner
 
 from dark_factory.admin.fabricas import token_admin
@@ -16,16 +12,14 @@ from dark_factory.api.app import com_mcp
 from dark_factory.cli import app
 from dark_factory.mcp_server.server import criar_servidor_mcp
 from dark_factory.orchestrator.session_state import EstadoSessoes
-from tests.bancada import Bancada
-from tests.integration.test_api import _orq
-from tests.integration.test_cli_admin import _chamar
-from tests.integration.test_mcp_fabrica import _porta_livre
+from tests.support.bancada import Bancada
+from tests.support.orquestracao import MontarCena, eco
+from tests.support.servidor import chamar_ferramenta, servidor_no_ar
 
 
 @pytest.fixture
-async def b(tmp_path: Path, repo_remoto: Path, monkeypatch: pytest.MonkeyPatch) -> Bancada:
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
-    bancada = await Bancada.montar(tmp_path, repo_remoto)
+async def b(bancada: Bancada) -> Bancada:
+    """Uma spec com T-01 integrada e T-02 em andamento com Diego."""
     s = bancada.spec("Exportar trace")
     await bancada.executar(s, bancada.tarefa(s, "Endpoint"), "trace.py", "x = 1\n")
     t2 = bancada.tarefa(s, "Teste do endpoint")
@@ -67,26 +61,17 @@ def test_cli_status_funciona_sem_o_serve(b: Bancada) -> None:
     assert r.exit_code == 1
 
 
-async def test_mcp_admin_status_spec_e_mensagem(b: Bancada) -> None:
-    orq = _orq(b.store)
-    token = token_admin()
-    asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token))
-    porta = _porta_livre()
-    servidor = uvicorn.Server(uvicorn.Config(asgi, host="127.0.0.1", port=porta, log_level="warning"))
-    tarefa = asyncio.create_task(servidor.serve())
-    while not servidor.started:
-        await asyncio.sleep(0.02)
-    url = f"http://127.0.0.1:{porta}/admin/{token}"
-    try:
-        erro, texto = await _chamar(url, "admin_status")
+async def test_mcp_admin_status_spec_e_mensagem(b: Bancada, montar_cena: MontarCena) -> None:
+    orq = montar_cena(b.store, padrao=eco).orq
+    asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
+    async with servidor_no_ar(asgi) as raiz:
+        url = f"{raiz}/admin/{token_admin()}"
+        erro, texto = await chamar_ferramenta(url, "admin_status")
         assert not erro and "rodando" in texto and "SPEC-001" in texto
-        erro, texto = await _chamar(url, "admin_ver_spec", spec_id="spec-001")
+        erro, texto = await chamar_ferramenta(url, "admin_ver_spec", spec_id="spec-001")
         assert not erro and "T-02 [doing]" in texto
-        erro, texto = await _chamar(url, "admin_ver_spec", spec_id="SPEC-404")
+        erro, texto = await chamar_ferramenta(url, "admin_ver_spec", spec_id="SPEC-404")
         assert erro and "não existe" in texto
-        erro, texto = await _chamar(url, "admin_falar_com_persona", persona="diego", texto="priorize o teste")
+        erro, texto = await chamar_ferramenta(url, "admin_falar_com_persona", persona="diego", texto="priorize o teste")
         assert not erro and "entregue a Diego" in texto
-        assert any("priorize o teste" in m.texto for m in orq.mailbox.historico(b.diego.uuid))
-    finally:
-        servidor.should_exit = True
-        await tarefa
+    assert any("priorize o teste" in m.texto for m in orq.mailbox.historico(b.diego.uuid))

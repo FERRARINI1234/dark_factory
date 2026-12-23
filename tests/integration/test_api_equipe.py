@@ -4,31 +4,30 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from pathlib import Path
 
 import httpx
 import pytest
 
 from dark_factory.api.app import criar_app
 from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.pricing import modelos_sugeridos
-from tests.fakes import DIEGO, fabrica_com_equipe
-from tests.integration.test_api import _orq
+from tests.support.equipe import DIEGO
+from tests.support.orquestracao import MontarCena, eco
 
 Cliente = tuple[httpx.AsyncClient, Orquestrador]
 
 
 @pytest.fixture
-async def cliente(tmp_path: Path, repo_remoto: Path) -> AsyncIterator[Cliente]:
-    store = fabrica_com_equipe(tmp_path / "fab", repo_remoto)
+async def cliente(fabrica_clonada: FactoryStore, montar_cena: MontarCena) -> AsyncIterator[Cliente]:
+    store = fabrica_clonada
     store.salvar_fabrica(
         replace(store.carregar_fabrica(), skills_disponiveis=("python", "tdd"), mcps_disponiveis={"context7": {}})
     )
     store.commit("config: catálogo")
-    orq = _orq(store)
+    orq = montar_cena(store, padrao=eco).orq
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=criar_app(orq)), base_url="http://t") as c:
         yield c, orq
-    await orq.parar()
 
 
 async def test_fabrica_entrega_catalogos_e_modelos_para_o_formulario(cliente: Cliente) -> None:

@@ -20,7 +20,8 @@ from dark_factory.admin.conectar import (
 )
 from dark_factory.admin.mcp_admin import criar_mcp_admin
 from dark_factory.cli import app
-from tests.integration.test_api import _orq
+from dark_factory.store.factory_store import FactoryStore
+from tests.support.orquestracao import MontarCena, eco
 
 INTEGRACOES = pasta_integracoes()
 SKILLS = sorted(p for p in (INTEGRACOES / "skills").iterdir() if p.is_dir())
@@ -52,8 +53,10 @@ def test_os_dois_clientes_tem_os_mesmos_commands(alvo: str) -> None:
             assert not texto.startswith("---") and "$ARGUMENTS" not in texto
 
 
-async def test_ferramentas_citadas_existem_no_mcp_de_administracao(store_api: object) -> None:
-    mcp = criar_mcp_admin(_orq(store_api), "t")  # type: ignore[arg-type]
+async def test_ferramentas_citadas_existem_no_mcp_de_administracao(
+    fabrica_clonada: FactoryStore, montar_cena: MontarCena
+) -> None:
+    mcp = criar_mcp_admin(montar_cena(fabrica_clonada, padrao=eco).orq, "t")
     existentes = {t.name for t in await mcp.list_tools()}
     citadas = {nome for arq in _textos() for nome in FERRAMENTA_CITADA.findall(arq.read_text(encoding="utf-8"))}
     assert citadas and citadas <= existentes, citadas - existentes
@@ -101,7 +104,6 @@ def test_mcp_do_claude_substitui_registro_anterior() -> None:
 
 
 def test_cli_conectar_cursor_num_projeto(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("HOME", str(tmp_path / "eu"))
     r = CliRunner().invoke(app, ["conectar", "cursor", "--projeto", str(tmp_path / "proj"), "--porta", "7811"])
     assert r.exit_code == 0, r.output
