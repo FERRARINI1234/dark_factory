@@ -26,3 +26,12 @@ async def test_gate_que_estoura_o_tempo_mata_o_grupo(tmp_path: Path) -> None:
     r = await Gates(tmp_path).rodar(Gate("sleep 30 & sleep 30", timeout_s=1), tmp_path, "SPEC-001", "merge")
     assert not r.ok and r.codigo is None and time.monotonic() - inicio < 10
     assert "estourou 1 s" in r.resumo()
+
+
+def test_aviso_de_versao_dos_clis() -> None:
+    from dark_factory.cli import aviso_de_versao
+
+    assert aviso_de_versao("claude", "2.1.357 (Claude Code)") is None
+    assert "validado com 2.1.x" in (aviso_de_versao("claude", "2.3.0 (Claude Code)") or "")
+    assert aviso_de_versao("cursor (agent)", "2026.12.15-99da7c2") is None
+    assert aviso_de_versao("gh", "gh version 2.4.0") is None

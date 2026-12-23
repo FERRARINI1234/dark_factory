@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -126,7 +127,20 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
     )
     asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
     typer.echo(f"dark_factory · {store.carregar_fabrica().nome} → http://127.0.0.1:{porta}")
-    uvicorn.run(asgi, host="127.0.0.1", port=porta, log_level="warning")
+    # sessões vivas mantêm conexões abertas com o MCP; sem prazo, o desligamento esperaria por elas para sempre
+    uvicorn.run(asgi, host="127.0.0.1", port=porta, log_level="warning", timeout_graceful_shutdown=5)
+
+
+VERSOES_VALIDADAS = {"claude": "2.1", "cursor (agent)": "2026.12"}
+
+
+def aviso_de_versao(nome: str, saida: str) -> str | None:
+    """O formato do stream dos CLIs muda entre versões; avisa quando a versão difere da validada."""
+    validada = VERSOES_VALIDADAS.get(nome)
+    achada = re.search(r"\d+\.\d+", saida)
+    if validada is None or achada is None or achada.group(0) == validada:
+        return None
+    return f"! {nome}: validado com {validada}.x; com {achada.group(0)} o formato do stream pode ter mudado"
 
 
 @app.command()
@@ -152,6 +166,9 @@ def doctor(fabrica: OpcFabrica = None) -> None:
             ok = ok and not obrigatorio
             continue
         typer.echo(f"✓ {nome}: {saida[0] if saida else binario}")
+        aviso = aviso_de_versao(nome, saida[0] if saida else "")
+        if aviso:
+            typer.echo(aviso)
     typer.echo(f"{'✓' if caminho_token_admin().exists() else '✗'} token de administração ({caminho_token_admin()})")
     lojas = [_fabrica(fabrica)] if fabrica else [FactoryStore(p) for p in registry.carregar().fabricas]
     for store in lojas:
@@ -286,8 +303,6 @@ def persona_desativar(persona: str, fabrica: OpcFabrica = None) -> None:
 @persona_app.command("retomar")
 def persona_retomar(persona: str, fabrica: OpcFabrica = None) -> None:
     """Destrava uma persona travada. Com a fábrica no ar, a sessão é retomada na hora; senão, no próximo serve."""
-    import httpx
-
     from dark_factory.orchestrator.session_state import EstadoSessoes
 
     store = _fabrica(fabrica)

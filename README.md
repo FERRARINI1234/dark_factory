@@ -12,6 +12,7 @@ Funciona com **Claude Code** e **Cursor**. Cada agente trabalha no próprio work
 ![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 ![Provedores](https://img.shields.io/badge/provedores-Claude%20Code%20%7C%20Cursor-8A2BE2)
 ![Estado](https://img.shields.io/badge/estado-alpha-orange)
+[![CI](https://github.com/FERRARINI1234/dark_factory/actions/workflows/ci.yml/badge.svg)](https://github.com/FERRARINI1234/dark_factory/actions/workflows/ci.yml)
 
 </div>
 
@@ -55,6 +56,8 @@ O dark_factory monta essa organização com agentes de IA:
 - **Nada de banco de dados.** Todo o estado vive em Markdown, no git da própria fábrica: dá para ler,
   editar, auditar e versionar.
 - **Autônoma, mas sob controle.** Pausar, parar e teto de gasto em dólar.
+- **Verificada por quem não é LLM.** Um gate determinístico (a sua suíte de testes) roda antes de cada
+  integração e antes do merge; o que não passa não entra.
 
 ## Funcionalidades
 
@@ -74,6 +77,9 @@ O dark_factory monta essa organização com agentes de IA:
 | **Vários canais de demanda** | UI, terminal, arquivo, chat com o Supervisor e o seu próprio Claude Code via MCP. |
 | **Gestão por chat ou terminal** | Criar e editar personas e agentes-base pela CLI ou conversando com o Claude Code. |
 | **Freios** | Pausar e retomar a qualquer momento; o teto de gasto pausa a fábrica sozinho. |
+| **Gates determinísticos** | Um comando seu (ex.: `uv run pytest -q`) roda com o squash aplicado, antes de cada commit de tarefa, e de novo antes do merge. Falhou: nada entra, e a tarefa volta ao executor com a saída. |
+| **Base sempre atual** | Cada spec nasce da base recém-buscada e é rebaseada nela antes do PR e do merge. Conflito vira tarefa do Supervisor. |
+| **Resiliência** | Watchdog de turno, retomada automática quando o provedor cai, persona "travada" com botão para retomar, e retomada do trabalho em aberto depois de reiniciar a fábrica. |
 | **Hosts de PR** | GitHub (`gh`), Azure DevOps (`az repos`) ou local, sem nenhum remoto. |
 
 ## Como funciona
@@ -121,6 +127,22 @@ sequenceDiagram
 Se o revisor pedir mudanças, a spec volta para "em andamento", o Supervisor cria novas tarefas e o ciclo se
 repete até a aprovação.
 
+**O que o orquestrador garante sozinho**, sem depender do LLM:
+
+- **Gate de integração.** Com `gates` configurado, `integrar_tarefa` aplica o squash, roda o comando no
+  worktree de integração e só então commita. Se falhar, desfaz o squash e devolve a tarefa ao executor com
+  as últimas linhas da saída e o caminho do log (`.runtime/gates/`).
+- **Sincronização com a base.** Quando a última tarefa é integrada, a fábrica busca a base e rebaseia a
+  branch da spec. Com conflito, o rebase fica parado e o Supervisor recebe a tarefa de sistema
+  "Sincronizar com a base", que termina com `concluir_sincronizacao`. A mesma checagem roda antes do merge,
+  se a base andou durante a revisão.
+- **Gate de merge.** Depois da sincronização, o gate roda de novo. Se falhar, a spec volta para "em
+  andamento" com a tarefa "Corrigir falha do gate de merge".
+- **Sessões que não somem.** Um turno acima de `timeout_turno_s` recebe um pedido de status; sem resposta,
+  a persona fica **travada**, o chefe é avisado e a vaga é liberada. Se o processo do provedor morrer, a
+  sessão é retomada pelo mesmo `sessao_id`, com espera crescente, até 3 vezes. Ao reiniciar a fábrica, quem
+  tinha trabalho em aberto retoma a própria sessão com a lista das pendências.
+
 ## Instalação
 
 **Requisitos**
@@ -154,6 +176,7 @@ dark-factory factory new ~/fabricas/alfa \
   --nome Alfa \
   --repo git@github.com:voce/seu-app.git \
   --catalogo claude:~/.claude/agents \
+  --gate "uv run pytest -q" \
   --teto 20
 ```
 
@@ -163,7 +186,8 @@ Isso cria a pasta da fábrica com git próprio, um clone bare do alvo e duas per
 - **Revisor de PR** (Claude Sonnet).
 
 `--catalogo` aponta pastas de agentes que você já tem (por exemplo, os agentes do seu Claude Code) para
-servirem de base às personas. `--teto` pausa a fábrica ao atingir US$ 20.
+servirem de base às personas. `--gate` é o comando que precisa passar antes de cada integração e de cada
+merge (use a suíte de testes do alvo). `--teto` pausa a fábrica ao atingir US$ 20.
 
 **2. Suba a fábrica**
 
@@ -229,6 +253,7 @@ dark-factory persona new Diego \
   --contexto 120000
 dark-factory persona edit Diego --contexto 80000 --pode-criar
 dark-factory persona disable Diego          # a memória e os arquivos ficam
+dark-factory persona retomar Diego          # destrava uma persona travada
 
 dark-factory agente list                    # agentes-base e quem usa cada um
 dark-factory agente show python-developer
@@ -257,7 +282,7 @@ O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serv
 | **Equipe** | Personas com função, chefe, provedor e modelo, skills e MCPs, e a memória de cada uma (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). A criação e a edição de personas ficam na CLI e no MCP de administração. |
 | **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |
 | **Arquivos** | Navegação pelos `.md` da fábrica: specs, ADRs, notas, knowledgebase, memórias |
-| **Chat** | Clique numa persona para abrir o chat dela numa nova aba; a mensagem entra na sessão dela |
+| **Chat** | Clique numa persona para abrir o chat dela numa nova aba; a mensagem entra na sessão dela. Persona travada mostra o botão **Retomar persona** |
 
 Tudo atualiza em tempo real por Server-Sent Events.
 
@@ -271,7 +296,7 @@ delega, integra e devolve, e só o responsável pela tarefa reporta a conclusão
 | Equipe | `ver_minha_equipe`, `mandar_mensagem`, `criar_persona`, `designar_habilidades` |
 | Specs e tarefas | `criar_spec`, `ver_spec`, `criar_tarefa`, `ver_tarefa`, `delegar_tarefa` |
 | Execução | `iniciar_tarefa`, `reportar_conclusao`, `bloquear_tarefa`, `desbloquear_tarefa`, `devolver_tarefa` |
-| Git | `integrar_tarefa`, `concluir_integracao` (depois de resolver um conflito) |
+| Git | `integrar_tarefa`, `concluir_integracao` (depois de resolver um conflito), `concluir_sincronizacao` (depois de resolver o conflito com a base) |
 | Revisão | `revisar_pr` |
 | Conhecimento | `registrar_aprendizado`, `escrever_nota`, `escrever_adr`, `registrar_handoff` |
 
@@ -300,7 +325,7 @@ Ferramentas disponíveis:
 - Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
-- Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`
+- Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`
 
 ## Configuração da fábrica
 
@@ -323,7 +348,18 @@ precos_usd_por_mtok:       # opcional: US$ por milhão de tokens, para modelos s
 mcps_disponiveis:          # catálogo que os chefes podem designar
   context7: { type: http, url: https://mcp.context7.com/mcp }
 skills_disponiveis: [python, tdd, sql]   # vazio = livres
+gates:                     # opcional, mas recomendado
+  comando: uv run pytest -q
+  timeout_s: 600
+  integracao: true         # antes de cada commit de tarefa
+  merge: true              # depois da sincronização com a base, antes do PR e do merge
+timeout_turno_s: 1800      # turno acima disso recebe pedido de status; o dobro sem resposta trava a persona
+retries_provedor: [10, 60, 300]   # espera (s) antes de cada retomada quando o provedor cai
 ```
+
+O gate é lido da versão **commitada** do `FACTORY.md`, para que nenhuma persona troque o comando pelo shell.
+Edite com a CLI, o MCP de administração ou à mão seguido de commit; o `doctor` avisa quando há mudança não
+commitada e quando não há gate.
 
 `DARK_FACTORY_HOME` (padrão `~/.dark_factory`) guarda o registro das fábricas desta máquina e o token do MCP
 de administração.
@@ -346,8 +382,9 @@ alfa/
 │
 ├── repo/                    clone bare do repositório alvo        ┐
 ├── worktrees/<spec>/<persona>/  um worktree por persona e spec    │ fora do git
-└── .runtime/                caixas de mensagens, sessões, traces  │ da fábrica
-                             e PRs locais                          ┘
+└── .runtime/                caixas de mensagens, sessões (com o   │ da fábrica
+                             estado.json de cada uma), traces,     │
+                             logs dos gates e PRs locais           ┘
 ```
 
 Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: iniciada por Diego`,
@@ -382,6 +419,10 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
 ## Limitações conhecidas
 
 - **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
+- **Sem sandbox:** as personas rodam com as permissões do seu usuário. O gate impede que código quebrado
+  entre, mas não impede uma persona de executar comandos na máquina.
+- **Versões dos CLIs:** validado com Claude Code 2.1.x e Cursor CLI 2026.12.x. O `doctor` avisa quando a
+  versão instalada é outra, porque o formato do stream pode mudar.
 - **Skills** por persona são declarativas: entram no contexto dela, sem ativar skills reais do Claude Code.
 - **MCPs designados** valem a partir da próxima sessão do subordinado; a sessão em andamento não é reiniciada.
 - **Cursor:** as chamadas às ferramentas MCP não aparecem no chat da persona, porque o CLI não as emite no
@@ -396,8 +437,12 @@ uv run ruff check src tests
 uv run mypy                      # strict
 ```
 
-Os testes E2E usam um `FakeAdapter` roteirizado que percorre o fluxo inteiro, da demanda ao PR mergeado,
-contra repositórios git reais em pastas temporárias, sem gastar tokens.
+O mesmo trio roda no GitHub Actions a cada push e PR (`.github/workflows/ci.yml`).
+
+Os testes E2E usam um `FakeAdapter` roteirizado, que também simula turnos pendurados e provedores que caem,
+e percorrem o fluxo inteiro contra repositórios git reais em pastas temporárias, sem gastar tokens. O de
+uso contínuo passa por duas specs seguidas, commits externos na base, tarefas em paralelo, um gate que
+falha, um turno travado e um reinício da fábrica.
 
 ```
 src/dark_factory/
@@ -408,7 +453,8 @@ src/dark_factory/
 ├── prompting/     composição do contexto de cada sessão
 ├── providers/     adaptadores Claude, Cursor e Fake
 ├── mcp_server/    MCP da fábrica (ferramentas das personas)
-├── orchestrator/  sessões, caixas de mensagens, agendador, freios, fluxo da spec
+├── orchestrator/  sessões, watchdog, retomada, caixas de mensagens, agendador, freios, fluxo da spec
+├── quality/       gates determinísticos
 ├── host_svc/      GitHub, Azure DevOps e local
 ├── telemetry/     traces, tokens e custo
 ├── admin/         criação de fábricas, MCP de administração

@@ -78,3 +78,29 @@ Achados e correções:
    e `worktrees/` entra com `--add-dir`. Também passou a usar `--approve-mcps`, para o modo headless não
    travar pedindo aprovação.
 3. O chat mostrava "started/completed" como nome de ferramenta. Agora mostra o nome real (shell, read, edit...).
+
+## C7 — Smoke de confiabilidade, v0.2.0 (2026-12-23)
+
+Alvo: um clone local do próprio dark_factory (host local), com gate `uv sync -q && uv run pytest -q -x`.
+Equipe: Supervisor no Claude Sonnet, Revisor no Claude Haiku, Ana (Claude Haiku) e Caio (Cursor
+`composer-2.5`). Demanda média: comando `dark-factory status`, dividida pelo Supervisor em 3 tarefas
+(método em `session_state.py` com teste, comando na CLI com teste, linha no README).
+
+Resultado: da demanda ao merge em cerca de 6 min, sem intervenção, por US$ 0,44 (Supervisor US$ 0,41;
+Ana US$ 0,02; Revisor US$ 0,01; Cursor sem custo em dólar). Os 4 gates passaram (3 de integração e 1 de
+merge, cerca de 17 s cada, com 85 a 89 testes). A `main` do alvo terminou com 89 testes, ruff e mypy verdes.
+
+Achados:
+1. O Caio (Cursor) commitou antes de chamar `iniciar_tarefa`, que recriou o worktree a partir da integração
+   e descartou o commit. Ele reportou sem trabalho, o Supervisor devolveu a tarefa e o Caio refez. O fluxo
+   convergiu, mas o descarte foi silencioso: vale recusar `iniciar_tarefa` quando o worktree tem trabalho
+   não integrado.
+2. O Cursor processa as mensagens que chegam durante um turno só no turno seguinte; a devolução chegou
+   depois de o Caio já ter refeito a tarefa, e ele respondeu a mensagens já resolvidas. Ruído, sem efeito no
+   resultado.
+3. Servidores de smokes anteriores não terminaram com SIGTERM, e as sessões `claude -p` ficaram vivas. As
+   sessões mantêm conexões abertas com o MCP, e o uvicorn esperava por elas antes de rodar o desligamento
+   que as encerra. Corrigido com `timeout_graceful_shutdown=5`: com uma sessão viva, o `serve` sai em 6 s e
+   não sobra processo `claude`.
+4. Num smoke anterior, uma persona com permissões amplas subiu um `dark-factory serve` próprio. Reforça a
+   limitação "sem sandbox" do README.

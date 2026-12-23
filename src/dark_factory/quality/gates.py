@@ -77,6 +77,7 @@ class Gates:
                 stdout=saida,
                 stderr=asyncio.subprocess.STDOUT,
                 start_new_session=True,
+                env={k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"},  # o venv é o do alvo, não o da fábrica
             )
             codigo: int | None
             try:
