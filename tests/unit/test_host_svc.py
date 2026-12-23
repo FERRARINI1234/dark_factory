@@ -1,3 +1,5 @@
+"""Hosts de PR (GitHub, Azure DevOps, local): leitura de URLs e escolha do host pela fábrica."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -12,12 +14,23 @@ from dark_factory.host_svc.base import HostErro, numero_do_pr
 from dark_factory.host_svc.github import repo_github
 
 
-def test_parse_urls() -> None:
-    assert repo_github("https://github.com/acme/app.git") == "acme/app"
-    assert repo_github("git@github.com:acme/app") == "acme/app"
-    assert partes_azure("https://dev.azure.com/org/Proj/_git/repo") == ("org", "Proj", "repo")
-    assert partes_azure("https://org.visualstudio.com/Proj/_git/repo.git") == ("org", "Proj", "repo")
+@pytest.mark.parametrize("url", ["https://github.com/acme/app.git", "git@github.com:acme/app"])
+def test_repo_github_extrai_dono_e_nome_de_https_e_ssh(url: str) -> None:
+    assert repo_github(url) == "acme/app"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://dev.azure.com/org/Proj/_git/repo", "https://org.visualstudio.com/Proj/_git/repo.git"]
+)
+def test_partes_azure_extrai_organizacao_projeto_e_repo_dos_dois_formatos(url: str) -> None:
+    assert partes_azure(url) == ("org", "Proj", "repo")
+
+
+def test_numero_do_pr_vem_do_fim_da_url() -> None:
     assert numero_do_pr("https://github.com/acme/app/pull/42") == "42"
+
+
+def test_numero_do_pr_sem_numero_e_erro() -> None:
     with pytest.raises(HostErro):
         numero_do_pr("sem número")
 
@@ -31,6 +44,6 @@ def test_parse_urls() -> None:
         ("https://github.com/acme/app", "local", "local"),
     ],
 )
-def test_escolher_host(tmp_path: Path, url: str, host: str, esperado: str) -> None:
+def test_escolher_host_pela_url_ou_pelo_host_forcado(tmp_path: Path, url: str, host: str, esperado: str) -> None:
     fabrica = replace(Fabrica(raiz=tmp_path, nome="t", repo_alvo=url), host=host)
     assert escolher_host(fabrica).nome == esperado

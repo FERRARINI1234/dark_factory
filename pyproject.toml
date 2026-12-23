@@ -54,6 +54,14 @@ packages = ["src/dark_factory"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "unit: uma peça por vez, sem rede nem orquestrador (aplicado a tests/unit)",
+    "integration: peças reais juntas com o LLM trocado pelo FakeAdapter (aplicado a tests/integration)",
+    "e2e: o ciclo inteiro, da demanda ao merge (aplicado a tests/e2e)",
+    "posix: usa sinais e grupos de processo POSIX; pulado fora de sistemas POSIX",
+    "linux: lê /proc; pulado fora do Linux",
+]
 
 [tool.ruff]
 line-length = 120
