@@ -77,6 +77,8 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "paralelismo_max": f.paralelismo_max,
         "teto_gasto_usd": f.teto_gasto_usd,
         "precos_usd_por_mtok": f.precos_usd_por_mtok,
+        "mcps_disponiveis": f.mcps_disponiveis,
+        "skills_disponiveis": list(f.skills_disponiveis),
     }
 
 
@@ -97,6 +99,8 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         paralelismo_max=int(meta.get("paralelismo_max", 6)),
         teto_gasto_usd=meta.get("teto_gasto_usd"),
         precos_usd_por_mtok=dict(meta.get("precos_usd_por_mtok") or {}),
+        mcps_disponiveis=dict(meta.get("mcps_disponiveis") or {}),
+        skills_disponiveis=tuple(meta.get("skills_disponiveis") or ()),
         descricao=descricao,
     )
 

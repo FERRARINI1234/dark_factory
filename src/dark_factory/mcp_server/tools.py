@@ -125,15 +125,24 @@ class FerramentasFabrica:
             f"Chefe: {chefe.nome} ({chefe.funcao})" if chefe else "Chefe: nenhum",
         ]
         subs = self.admin.subordinados(ch.uuid)
-        linhas.append(
-            "Subordinados: "
-            + (", ".join(f"{s.nome} ({s.funcao}, {s.provedor.value}/{s.modelo})" for s in subs) or "nenhum")
-        )
+        linhas.append("Subordinados:" + ("" if subs else " nenhum"))
+        for s in subs:
+            linhas.append(
+                f"- {s.nome} ({s.funcao}, {s.provedor.value}/{s.modelo}) · skills: {', '.join(s.skills) or '—'} "
+                f"· MCPs: {', '.join(s.mcps) or '—'}"
+            )
         pares = [
             p for p in self.store.listar_personas() if p.superior == ch.superior and p.uuid != ch.uuid and ch.superior
         ]
         if pares:
             linhas.append("Colegas: " + ", ".join(f"{p.nome} ({p.funcao})" for p in pares))
+        if subs:
+            fabrica = self.store.carregar_fabrica()
+            linhas.append(
+                "Catálogo da fábrica para designar_habilidades · MCPs: "
+                f"{', '.join(sorted(fabrica.mcps_disponiveis)) or '— (nenhum configurado)'} · skills: "
+                f"{', '.join(fabrica.skills_disponiveis) or 'livres'}"
+            )
         return "\n".join(linhas)
 
     def ver_spec(self, ch: Persona, spec_id: str) -> str:
@@ -404,6 +413,60 @@ class FerramentasFabrica:
             raise Recusa(f"Não foi possível criar: {exc}") from exc
         self.eventos.publicar("persona", persona=nova.uuid, acao="criada", por=ch.uuid)
         return f"{nova.nome} contratada ({nova.uuid}), subordinada a você."
+
+    def designar_habilidades(
+        self,
+        ch: Persona,
+        para: str,
+        skills: list[str] | None = None,
+        mcps: list[str] | None = None,
+        modo: str = "adicionar",
+    ) -> str:
+        """Chefe ajusta skills e MCPs de alguém abaixo dele na hierarquia."""
+        destino = self._persona(para)
+        if destino.uuid not in self._subarvore(ch):
+            raise Recusa(f"{destino.nome} não está abaixo de você na hierarquia.")
+        if modo not in ("adicionar", "remover", "substituir"):
+            raise Recusa("modo deve ser 'adicionar', 'remover' ou 'substituir'.")
+        fabrica = self.store.carregar_fabrica()
+        pedidos_mcp, pedidas_skill = list(mcps or []), list(skills or [])
+        if fabrica.mcps_disponiveis and modo != "remover":
+            desconhecidos = [m for m in pedidos_mcp if m not in fabrica.mcps_disponiveis]
+            if desconhecidos:
+                raise Recusa(
+                    f"MCPs fora do catálogo da fábrica: {', '.join(desconhecidos)}. "
+                    f"Disponíveis: {', '.join(sorted(fabrica.mcps_disponiveis))}."
+                )
+        if fabrica.skills_disponiveis and modo != "remover":
+            desconhecidas = [k for k in pedidas_skill if k not in fabrica.skills_disponiveis]
+            if desconhecidas:
+                raise Recusa(
+                    f"Skills fora do catálogo da fábrica: {', '.join(desconhecidas)}. "
+                    f"Disponíveis: {', '.join(fabrica.skills_disponiveis)}."
+                )
+
+        def aplicar(atual: tuple[str, ...], pedido: list[str], informado: bool) -> list[str]:
+            if not informado:
+                return list(atual)
+            if modo == "substituir":
+                return list(dict.fromkeys(pedido))
+            if modo == "remover":
+                return [x for x in atual if x not in pedido]
+            return list(dict.fromkeys([*atual, *pedido]))
+
+        novas_skills = aplicar(destino.skills, pedidas_skill, skills is not None)
+        novos_mcps = aplicar(destino.mcps, pedidos_mcp, mcps is not None)
+        atualizado = self.admin.editar_persona(destino.uuid, skills=novas_skills, mcps=novos_mcps)
+        self.eventos.publicar("persona", persona=destino.uuid, acao="habilidades", por=ch.uuid)
+        resumo = f"skills: {', '.join(atualizado.skills) or '—'} · MCPs: {', '.join(atualizado.mcps) or '—'}"
+        self._enviar(
+            ch,
+            destino,
+            TipoMensagem.MENSAGEM,
+            f"{ch.nome} ajustou suas habilidades ({resumo}). "
+            "MCPs novos ficam disponíveis a partir da sua próxima sessão.",
+        )
+        return f"{atualizado.nome} agora tem {resumo}."
 
     # ---------- conhecimento ----------
     def registrar_aprendizado(self, ch: Persona, texto: str, geral: bool = False) -> str:
