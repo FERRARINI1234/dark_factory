@@ -26,3 +26,14 @@ agent login
 ```
 
 Validar: campos do `stream-json` (id do chat, tokens/custo no `result`), `--resume <chatId>`, `--model`, leitura de `.cursor/mcp.json` no `--workspace` em modo `-p`. Até lá o `CursorAdapter` é escrito contra a interface documentada e marcado como experimental.
+
+## A-003 — MCP HTTP da fábrica com o Claude real (validado em 2026-12-23, na F5)
+
+- Servidor `MCPServer` (SDK `mcp` 2.4.1; o antigo `FastMCP` virou `MCPServer`) servido por uvicorn em
+  `127.0.0.1`, com o token da sessão na URL `/mcp/<token>`. Um wrapper ASGI reescreve o caminho para `/mcp`
+  e passa o token num cabeçalho controlado pelo servidor; a ferramenta resolve a persona por ele.
+- `claude -p --mcp-config mcp.json --strict-mcp-config` com `{"type": "http", "url": ".../mcp/<token>"}`:
+  o haiku chamou `ver_minha_equipe` e respondeu com os subordinados corretos. Custo: US$ 0,0034.
+- Recusas de regra de negócio herdam de `ToolError`, para o motivo chegar ao LLM (qualquer outra exceção
+  chega só como "Error executing tool").
+- Dica: rodar `claude -p` sem stdin gera um aviso de 3 s; o adaptador usa stdin em stream-json e não é afetado.
