@@ -1,3 +1,5 @@
+"""MCP das personas (`/mcp/<token>`): o mesmo servidor HTTP que Claude e Cursor usam, falando MCP de verdade."""
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -21,6 +23,8 @@ from tests.support.servidor import servidor_no_ar
 
 @dataclass
 class Ambiente:
+    """Servidor MCP no ar sobre uma fábrica clonada, com correio em memória e sem fluxo de PR."""
+
     url: str
     tokens: Tokens
     store: FactoryStore
@@ -40,17 +44,31 @@ async def amb(fabrica_clonada: FactoryStore) -> AsyncIterator[Ambiente]:
         yield Ambiente(f"{base}/mcp", tokens, store, wt, correio)
 
 
+def _url(amb: Ambiente, persona: str) -> str:
+    """URL do MCP com um token emitido para `persona`, como o supervisor faz ao abrir a sessão."""
+    return f"{amb.url}/{amb.tokens.emitir(persona)}"
+
+
 async def test_token_desconhecido_e_recusado(amb: Ambiente) -> None:
     erro, texto = await _chamar(f"{amb.url}/inexistente", "ver_minha_equipe")
     assert erro and "Sessão desconhecida" in texto
 
 
-async def test_ciclo_spec_tarefa_integracao(amb: Ambiente) -> None:
-    sofia = f"{amb.url}/{amb.tokens.emitir(SOFIA)}"
-    diego = f"{amb.url}/{amb.tokens.emitir(DIEGO)}"
-
-    erro, texto = await _chamar(sofia, "ver_minha_equipe")
+async def test_supervisora_ve_a_equipe_inteira(amb: Ambiente) -> None:
+    erro, texto = await _chamar(_url(amb, SOFIA), "ver_minha_equipe")
     assert not erro and "Diego" in texto and "Otto" in texto
+
+
+async def test_so_a_supervisora_cria_spec(amb: Ambiente) -> None:
+    erro, texto = await _chamar(
+        _url(amb, DIEGO), "criar_spec", titulo="x", demanda="d", objetivo="o", definicao_de_pronto="p"
+    )
+    assert erro and "Só o Supervisor" in texto
+
+
+async def test_ciclo_da_spec_a_tarefa_integrada_pelo_mcp(amb: Ambiente) -> None:
+    """Sofia cria spec e tarefa; Diego inicia, commita e reporta; só Sofia, a revisora, pode integrar."""
+    sofia, diego = _url(amb, SOFIA), _url(amb, DIEGO)
 
     erro, _ = await _chamar(sofia, "criar_spec", titulo="Parser", demanda="d", objetivo="o", definicao_de_pronto="p")
     assert not erro
@@ -65,13 +83,9 @@ async def test_ciclo_spec_tarefa_integracao(amb: Ambiente) -> None:
     )
     assert not erro, texto
 
-    erro, texto = await _chamar(diego, "criar_spec", titulo="x", demanda="d", objetivo="o", definicao_de_pronto="p")
-    assert erro and "Só o Supervisor" in texto
-
     erro, texto = await _chamar(diego, "iniciar_tarefa", spec_id="SPEC-001", tarefa_id="T-01")
     assert not erro, texto
-    pasta = pasta_de_trabalho(texto)
-    commitar(pasta, "parser.py", "def ler():\n    return {}\n")
+    commitar(pasta_de_trabalho(texto), "parser.py", "def ler():\n    return {}\n")
 
     erro, _ = await _chamar(diego, "reportar_conclusao", spec_id="SPEC-001", tarefa_id="T-01", resumo="feito")
     assert not erro
@@ -84,23 +98,18 @@ async def test_ciclo_spec_tarefa_integracao(amb: Ambiente) -> None:
     assert not erro, texto
     tarefa = amb.store.obter_tarefa("SPEC-001", "T-01")
     assert tarefa.status is StatusTarefa.DONE and tarefa.commit
-    assert (
-        "SPEC-001 T-01 Ler YAML"
-        in (amb.store.raiz / "personas")
-        .joinpath(
-            next(p.name for p in (amb.store.raiz / "personas").iterdir() if p.name.startswith("bbbbbbbb")), "TAREFAS.md"
-        )
-        .read_text()
-    )
+    tarefas_do_diego = next((amb.store.raiz / "personas").glob(f"{DIEGO}-*")) / "TAREFAS.md"
+    assert "SPEC-001 T-01 Ler YAML" in tarefas_do_diego.read_text()
 
-    erro, texto = await _chamar(diego, "registrar_aprendizado", texto="O repo usa uv.", geral=True)
+
+async def test_aprendizado_geral_vai_para_a_memoria_e_para_a_knowledgebase(amb: Ambiente) -> None:
+    erro, texto = await _chamar(_url(amb, DIEGO), "registrar_aprendizado", texto="O repo usa uv.", geral=True)
     assert not erro and "knowledgebase" in texto
     assert "O repo usa uv." in amb.store.ler_memoria(DIEGO)
 
 
-async def test_criar_persona_respeita_permissao(amb: Ambiente) -> None:
-    sofia = f"{amb.url}/{amb.tokens.emitir(SOFIA)}"
-    diego = f"{amb.url}/{amb.tokens.emitir(DIEGO)}"
+async def test_so_quem_tem_permissao_cria_persona_e_ela_nasce_abaixo_de_quem_criou(amb: Ambiente) -> None:
+    sofia, diego = _url(amb, SOFIA), _url(amb, DIEGO)
     args = {
         "nome": "Bruno",
         "funcao": "QA",

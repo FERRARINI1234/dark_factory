@@ -1,3 +1,5 @@
+"""FakeAdapter: o dublê de provedor que roda um roteiro em vez de um LLM."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,7 +9,7 @@ from dark_factory.providers.fake import FakeAdapter
 from tests.support.sessao import sessao_spec
 
 
-async def test_fake_roteiro(tmp_path: Path) -> None:
+async def test_cada_mensagem_roda_o_roteiro_e_publica_os_eventos_do_turno(tmp_path: Path) -> None:
     async def roteiro(spec: SessaoSpec, msg: str) -> list[AdapterEvent]:
         return [AdapterEvent("texto", {"texto": f"eco: {msg}"})]
 

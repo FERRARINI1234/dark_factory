@@ -1,3 +1,5 @@
+"""iniciar_tarefa não descarta trabalho que o executor deixou no worktree e ainda não foi integrado."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -19,7 +21,7 @@ async def _segunda_tarefa_com_sobra(b: Bancada) -> tuple[str, str, Path]:
     return s, t2, pasta
 
 
-async def test_integrado_nao_conta_como_pendente(bancada: Bancada) -> None:
+async def test_trabalho_ja_integrado_nao_conta_como_pendente(bancada: Bancada) -> None:
     b = bancada
     s = b.spec("Limpo")
     await b.executar(s, b.tarefa(s, "Um"), "um.py", "um = 1\n")
@@ -28,7 +30,7 @@ async def test_integrado_nao_conta_como_pendente(bancada: Bancada) -> None:
     assert "em andamento" in await b.f.iniciar_tarefa(b.diego, s, t2)
 
 
-async def test_iniciar_recusa_e_nao_apaga_trabalho_nao_integrado(bancada: Bancada) -> None:
+async def test_iniciar_recusa_e_preserva_commits_e_arquivos_nao_integrados(bancada: Bancada) -> None:
     b = bancada
     s, t2, pasta = await _segunda_tarefa_com_sobra(b)
     with pytest.raises(Recusa, match=r"dois\.py") as exc:
@@ -42,7 +44,7 @@ async def test_iniciar_recusa_e_nao_apaga_trabalho_nao_integrado(bancada: Bancad
         await b.f.iniciar_tarefa(b.diego, s, t2)
 
 
-async def test_manter_usa_o_trabalho_na_tarefa(bancada: Bancada) -> None:
+async def test_manter_aproveita_o_trabalho_pendente_na_nova_tarefa(bancada: Bancada) -> None:
     b = bancada
     s, t2, pasta = await _segunda_tarefa_com_sobra(b)
     await b.f.iniciar_tarefa(b.diego, s, t2, trabalho_existente="manter")
@@ -52,7 +54,7 @@ async def test_manter_usa_o_trabalho_na_tarefa(bancada: Bancada) -> None:
     assert await b.integracao.commits_da_spec(s, "main") == [f"{t2}: Dois", "T-01: Um"]
 
 
-async def test_descartar_recomeca_da_integracao(bancada: Bancada) -> None:
+async def test_descartar_recomeca_do_que_foi_integrado(bancada: Bancada) -> None:
     b = bancada
     s, t2, pasta = await _segunda_tarefa_com_sobra(b)
     await b.f.iniciar_tarefa(b.diego, s, t2, trabalho_existente="descartar")

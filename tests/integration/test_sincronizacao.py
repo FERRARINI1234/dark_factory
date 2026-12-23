@@ -1,3 +1,5 @@
+"""Specs sempre a partir da base atual: rebase quando a main anda e tarefa de sincronização quando há conflito."""
+
 from __future__ import annotations
 
 import pytest
@@ -13,7 +15,7 @@ async def _aprovar(b: Bancada, spec_id: str) -> None:
     await b.f.revisar_pr(b.otto, spec_id, "aprovar", "ok")
 
 
-async def test_at01_segunda_spec_parte_da_base_atual(bancada: Bancada) -> None:
+async def test_spec_nova_parte_da_main_atual_com_merges_e_commits_externos(bancada: Bancada) -> None:
     b = bancada
     s1 = b.spec("Primeira")
     await b.executar(s1, b.tarefa(s1, "A"), "a.py", "a = 1\n")
@@ -27,7 +29,7 @@ async def test_at01_segunda_spec_parte_da_base_atual(bancada: Bancada) -> None:
     assert (pasta / "a.py").exists() and (pasta / "externo.py").exists()
 
 
-async def test_at02_base_andou_sem_conflito_rebase_mantem_um_commit_por_tarefa(bancada: Bancada) -> None:
+async def test_main_andou_sem_conflito_rebase_mantem_um_commit_por_tarefa(bancada: Bancada) -> None:
     b = bancada
     s = b.spec("Duas tarefas")
     t1, t2 = b.tarefa(s, "Um"), b.tarefa(s, "Dois")
@@ -40,7 +42,8 @@ async def test_at02_base_andou_sem_conflito_rebase_mantem_um_commit_por_tarefa(b
     assert b.store.obter_spec(s).status is StatusSpec.ARQUIVADA
 
 
-async def test_at03_conflito_com_a_base_vira_tarefa_de_sincronizacao(bancada: Bancada) -> None:
+async def test_conflito_com_a_main_vira_tarefa_de_sincronizacao_da_supervisora(bancada: Bancada) -> None:
+    """O rebase para no conflito; Sofia resolve no worktree de integração e chama concluir_sincronizacao."""
     b = bancada
     s = b.spec("Conflito")
     t1 = b.tarefa(s, "Mudar app")
@@ -71,7 +74,7 @@ async def test_at03_conflito_com_a_base_vira_tarefa_de_sincronizacao(bancada: Ba
     assert b.log_remoto()[:3] == ["T-02: Outra", "T-01: Mudar app", "externo: app.py"]
 
 
-async def test_base_andou_depois_do_pr_sincroniza_antes_do_merge(bancada: Bancada) -> None:
+async def test_main_andou_depois_do_pr_e_a_spec_sincroniza_antes_do_merge(bancada: Bancada) -> None:
     b = bancada
     s = b.spec("Merge tardio")
     await b.executar(s, b.tarefa(s, "A"), "a.py", "a = 1\n")

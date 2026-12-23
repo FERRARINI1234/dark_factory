@@ -1,3 +1,5 @@
+"""Gates no fluxo da spec: o de integração devolve a tarefa; o de merge vira tarefa de correção antes do PR."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -15,7 +17,8 @@ def _gate(b: Bancada, gate: Gate) -> None:
     b.store.commit("gate")
 
 
-async def test_at04_at05_gate_de_integracao_devolve_e_depois_integra(bancada: Bancada) -> None:
+async def test_gate_de_integracao_que_falha_devolve_a_tarefa_e_a_correcao_integra(bancada: Bancada) -> None:
+    """Nada da tarefa chega à integração enquanto o gate falha; Diego recebe a saída do gate."""
     b = bancada
     _gate(b, Gate(QUEBRADO, merge=False))
     s = b.spec("Gate")
@@ -42,7 +45,8 @@ async def test_at04_at05_gate_de_integracao_devolve_e_depois_integra(bancada: Ba
     assert len(logs) == 2
 
 
-async def test_at06_gate_de_merge_falha_vira_tarefa_e_correcao_libera_o_pr(bancada: Bancada) -> None:
+async def test_gate_de_merge_que_falha_vira_tarefa_e_a_correcao_libera_o_merge(bancada: Bancada) -> None:
+    """O gate só falha com a combinação da spec e de um commit externo: só o merge pode pegar."""
     b = bancada
     _gate(
         b,

@@ -1,4 +1,4 @@
-"""C6: uso contínuo de ponta a ponta com o adaptador Fake e o fluxo real (git, gates, host local).
+"""Uso contínuo de ponta a ponta com o adaptador Fake e o fluxo real (git, gates, host local).
 
 Duas specs seguidas, commits externos na base, duas tarefas em paralelo, um gate que falha uma vez,
 um turno travado pego pelo watchdog, um reinício do orquestrador no meio de uma tarefa e a persona
@@ -27,6 +27,8 @@ GATE = 'if [ -f quebrado.txt ]; then echo "FALHOU: quebrado.txt"; exit 1; fi'
 
 
 class Equipe:
+    """Roteiros de Sofia, Diego, Rafa e Otto; as flags dizem quem trava em cada fase do cenário."""
+
     def __init__(self) -> None:
         self.rafa_trava = True
         self.diego_trava = True
@@ -110,7 +112,9 @@ def store(fabrica_clonada: FactoryStore) -> FactoryStore:
     return s
 
 
-async def test_uso_continuo(store: FactoryStore, repo_remoto: Path, tmp_path: Path, montar_cena: MontarCena) -> None:
+async def test_duas_specs_seguidas_sobrevivem_a_gate_watchdog_e_reinicio(
+    store: FactoryStore, repo_remoto: Path, tmp_path: Path, montar_cena: MontarCena
+) -> None:
     inicio = time.monotonic()
     equipe = Equipe()
 
@@ -133,7 +137,7 @@ async def test_uso_continuo(store: FactoryStore, repo_remoto: Path, tmp_path: Pa
     await orq1.supervisor.verificar_turnos(agora + timedelta(seconds=2 * limite + 3))
     assert orq1.supervisor.travada(RAFA)
 
-    # --- Sofia passa a SPEC-002/T-01 ao Diego, que morre no meio do turno; a fábrica "cai" (kill -9)
+    # --- Sofia passa a SPEC-002/T-01 ao Diego, que trava no meio do turno; a fábrica para com o turno aberto
     await cena1.ate(lambda: equipe.diego_no_meio and orq1.supervisor.ocupada(DIEGO))
     assert store.obter_tarefa("SPEC-002", "T-01").status is StatusTarefa.DOING
     await orq1.parar()

@@ -93,6 +93,12 @@ class Cena:
     """Adaptadores criados por nome de persona, na ordem; uma persona renovada ou retomada ganha outro."""
     erros: list[Exception] = field(default_factory=list)
 
+    def especificacao(self, nome: str) -> SessaoSpec:
+        """A `SessaoSpec` com que a sessão mais recente de `nome` foi aberta (cwd, MCPs, comandos negados...)."""
+        spec = self.sessoes[nome][-1]._spec
+        assert spec is not None, f"a sessão de {nome} não foi iniciada"
+        return spec
+
     def verificar_roteiros(self) -> None:
         if self.erros:
             raise RoteiroFalhou(f"um roteiro falhou: {self.erros[0]!r}") from self.erros[0]

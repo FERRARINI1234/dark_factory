@@ -1,3 +1,5 @@
+"""Orquestrador com personas roteirizadas: quem acorda, quando, com que contexto e quanto custa."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -6,8 +8,7 @@ import pytest
 
 from dark_factory.domain.models import NEGAR_PADRAO, Persona, Sandbox, StatusTarefa
 from dark_factory.orchestrator.runtime import Orquestrador
-from dark_factory.providers.base import AdapterEvent, SessaoSpec
-from dark_factory.providers.fake import FakeAdapter
+from dark_factory.providers.base import AdapterEvent
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.equipe import DIEGO, SOFIA
 from tests.support.git import commitar, pasta_de_trabalho
@@ -34,7 +35,10 @@ async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
     return [AdapterEvent("uso", tokens_in=10, tokens_out=5, contexto=1000)]
 
 
-async def test_demanda_vira_tarefa_integrada(fabrica_clonada: FactoryStore, montar_cena: MontarCena) -> None:
+async def test_demanda_vira_spec_e_tarefa_integrada_pelas_personas(
+    fabrica_clonada: FactoryStore, montar_cena: MontarCena
+) -> None:
+    """Sofia cria e delega; Diego commita e reporta; Sofia integra. 4 turnos de US$ 0,001 cada."""
     store = fabrica_clonada
     cena = montar_cena(store, {"Sofia": sofia, "Diego": diego, "Otto": calado})
     demanda(cena.orq, "Demanda: criar parser de YAML")
@@ -48,7 +52,11 @@ async def test_demanda_vira_tarefa_integrada(fabrica_clonada: FactoryStore, mont
     assert "Você é **Diego**" in contexto and "Chefe: Sofia" in contexto
 
 
-async def test_renovacao_de_contexto_por_handoff(fabrica_clonada: FactoryStore, montar_cena: MontarCena) -> None:
+async def test_contexto_cheio_renova_a_sessao_levando_o_handoff(
+    fabrica_clonada: FactoryStore, montar_cena: MontarCena
+) -> None:
+    """Acima do limite de contexto a fábrica pede `registrar_handoff`, encerra a sessão e abre outra com ele."""
+
     async def gulosa(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
         if "registrar_handoff" in msg:
             orq.ferramentas.registrar_handoff(eu, "Estava no parser; faltam testes.")
@@ -65,45 +73,45 @@ async def test_renovacao_de_contexto_por_handoff(fabrica_clonada: FactoryStore, 
     assert "faltam testes" in (fabrica_clonada.runtime / "sessoes" / SOFIA / "contexto.md").read_text()
 
 
-async def test_pausada_nao_acorda_e_teto_pausa(fabrica_clonada: FactoryStore, montar_cena: MontarCena) -> None:
-    cena = montar_cena(fabrica_clonada, {"Sofia": calado, "Diego": calado, "Otto": calado})
-    orq = cena.orq
-    orq.pausar()
-    demanda(orq, "Demanda: x")
+async def test_fabrica_pausada_nao_acorda_ninguem(fabrica_clonada: FactoryStore, montar_cena: MontarCena) -> None:
+    cena = montar_cena(fabrica_clonada, padrao=calado)
+    cena.orq.pausar()
+    demanda(cena.orq, "Demanda: x")
     await cena.esperar_ocioso()
     assert "Sofia" not in cena.sessoes
-    orq.freios.teto_usd = 0.0015
-    orq.retomar()
+
+
+async def test_retomar_a_fabrica_entrega_o_que_chegou_durante_a_pausa(
+    fabrica_clonada: FactoryStore, montar_cena: MontarCena
+) -> None:
+    cena = montar_cena(fabrica_clonada, padrao=calado)
+    cena.orq.pausar()
+    demanda(cena.orq, "Demanda: x")
+    await cena.esperar_ocioso()
+    cena.orq.retomar()
     await cena.esperar_quieto()
     assert len(cena.sessoes["Sofia"]) == 1
-    demanda(orq, "Demanda: y")
-    demanda(orq, "Demanda: z")
+
+
+async def test_gasto_acima_do_teto_pausa_a_fabrica(fabrica_clonada: FactoryStore, montar_cena: MontarCena) -> None:
+    """Cada turno do FakeAdapter custa US$ 0,001: o 2º turno passa do teto de 0,0015 e a fábrica pausa."""
+    cena = montar_cena(fabrica_clonada, padrao=calado)
+    cena.orq.freios.teto_usd = 0.0015
+    demanda(cena.orq, "Demanda: x")
     await cena.esperar_quieto()
-    assert orq.freios.pausada and "teto" in (orq.freios.motivo or "")
+    demanda(cena.orq, "Demanda: y")
+    demanda(cena.orq, "Demanda: z")
+    await cena.esperar_quieto()
+    assert cena.orq.freios.pausada and "teto" in (cena.orq.freios.motivo or "")
 
 
-async def test_sessao_recebe_o_sandbox_commitado(fabrica: FactoryStore, montar_cena: MontarCena) -> None:
-    store = fabrica
-    assert store.carregar_fabrica().sandbox.negar == NEGAR_PADRAO
-    store.salvar_fabrica(replace(store.carregar_fabrica(), sandbox=Sandbox(("rm",))))
-    store.commit("sandbox")
-    recebidas: list[SessaoSpec] = []
-
-    async def diego(orq: object, eu: Persona, msg: str) -> list[AdapterEvent]:
-        return []
-
-    cena = montar_cena(store, {"Diego": diego})
-    original = FakeAdapter.start
-
-    async def start(self: FakeAdapter, spec: SessaoSpec, primeira_mensagem: str) -> None:
-        recebidas.append(spec)
-        await original(self, spec, primeira_mensagem)
-
-    FakeAdapter.start = start  # type: ignore[method-assign]
-    try:
-        await cena.orq.supervisor.enviar(DIEGO, "oi")
-        await cena.esperar_quieto()
-    finally:
-        FakeAdapter.start = original  # type: ignore[method-assign]
-    assert recebidas[0].negar_comandos == ("rm",)
-    assert cena.sessoes
+async def test_sessao_abre_com_os_comandos_negados_do_factory_md_commitado(
+    fabrica: FactoryStore, montar_cena: MontarCena
+) -> None:
+    assert fabrica.carregar_fabrica().sandbox.negar == NEGAR_PADRAO
+    fabrica.salvar_fabrica(replace(fabrica.carregar_fabrica(), sandbox=Sandbox(("rm",))))
+    fabrica.commit("sandbox")
+    cena = montar_cena(fabrica, {"Diego": calado})
+    await cena.orq.supervisor.enviar(DIEGO, "oi")
+    await cena.esperar_quieto()
+    assert cena.especificacao("Diego").negar_comandos == ("rm",)

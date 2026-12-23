@@ -1,3 +1,5 @@
+"""Processos de verdade: grupo de processos da sessão, sessões órfãs e o registro do `serve` (serve.json)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -83,7 +85,7 @@ def processos() -> Iterator[Processos]:
     p.encerrar()
 
 
-async def test_encerrar_processo_mata_o_grupo_inteiro(tmp_path: Path, processos: Processos) -> None:
+async def test_encerrar_processo_mata_o_grupo_inteiro_inclusive_os_filhos(tmp_path: Path, processos: Processos) -> None:
     proc = await iniciar_processo(
         sessao_spec(tmp_path), "sh", "-c", PAI_COM_FILHO, cwd=tmp_path, stdout=asyncio.subprocess.PIPE
     )
@@ -96,7 +98,8 @@ async def test_encerrar_processo_mata_o_grupo_inteiro(tmp_path: Path, processos:
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="usa /proc")
-def test_orfas_da_persona_sao_encerradas_e_alheias_nao(tmp_path: Path, processos: Processos) -> None:
+def test_sessoes_orfas_da_persona_sao_encerradas_e_processos_alheios_nao(tmp_path: Path, processos: Processos) -> None:
+    """A sessão "alheia" tem pid registrado mas não tem a marca da persona no ambiente: o pid foi reaproveitado."""
     runtime = tmp_path / ".runtime"
     orfa, filho = processos.sessao_solta(runtime, "u1", "u1")
     alheia, _ = processos.sessao_solta(runtime, "u2", "outra-coisa")
@@ -107,37 +110,58 @@ def test_orfas_da_persona_sao_encerradas_e_alheias_nao(tmp_path: Path, processos
     assert not list((runtime / "sessoes").glob("*/pid"))
 
 
-def test_registro_do_serve(tmp_path: Path) -> None:
+def test_sem_serve_json_nao_ha_serve_ativo_e_parar_nao_faz_nada(tmp_path: Path) -> None:
     r = RegistroServe(tmp_path)
     assert r.ativo() is None and not r.parar()
+
+
+def test_serve_registrado_fica_ativo_com_pid_e_porta(tmp_path: Path) -> None:
+    r = RegistroServe(tmp_path)
     r.registrar(7999)
     ativo = r.ativo()
     assert ativo is not None and ativo.pid == os.getpid() and ativo.porta == 7999
+
+
+def test_remover_apaga_o_registro_do_proprio_processo(tmp_path: Path) -> None:
+    r = RegistroServe(tmp_path)
+    r.registrar(7999)
     r.remover()
     assert not (tmp_path / "serve.json").exists()
 
+
+def test_serve_json_de_processo_morto_nao_conta_como_ativo(tmp_path: Path) -> None:
     morto = subprocess.Popen(["true"])
     morto.wait()
     (tmp_path / "serve.json").write_text(json.dumps({"pid": morto.pid, "porta": 1}))
-    assert r.ativo() is None
+    assert RegistroServe(tmp_path).ativo() is None
 
 
-def test_parar_derruba_o_serve(tmp_path: Path, processos: Processos) -> None:
+def test_parar_derruba_o_serve_e_apaga_o_registro(tmp_path: Path, processos: Processos) -> None:
     serve = processos.serve_de_mentira()
     (tmp_path / "serve.json").write_text(json.dumps({"pid": serve.pid, "porta": 7999}))
     assert RegistroServe(tmp_path).parar(prazo_s=2)
     assert serve.wait(5) is not None and not (tmp_path / "serve.json").exists()
 
 
-def test_cli_serve_recusa_segunda_instancia_e_stop(fabrica: FactoryStore, processos: Processos) -> None:
-    fabrica_registrada = fabrica.raiz
-    runtime = fabrica_registrada / ".runtime"
+@pytest.fixture
+def serve_no_ar(fabrica: FactoryStore, processos: Processos) -> subprocess.Popen[str]:
+    """Um processo vivo registrado como o `serve` da `fabrica`."""
     serve = processos.serve_de_mentira()
-    runtime.mkdir(exist_ok=True)
-    (runtime / "serve.json").write_text(json.dumps({"pid": serve.pid, "porta": 7999}))
-    r = CliRunner().invoke(app, ["serve", "-f", str(fabrica_registrada)])
+    fabrica.runtime.mkdir(exist_ok=True)
+    (fabrica.runtime / "serve.json").write_text(json.dumps({"pid": serve.pid, "porta": 7999}))
+    return serve
+
+
+def test_cli_serve_recusa_subir_segunda_instancia(fabrica: FactoryStore, serve_no_ar: subprocess.Popen[str]) -> None:
+    r = CliRunner().invoke(app, ["serve", "-f", str(fabrica.raiz)])
     assert r.exit_code == 1 and "já está no ar" in r.output
-    r = CliRunner().invoke(app, ["stop", "-f", str(fabrica_registrada)])
+
+
+def test_cli_stop_derruba_o_serve_no_ar(fabrica: FactoryStore, serve_no_ar: subprocess.Popen[str]) -> None:
+    r = CliRunner().invoke(app, ["stop", "-f", str(fabrica.raiz)])
     assert r.exit_code == 0 and "Fábrica parada" in r.output
-    serve.wait(5)
-    assert "não está no ar" in CliRunner().invoke(app, ["stop", "-f", str(fabrica_registrada)]).output
+    assert serve_no_ar.wait(5) is not None
+
+
+def test_cli_stop_sem_serve_avisa_que_nao_esta_no_ar(fabrica: FactoryStore) -> None:
+    assert "não está no ar" in CliRunner().invoke(app, ["stop", "-f", str(fabrica.raiz)]).output

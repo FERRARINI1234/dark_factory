@@ -1,3 +1,5 @@
+"""Watchdog de turno e retomada automática: provedor pendurado, provedor que cai e persona travada."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -17,6 +19,7 @@ from tests.support.orquestracao import MontarCena, mensagem_para, responde_ok
 
 @pytest.fixture
 def store(fabrica: FactoryStore) -> FactoryStore:
+    """Fábrica com turno de 5 s e três retomadas de 10 ms (o watchdog recebe o relógio pelos testes)."""
     s = fabrica
     s.salvar_fabrica(replace(s.carregar_fabrica(), timeout_turno_s=5, retries_provedor=(0.01, 0.01, 0.01)))
     s.commit("config")
@@ -27,9 +30,12 @@ def _para_diego(orq: Orquestrador, texto: str) -> None:
     mensagem_para(orq, DIEGO, texto)
 
 
-async def test_at07_turno_travado_recebe_pedido_de_status_e_depois_trava(
+async def test_turno_pendurado_recebe_pedido_de_status_e_depois_trava_a_persona(
     store: FactoryStore, montar_cena: MontarCena
 ) -> None:
+    """Passado o prazo, o watchdog pede status; passado mais um prazo sem resposta, encerra e trava a persona,
+    avisa o chefe, e as mensagens novas ficam na caixa até o dono retomá-la."""
+
     async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
         return [travar()] if "trabalhe" in msg else []
 
@@ -61,9 +67,11 @@ async def test_at07_turno_travado_recebe_pedido_de_status_e_depois_trava(
     assert DIEGO not in sup.sessoes and orq.mailbox.pendentes(DIEGO)
 
 
-async def test_at08_provedor_cai_e_retoma_pelo_sessao_id_ate_travar(
+async def test_provedor_que_cai_e_retomado_pelo_sessao_id_ate_esgotar_as_tentativas(
     store: FactoryStore, montar_cena: MontarCena
 ) -> None:
+    """Duas quedas seguidas e a sessão volta, com o aviso e a última entrada. Depois, quedas sem fim:
+    3 retomadas e, na 4ª queda, a persona trava."""
     quedas = {"n": 0}
 
     async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
@@ -93,7 +101,9 @@ async def test_at08_provedor_cai_e_retoma_pelo_sessao_id_ate_travar(
     assert "caiu 3 vezes" in (orq.supervisor.estados.ler(DIEGO).motivo or "")
 
 
-async def test_at10_retomar_persona_destrava_e_continua(store: FactoryStore, montar_cena: MontarCena) -> None:
+async def test_dono_retoma_persona_travada_e_ela_continua_a_mesma_sessao(
+    store: FactoryStore, montar_cena: MontarCena
+) -> None:
     travado = {"sim": True}
 
     async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
@@ -118,7 +128,9 @@ async def test_at10_retomar_persona_destrava_e_continua(store: FactoryStore, mon
     assert orq.telemetria.personas[DIEGO].status == "ociosa"
 
 
-async def test_travada_persiste_entre_instancias(store: FactoryStore, montar_cena: MontarCena) -> None:
+async def test_persona_travada_continua_travada_depois_de_reiniciar(
+    store: FactoryStore, montar_cena: MontarCena
+) -> None:
     cena = montar_cena(store, {"Diego": responde_ok, "Sofia": responde_ok})
     cena.orq.supervisor._marcar_travada(DIEGO, "teste")
     await cena.esperar_quieto()

@@ -1,3 +1,5 @@
+"""A fábrica reiniciada (kill -9 no meio do trabalho) retoma só quem tinha pendência, pelo sessao_id."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -11,7 +13,7 @@ from tests.support.equipe import DIEGO, SOFIA
 from tests.support.orquestracao import MontarCena, mensagem_para, responde_ok
 
 
-async def test_at09_reinicio_no_meio_da_spec_retoma_a_sessao_com_as_pendencias(
+async def test_reinicio_no_meio_da_tarefa_retoma_a_sessao_com_a_lista_de_pendencias(
     fabrica: FactoryStore, montar_cena: MontarCena
 ) -> None:
     store = fabrica

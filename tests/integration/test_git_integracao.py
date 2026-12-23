@@ -1,3 +1,5 @@
+"""Git da integração: clone bare, worktrees por persona, um commit por tarefa, conflitos e publicação."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -13,19 +15,20 @@ AUTOR = Autor("Sofia (dark_factory)", "sofia@dark-factory.local")
 
 @pytest.fixture
 async def wt(tmp_path: Path, repo_remoto: Path) -> Worktrees:
+    """Clone do remoto com o worktree de integração da SPEC-001 já preparado (sem fábrica nem personas)."""
     w = Worktrees(tmp_path / "fab")
     await w.clonar(str(repo_remoto))
     await w.preparar_integracao("SPEC-001", "main")
     return w
 
 
-async def test_clone_bare_e_exclude(wt: Worktrees) -> None:
+async def test_clone_e_bare_ignora_pastas_dos_provedores_e_cria_o_worktree_de_integracao(wt: Worktrees) -> None:
     assert (wt.repo / "HEAD").exists()
     assert ".cursor/" in (wt.repo / "info" / "exclude").read_text()
     assert (wt.pasta("SPEC-001", "integracao") / "app.py").exists()
 
 
-async def test_uma_tarefa_um_commit_mesmo_com_varios_commits_do_executor(wt: Worktrees) -> None:
+async def test_tarefa_vira_um_commit_so_mesmo_com_varios_commits_do_executor(wt: Worktrees) -> None:
     diego = await wt.preparar_executor("SPEC-001", "diego")
     for i in range(4):
         commitar(diego, f"m{i}.py", f"x={i}\n", f"wip {i}")
@@ -37,7 +40,7 @@ async def test_uma_tarefa_um_commit_mesmo_com_varios_commits_do_executor(wt: Wor
     assert autor.startswith("Sofia (dark_factory)|") and "Factory-Task: T-01" in autor
 
 
-async def test_executor_recomeca_da_integracao_atual(wt: Worktrees) -> None:
+async def test_worktree_novo_de_executor_parte_do_que_ja_foi_integrado(wt: Worktrees) -> None:
     integ = Integracao(wt)
     diego = await wt.preparar_executor("SPEC-001", "diego")
     commitar(diego, "a.py", "a\n", "a")
@@ -46,7 +49,7 @@ async def test_executor_recomeca_da_integracao_atual(wt: Worktrees) -> None:
     assert (rafa / "a.py").exists()
 
 
-async def test_conflito_devolve_arquivos_e_concluir_gera_commit(wt: Worktrees) -> None:
+async def test_conflito_bloqueia_novas_integracoes_ate_ser_resolvido_e_concluido(wt: Worktrees) -> None:
     integ = Integracao(wt)
     diego = await wt.preparar_executor("SPEC-001", "diego")
     rafa = await wt.preparar_executor("SPEC-001", "rafa")
@@ -77,7 +80,9 @@ async def test_tarefa_sem_mudanca_e_recusada(wt: Worktrees) -> None:
         await Integracao(wt).integrar_tarefa("SPEC-001", "T-01", "Vazia", "diego", AUTOR)
 
 
-async def test_publicar_e_limpar_spec(wt: Worktrees, repo_remoto: Path) -> None:
+async def test_publicar_envia_a_branch_e_remover_spec_apaga_worktrees_e_branches(
+    wt: Worktrees, repo_remoto: Path
+) -> None:
     diego = await wt.preparar_executor("SPEC-001", "diego")
     commitar(diego, "a.py", "a\n", "a")
     await Integracao(wt).integrar_tarefa("SPEC-001", "T-01", "A", "diego", AUTOR)

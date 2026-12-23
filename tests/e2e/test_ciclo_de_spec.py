@@ -1,3 +1,8 @@
+"""Ciclo de uma spec de ponta a ponta: demanda, tarefas, integração, PR, pedido de mudança e merge.
+
+Orquestrador, git, host local e fluxo de spec são os de produção; só os LLMs são roteiros do FakeAdapter.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path
