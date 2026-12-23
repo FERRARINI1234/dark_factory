@@ -137,12 +137,21 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
     from dark_factory.api.app import com_mcp
     from dark_factory.host_svc import escolher_host
     from dark_factory.mcp_server.server import criar_servidor_mcp
+    from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas
     from dark_factory.orchestrator.runtime import Orquestrador
     from dark_factory.orchestrator.spec_flow import FluxoDeSpec
     from dark_factory.providers import criar_adaptador
 
     store = _fabrica(fabrica)
     porta = porta or registry.carregar().porta_ui
+    registro = RegistroServe(store.runtime)
+    if (ativo := registro.ativo()) is not None:
+        typer.echo(
+            f"Esta fábrica já está no ar (pid {ativo.pid}, porta {ativo.porta}). Use dark-factory stop.", err=True
+        )
+        raise typer.Exit(1)
+    if orfas := encerrar_sessoes_orfas(store.runtime):
+        typer.echo(f"Encerradas {len(orfas)} sessões que sobraram de um serve anterior.")
     orq = Orquestrador.montar(
         store,
         f"http://127.0.0.1:{porta}/mcp",
@@ -154,7 +163,26 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
     asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
     typer.echo(f"dark_factory · {store.carregar_fabrica().nome} → http://127.0.0.1:{porta}")
     # sessões vivas mantêm conexões abertas com o MCP; sem prazo, o desligamento esperaria por elas para sempre
-    uvicorn.run(asgi, host="127.0.0.1", port=porta, log_level="warning", timeout_graceful_shutdown=5)
+    registro.registrar(porta)
+    try:
+        uvicorn.run(asgi, host="127.0.0.1", port=porta, log_level="warning", timeout_graceful_shutdown=5)
+    finally:
+        registro.remover()
+        encerrar_sessoes_orfas(store.runtime)
+
+
+@app.command()
+def stop(fabrica: OpcFabrica = None) -> None:
+    """Para o serve desta fábrica (SIGTERM, com SIGKILL após 15 s) e encerra sessões que tenham sobrado."""
+    from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas
+
+    store = _fabrica(fabrica)
+    parou = RegistroServe(store.runtime).parar()
+    orfas = encerrar_sessoes_orfas(store.runtime)
+    if not parou and not orfas:
+        typer.echo("A fábrica não está no ar.")
+        return
+    typer.echo("Fábrica parada." + (f" {len(orfas)} sessões órfãs encerradas." if orfas else ""))
 
 
 VERSOES_VALIDADAS = {"claude": "2.1", "cursor (agent)": "2026.12"}
@@ -329,11 +357,14 @@ def persona_desativar(persona: str, fabrica: OpcFabrica = None) -> None:
 @persona_app.command("retomar")
 def persona_retomar(persona: str, fabrica: OpcFabrica = None) -> None:
     """Destrava uma persona travada. Com a fábrica no ar, a sessão é retomada na hora; senão, no próximo serve."""
+    from dark_factory.orchestrator.processos import RegistroServe
     from dark_factory.orchestrator.session_state import EstadoSessoes
 
     store = _fabrica(fabrica)
     uuid_p = _persona_uuid(store, persona)
-    url = f"http://127.0.0.1:{registry.carregar().porta_ui}/api/personas/{uuid_p}/retomar"
+    ativo = RegistroServe(store.runtime).ativo()
+    porta = ativo.porta if ativo else registry.carregar().porta_ui
+    url = f"http://127.0.0.1:{porta}/api/personas/{uuid_p}/retomar"
     try:
         r = httpx.post(url, timeout=30)
         r.raise_for_status()

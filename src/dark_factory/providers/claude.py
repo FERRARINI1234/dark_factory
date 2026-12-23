@@ -11,8 +11,8 @@ from dark_factory.providers.base import (
     AdapterEvent,
     FilaDeEventos,
     SessaoSpec,
-    ambiente_da_sessao,
     encerrar_processo,
+    iniciar_processo,
     ler_ndjson,
 )
 
@@ -117,14 +117,13 @@ class ClaudeAdapter:
         self._spec = spec
         if spec.retomar_id:
             self._sessao_id = spec.retomar_id
-        self._proc = await asyncio.create_subprocess_exec(
+        self._proc = await iniciar_processo(
+            spec,
             *self.argumentos(spec, self._escrever_mcp(spec)),
             cwd=spec.cwd,
-            env=ambiente_da_sessao(spec),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            limit=16 * 1024 * 1024,
         )
         self._leitor = asyncio.create_task(self._ler(self._proc))
         await self.send(primeira_mensagem)

@@ -9,8 +9,8 @@ from dark_factory.providers.base import (
     AdapterEvent,
     FilaDeEventos,
     SessaoSpec,
-    ambiente_da_sessao,
     encerrar_processo,
+    iniciar_processo,
     ler_ndjson,
 )
 
@@ -135,13 +135,12 @@ class CursorAdapter:
 
     async def _rodar_turno(self, mensagem: str) -> None:
         assert self._spec is not None
-        self._proc = await asyncio.create_subprocess_exec(
+        self._proc = await iniciar_processo(
+            self._spec,
             *self.argumentos(self._spec, mensagem),
             cwd=self._spec.dir_runtime,
-            env=ambiente_da_sessao(self._spec),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            limit=16 * 1024 * 1024,
         )
         assert self._proc.stdout is not None
         terminou = False
