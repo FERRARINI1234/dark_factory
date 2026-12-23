@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from dark_factory.domain.models import Persona
+from dark_factory.git_svc.integration import Integracao
+from dark_factory.git_svc.worktrees import Worktrees
+from dark_factory.mcp_server.server import Tokens
+from dark_factory.mcp_server.tools import FerramentasFabrica, FluxoSpec
+from dark_factory.orchestrator.brakes import Freios
+from dark_factory.orchestrator.events import EventBus
+from dark_factory.orchestrator.mailbox import Mailbox
+from dark_factory.orchestrator.scheduler import Agendador
+from dark_factory.orchestrator.supervisor import SupervisorSessoes
+from dark_factory.providers.base import ProviderAdapter
+from dark_factory.store.factory_store import FactoryStore
+from dark_factory.telemetry.index import Telemetria
+
+
+@dataclass
+class Orquestrador:
+    """Raiz de composição de uma fábrica em execução."""
+
+    store: FactoryStore
+    eventos: EventBus
+    telemetria: Telemetria
+    tokens: Tokens
+    worktrees: Worktrees
+    integracao: Integracao
+    mailbox: Mailbox
+    freios: Freios
+    supervisor: SupervisorSessoes
+    agendador: Agendador
+    ferramentas: FerramentasFabrica = field(init=False)
+
+    @classmethod
+    def montar(
+        cls,
+        store: FactoryStore,
+        url_mcp: str,
+        criar_adaptador: Callable[[Persona], ProviderAdapter],
+        fluxo: Callable[[Orquestrador], FluxoSpec],
+    ) -> Orquestrador:
+        fabrica = store.carregar_fabrica()
+        eventos = EventBus()
+        telemetria = Telemetria.carregar(store.runtime)
+        tokens = Tokens()
+        worktrees = Worktrees(store.raiz)
+        integracao = Integracao(worktrees)
+        mailbox = Mailbox(store.runtime)
+        freios = Freios(teto_usd=fabrica.teto_gasto_usd)
+        agendador_ref: list[Agendador] = []
+        supervisor = SupervisorSessoes(
+            store, criar_adaptador, tokens, url_mcp, telemetria, eventos, lambda u: agendador_ref[0].ao_ficar_ociosa(u)
+        )
+        agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos)
+        agendador_ref.append(agendador)
+        mailbox.ao_entregar = agendador.ao_entregar
+        orq = cls(store, eventos, telemetria, tokens, worktrees, integracao, mailbox, freios, supervisor, agendador)
+        orq.ferramentas = FerramentasFabrica(store, worktrees, integracao, mailbox, fluxo(orq), eventos)
+        return orq
+
+    def pausar(self, motivo: str = "pausada pelo usuário") -> None:
+        self.freios.pausar(motivo)
+        self.eventos.publicar("fabrica", pausada=True, motivo=motivo)
+
+    def retomar(self) -> None:
+        self.freios.retomar()
+        self.eventos.publicar("fabrica", pausada=False)
+        self.agendador.retomar_todas()
+
+    async def parar(self) -> None:
+        self.freios.pausar("parada")
+        await self.supervisor.encerrar_todas()
