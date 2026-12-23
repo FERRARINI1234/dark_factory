@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from dark_factory.admin.service import AdminService
+from dark_factory.api.deps import orquestrador
+from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.store.codec import spec_para_meta, tarefa_para_meta
+
+router = APIRouter(prefix="/api")
+Orq = Annotated[Orquestrador, Depends(orquestrador)]
+OCULTOS = {".git", ".runtime", "repo", "__pycache__"}
+
+
+class NovaDemanda(BaseModel):
+    titulo: str
+    texto: str
+    prioridade: str = "normal"
+
+
+@router.get("/fabrica")
+async def fabrica(orq: Orq) -> dict[str, Any]:
+    f = orq.store.carregar_fabrica()
+    return {
+        "nome": f.nome,
+        "descricao": f.descricao,
+        "repo_alvo": f.repo_alvo,
+        "branch_base": f.branch_base,
+        "supervisor": f.supervisor,
+        "revisor_pr": f.revisor_pr,
+        "paralelismo_max": f.paralelismo_max,
+        "teto_gasto_usd": orq.freios.teto_usd,
+        "pausada": orq.freios.pausada,
+        "motivo": orq.freios.motivo,
+        "custo_total_usd": round(orq.telemetria.custo_total, 4),
+    }
+
+
+@router.post("/pausar")
+async def pausar(orq: Orq) -> dict[str, bool]:
+    orq.pausar()
+    return {"pausada": True}
+
+
+@router.post("/retomar")
+async def retomar(orq: Orq) -> dict[str, bool]:
+    orq.retomar()
+    return {"pausada": False}
+
+
+@router.post("/demandas", status_code=201)
+async def nova_demanda(orq: Orq, d: NovaDemanda) -> dict[str, Any]:
+    demanda = AdminService(orq.store).registrar_demanda(d.titulo, d.texto, origem="ui", prioridade=d.prioridade)
+    entregues = orq.intake.entregar_pendentes()
+    return {"arquivo": demanda.arquivo, "entregues": entregues}
+
+
+@router.get("/specs")
+async def specs(orq: Orq) -> list[dict[str, Any]]:
+    saida = []
+    for s in orq.store.listar_specs():
+        tarefas = orq.store.listar_tarefas(s.id)
+        saida.append({**spec_para_meta(s), "tarefas": [{**tarefa_para_meta(t), "corpo": t.corpo} for t in tarefas]})
+    return saida
+
+
+def _dentro(raiz: Path, relativo: str) -> Path:
+    alvo = (raiz / relativo).resolve()
+    if not alvo.is_relative_to(raiz.resolve()):
+        raise HTTPException(400, "caminho fora da fábrica")
+    return alvo
+
+
+def _arvore(pasta: Path, raiz: Path, profundidade: int) -> list[dict[str, Any]]:
+    itens: list[dict[str, Any]] = []
+    for p in sorted(pasta.iterdir(), key=lambda x: (x.is_file(), x.name)):
+        if p.name in OCULTOS or p.name == ".gitkeep":
+            continue
+        item: dict[str, Any] = {"nome": p.name, "caminho": str(p.relative_to(raiz)), "pasta": p.is_dir()}
+        if p.is_dir() and profundidade > 0:
+            item["filhos"] = _arvore(p, raiz, profundidade - 1)
+        itens.append(item)
+    return itens
+
+
+@router.get("/arquivos")
+async def arquivos(orq: Orq, caminho: str = "", profundidade: int = 3) -> list[dict[str, Any]]:
+    raiz = orq.store.raiz
+    return _arvore(_dentro(raiz, caminho), raiz, min(profundidade, 6))
+
+
+@router.get("/arquivo")
+async def arquivo(orq: Orq, caminho: str) -> dict[str, str]:
+    alvo = _dentro(orq.store.raiz, caminho)
+    if not alvo.is_file() or alvo.suffix not in {".md", ".jsonl", ".json", ".yaml", ".yml", ".txt"}:
+        raise HTTPException(404, "arquivo não encontrado ou tipo não exibível")
+    return {"caminho": caminho, "conteudo": alvo.read_text(encoding="utf-8")}

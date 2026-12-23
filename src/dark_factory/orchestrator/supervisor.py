@@ -14,6 +14,7 @@ from dark_factory.orchestrator.context_guard import RETOMADA, GuardaContexto
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.prompting.compose import ContextoSessao, compor_contexto
 from dark_factory.providers.base import AdapterEvent, ProviderAdapter, SessaoSpec
+from dark_factory.store import jsonl_io
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry import pricing
 from dark_factory.telemetry.index import Telemetria
@@ -110,7 +111,17 @@ class SupervisorSessoes:
         estado.status, estado.turno_desde = "trabalhando", sessao.turno_desde
         self.eventos.publicar("persona", persona=sessao.persona.uuid, status="trabalhando")
 
+    def _conversa(self, uuid: str, papel: str, texto: str) -> None:
+        jsonl_io.acrescentar(
+            self.store.runtime / "sessoes" / uuid / "conversa.jsonl",
+            {"papel": papel, "texto": texto, "em": datetime.now().astimezone().isoformat()},
+        )
+
+    def conversa(self, uuid: str) -> list[dict[str, str]]:
+        return list(jsonl_io.ler(self.store.runtime / "sessoes" / uuid / "conversa.jsonl"))
+
     async def enviar(self, uuid: str, texto: str, urgente: bool = False) -> None:
+        self._conversa(uuid, "entrada", texto)
         sessao = self.sessoes.get(uuid)
         if sessao is None:
             await self._iniciar(self.store.obter_persona(uuid), texto)
@@ -137,6 +148,10 @@ class SupervisorSessoes:
             if ev.contexto is not None:
                 sessao.contexto = estado.contexto = ev.contexto
         elif ev.tipo in ("texto", "ferramenta", "erro"):
+            if ev.tipo == "texto":
+                self._conversa(uuid, "persona", str(ev.dados.get("texto", "")))
+            elif ev.tipo == "ferramenta":
+                self._conversa(uuid, "ferramenta", str(ev.dados.get("nome", "")))
             self.eventos.publicar("trace", persona=uuid, evento=ev.tipo, dados=ev.dados)
         elif ev.tipo == "fim_turno":
             await self._fim_de_turno(sessao, ev)
