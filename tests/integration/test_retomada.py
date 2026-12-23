@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 
 from dark_factory.domain.models import Persona, StatusTarefa, TipoMensagem
@@ -29,9 +28,8 @@ async def test_at09_reinicio_no_meio_da_spec_retoma_a_sessao_com_as_pendencias(
     t = store.listar_tarefas("SPEC-001")[0]
     store.salvar_tarefa(replace(t, status=StatusTarefa.DOING))
     mensagem_para(orq1, DIEGO, "faça a T-01", de=SOFIA, tipo=TipoMensagem.DELEGACAO, spec="SPEC-001")
-    await asyncio.sleep(0.1)
+    await cena1.ate(lambda: orq1.supervisor.ocupada(DIEGO))
     sessao_antiga = criados1["Diego"][0].sessao_id
-    assert orq1.supervisor.ocupada(DIEGO)
     # kill -9: nada de parar() nem de fim de turno; o próximo orquestrador lê só os arquivos.
 
     cena2 = montar_cena(store, {"Diego": responde_ok, "Sofia": responde_ok, "Otto": responde_ok})

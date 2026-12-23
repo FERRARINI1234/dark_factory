@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
 from dark_factory.domain.models import Persona, StatusTarefa
@@ -69,7 +67,7 @@ async def test_pausada_nao_acorda_e_teto_pausa(fabrica_clonada: FactoryStore, mo
     orq = cena.orq
     orq.pausar()
     demanda(orq, "Demanda: x")
-    await asyncio.sleep(0.1)
+    await cena.esperar_ocioso()
     assert "Sofia" not in cena.sessoes
     orq.freios.teto_usd = 0.0015
     orq.retomar()

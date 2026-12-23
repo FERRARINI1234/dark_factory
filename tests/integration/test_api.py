@@ -95,12 +95,14 @@ async def test_servidor_unico_api_mcp_e_sse(cena: Cena) -> None:
             r = await mcp.call_tool("ver_minha_equipe", {})
             assert not r.is_error
         async with httpx.AsyncClient(base_url=base, timeout=5) as c, c.stream("GET", "/api/events") as fluxo:
-            await asyncio.sleep(0.1)
+            # O SSE só recebe o que é publicado depois de assinar; espera a assinatura existir.
+            await cena.ate(lambda: bool(orq.eventos._assinantes))
             await c.post("/api/pausar")
-            async for linha in fluxo.aiter_lines():
-                if linha.startswith("data:"):
-                    assert json.loads(linha[5:])["pausada"] is True
-                    break
+            async with asyncio.timeout(5):
+                async for linha in fluxo.aiter_lines():
+                    if linha.startswith("data:"):
+                        assert json.loads(linha[5:])["pausada"] is True
+                        break
 
 
 async def test_ui_servida_com_escape_e_specs_com_status(cena: Cena) -> None:

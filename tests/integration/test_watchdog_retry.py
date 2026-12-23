@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from datetime import timedelta
 
@@ -42,11 +41,10 @@ async def test_at07_turno_travado_recebe_pedido_de_status_e_depois_trava(
 
     cena = montar_cena(store, {"Diego": diego, "Sofia": responde_ok})
     orq, criados = cena.orq, cena.sessoes
-    _para_diego(orq, "trabalhe")
-    await asyncio.sleep(0.1)
     sup = orq.supervisor
+    _para_diego(orq, "trabalhe")
+    await cena.ate(lambda: sup.ocupada(DIEGO))
     sessao = sup.sessoes[DIEGO]
-    assert sessao.ocupada
 
     inicio = sessao.turno_desde
     assert inicio is not None
@@ -54,8 +52,8 @@ async def test_at07_turno_travado_recebe_pedido_de_status_e_depois_trava(
     assert sessao.alertada_em is None
     await sup.verificar_turnos(inicio + timedelta(seconds=6))
     assert sessao.alertada_em is not None
-    await asyncio.sleep(0.05)
-    assert criados["Diego"][0]._turnos.qsize() == 1  # o pedido de status ficou na fila do turno pendurado
+    # O turno pendurado nunca termina (travar()), então o pedido de status fica na fila do adaptador.
+    assert criados["Diego"][0]._turnos.qsize() == 1
 
     await sup.verificar_turnos(inicio + timedelta(seconds=12))
     assert DIEGO not in sup.sessoes and sup.travada(DIEGO)
@@ -65,7 +63,7 @@ async def test_at07_turno_travado_recebe_pedido_de_status_e_depois_trava(
     assert aviso and "Diego travou" in aviso[0]
 
     _para_diego(orq, "mais trabalho")
-    await asyncio.sleep(0.1)
+    await cena.esperar_ocioso()
     assert DIEGO not in sup.sessoes and orq.mailbox.pendentes(DIEGO)
 
 
@@ -112,7 +110,7 @@ async def test_at10_retomar_persona_destrava_e_continua(store: FactoryStore, mon
     cena = montar_cena(store, {"Diego": diego, "Sofia": responde_ok})
     orq, criados = cena.orq, cena.sessoes
     _para_diego(orq, "trabalhe")
-    await asyncio.sleep(0.1)
+    await cena.ate(lambda: orq.supervisor.ocupada(DIEGO))
     await orq.supervisor.travar(DIEGO, "teste")
     assert orq.supervisor.travada(DIEGO)
 

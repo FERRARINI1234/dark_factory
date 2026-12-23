@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -29,27 +33,61 @@ def _morreu(pid: int, prazo: float = 5.0) -> bool:
     return False
 
 
-def _sessao_solta(runtime: Path, persona: str, env_persona: str) -> tuple[subprocess.Popen[str], int]:
-    """Uma 'sessão' de provedor que sobreviveu ao serve: shell em grupo próprio com um filho."""
-    proc = subprocess.Popen(
-        ["sh", "-c", PAI_COM_FILHO],
-        env={**os.environ, VARIAVEL_PERSONA: env_persona},
-        start_new_session=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    assert proc.stdout is not None
-    filho = int(proc.stdout.readline())
-    pasta = runtime / "sessoes" / persona
-    pasta.mkdir(parents=True)
-    (pasta / "pid").write_text(str(proc.pid))
-    return proc, filho
+class Processos:
+    """Processos de verdade criados pelo teste, cada um no próprio grupo; todos morrem no teardown."""
+
+    def __init__(self) -> None:
+        self._criados: list[subprocess.Popen[str]] = []
+        self._grupos: list[int] = []
+
+    def iniciar(self, *comando: str, **opcoes: Any) -> subprocess.Popen[str]:
+        proc = subprocess.Popen(list(comando), start_new_session=True, text=True, **opcoes)
+        self._criados.append(proc)
+        return proc
+
+    def matar_no_fim(self, grupo: int) -> None:
+        """Para processos que o teste não criou com `iniciar` (por exemplo, via `iniciar_processo`)."""
+        self._grupos.append(grupo)
+
+    def encerrar(self) -> None:
+        for grupo in [*self._grupos, *(p.pid for p in self._criados)]:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(grupo, signal.SIGKILL)
+        for proc in self._criados:
+            proc.wait(5)
+
+    def serve_de_mentira(self) -> subprocess.Popen[str]:
+        """Um processo vivo qualquer para fazer o papel do `serve` registrado em serve.json."""
+        return self.iniciar("sleep", "60")
+
+    def sessao_solta(self, runtime: Path, persona: str, env_persona: str) -> tuple[subprocess.Popen[str], int]:
+        """Uma "sessão" de provedor que sobreviveu ao serve: shell em grupo próprio com um filho.
+
+        Grava o pid em `.runtime/sessoes/<persona>/pid` e devolve `(shell, pid_do_filho)`.
+        """
+        proc = self.iniciar(
+            "sh", "-c", PAI_COM_FILHO, env={**os.environ, VARIAVEL_PERSONA: env_persona}, stdout=subprocess.PIPE
+        )
+        assert proc.stdout is not None
+        filho = int(proc.stdout.readline())
+        pasta = runtime / "sessoes" / persona
+        pasta.mkdir(parents=True)
+        (pasta / "pid").write_text(str(proc.pid))
+        return proc, filho
 
 
-async def test_encerrar_processo_mata_o_grupo_inteiro(tmp_path: Path) -> None:
+@pytest.fixture
+def processos() -> Iterator[Processos]:
+    p = Processos()
+    yield p
+    p.encerrar()
+
+
+async def test_encerrar_processo_mata_o_grupo_inteiro(tmp_path: Path, processos: Processos) -> None:
     proc = await iniciar_processo(
         sessao_spec(tmp_path), "sh", "-c", PAI_COM_FILHO, cwd=tmp_path, stdout=asyncio.subprocess.PIPE
     )
+    processos.matar_no_fim(proc.pid)
     assert proc.stdout is not None
     filho = int(await proc.stdout.readline())
     assert (tmp_path / "rt" / "pid").read_text() == str(proc.pid)
@@ -58,19 +96,15 @@ async def test_encerrar_processo_mata_o_grupo_inteiro(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="usa /proc")
-def test_orfas_da_persona_sao_encerradas_e_alheias_nao(tmp_path: Path) -> None:
+def test_orfas_da_persona_sao_encerradas_e_alheias_nao(tmp_path: Path, processos: Processos) -> None:
     runtime = tmp_path / ".runtime"
-    orfa, filho = _sessao_solta(runtime, "u1", "u1")
-    alheia, _ = _sessao_solta(runtime, "u2", "outra-coisa")
-    try:
-        assert encerrar_sessoes_orfas(runtime) == ["u1"]
-        orfa.wait(5)
-        assert _morreu(filho)
-        assert alheia.poll() is None
-        assert not list((runtime / "sessoes").glob("*/pid"))
-    finally:
-        os.killpg(alheia.pid, 9)
-        alheia.wait(5)
+    orfa, filho = processos.sessao_solta(runtime, "u1", "u1")
+    alheia, _ = processos.sessao_solta(runtime, "u2", "outra-coisa")
+    assert encerrar_sessoes_orfas(runtime) == ["u1"]
+    orfa.wait(5)
+    assert _morreu(filho)
+    assert alheia.poll() is None
+    assert not list((runtime / "sessoes").glob("*/pid"))
 
 
 def test_registro_do_serve(tmp_path: Path) -> None:
@@ -88,17 +122,17 @@ def test_registro_do_serve(tmp_path: Path) -> None:
     assert r.ativo() is None
 
 
-def test_parar_derruba_o_serve(tmp_path: Path) -> None:
-    serve = subprocess.Popen(["sleep", "60"])
+def test_parar_derruba_o_serve(tmp_path: Path, processos: Processos) -> None:
+    serve = processos.serve_de_mentira()
     (tmp_path / "serve.json").write_text(json.dumps({"pid": serve.pid, "porta": 7999}))
     assert RegistroServe(tmp_path).parar(prazo_s=2)
     assert serve.wait(5) is not None and not (tmp_path / "serve.json").exists()
 
 
-def test_cli_serve_recusa_segunda_instancia_e_stop(fabrica: FactoryStore) -> None:
+def test_cli_serve_recusa_segunda_instancia_e_stop(fabrica: FactoryStore, processos: Processos) -> None:
     fabrica_registrada = fabrica.raiz
     runtime = fabrica_registrada / ".runtime"
-    serve = subprocess.Popen(["sleep", "60"])
+    serve = processos.serve_de_mentira()
     runtime.mkdir(exist_ok=True)
     (runtime / "serve.json").write_text(json.dumps({"pid": serve.pid, "porta": 7999}))
     r = CliRunner().invoke(app, ["serve", "-f", str(fabrica_registrada)])
