@@ -67,7 +67,7 @@ class Integracao:
                 raise GitErro("há uma integração com conflito em aberto nesta spec; conclua-a antes")
             await self._limpar(pasta)
             branch = self.worktrees.branch(spec_id, executor)
-            await git(pasta, "merge", "--squash", branch, checar=False)
+            await git(pasta, *await self._identidade(pasta), "merge", "--squash", branch, checar=False)
             conflitos = await self._conflitos(spec_id)
             if conflitos:
                 return ResultadoIntegracao(commit=None, conflitos=conflitos)

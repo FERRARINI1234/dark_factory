@@ -33,7 +33,10 @@ def _ok(*args: str) -> str:
     return r.output
 
 
-def test_cli_do_init_ate_demanda(tmp_path: Path, home: Path, repo_remoto: Path) -> None:
+def test_cli_do_init_ate_demanda(
+    tmp_path: Path, home: Path, repo_remoto: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("dark_factory.cli.shutil.which", lambda _: None)  # doctor sem os CLIs da máquina
     _ok("init")
     assert (home / "admin.token").stat().st_mode & 0o777 == 0o600
     pasta = tmp_path / "fab"

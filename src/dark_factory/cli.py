@@ -145,7 +145,12 @@ def doctor(fabrica: OpcFabrica = None) -> None:
             typer.echo(f"{'✗' if obrigatorio else '·'} {nome}: não encontrado{'' if obrigatorio else ' (opcional)'}")
             ok = ok and not obrigatorio
             continue
-        saida = subprocess.run(args, capture_output=True, text=True, timeout=30).stdout.strip().splitlines()
+        try:
+            saida = subprocess.run(args, capture_output=True, text=True, timeout=20).stdout.strip().splitlines()
+        except (OSError, subprocess.SubprocessError):
+            typer.echo(f"{'✗' if obrigatorio else '·'} {nome}: {binario} não respondeu a {' '.join(args[1:])}")
+            ok = ok and not obrigatorio
+            continue
         typer.echo(f"✓ {nome}: {saida[0] if saida else binario}")
     typer.echo(f"{'✓' if caminho_token_admin().exists() else '✗'} token de administração ({caminho_token_admin()})")
     lojas = [_fabrica(fabrica)] if fabrica else [FactoryStore(p) for p in registry.carregar().fabricas]
