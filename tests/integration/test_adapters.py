@@ -93,7 +93,7 @@ async def test_cursor_turno_com_cli_falso(tmp_path: Path) -> None:
     await a.stop()
     assert tipos == ["sessao", "texto", "uso", "fim_turno"]
     assert a.sessao_id == "chat-9"
-    assert json.loads((tmp_path / ".cursor" / "mcp.json").read_text())["mcpServers"]["dark-factory"]
+    assert json.loads((tmp_path / "rt" / ".cursor" / "mcp.json").read_text())["mcpServers"]["dark-factory"]
     assert "--resume" in a.argumentos(_spec(tmp_path), "próxima")
 
 
@@ -116,3 +116,23 @@ async def test_fake_roteiro(tmp_path: Path) -> None:
             break
     await a.stop()
     assert textos == ["eco: oi"]
+
+
+def test_cursor_nomeia_ferramentas_do_payload_real() -> None:
+    from dark_factory.providers.cursor import traduzir
+
+    inicio = {"type": "tool_call", "subtype": "started", "tool_call": {"shellToolCall": {"args": {"command": "ls"}}}}
+    fim = {**inicio, "subtype": "completed"}
+    mcp = {
+        "type": "tool_call",
+        "subtype": "started",
+        "tool_call": {"mcpToolCall": {"args": {"toolName": "iniciar_tarefa"}}},
+    }
+    assert [(e.tipo, e.dados["nome"]) for e in traduzir(inicio)] == [("ferramenta", "shell")]
+    assert traduzir(fim) == []
+    assert traduzir(mcp)[0].dados["nome"] == "mcp:iniciar_tarefa"
+    uso = {
+        "type": "result",
+        "usage": {"inputTokens": 174, "outputTokens": 38, "cacheReadTokens": 13824, "cacheWriteTokens": 2},
+    }
+    assert traduzir(uso)[0].contexto is None and traduzir(uso)[0].tokens_cache == 13824 + 2
