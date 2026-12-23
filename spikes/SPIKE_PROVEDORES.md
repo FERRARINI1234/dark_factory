@@ -37,3 +37,18 @@ Validar: campos do `stream-json` (id do chat, tokens/custo no `result`), `--resu
 - Recusas de regra de negócio herdam de `ToolError`, para o motivo chegar ao LLM (qualquer outra exceção
   chega só como "Error executing tool").
 - Dica: rodar `claude -p` sem stdin gera um aviso de 3 s; o adaptador usa stdin em stream-json e não é afetado.
+
+## F11 — Smoke real com o Claude (2026-12-23)
+
+Fábrica real (`dark-factory factory new` + `serve`), repositório alvo local, Supervisor em Sonnet 5.6 e
+Revisor em Haiku 5.5, teto de US$ 3. Demanda pela CLI: "função soma(a, b) com teste".
+
+- O Supervisor criou a SPEC-001, contratou um Desenvolvedor (Haiku) e delegou a T-01.
+- O Desenvolvedor implementou no próprio worktree, commitou e reportou. O Supervisor integrou: 1 commit
+  `T-01: Implementar soma(a, b) com teste` na branch da spec.
+- A spec concluiu, o PR local foi aberto e o Revisor rodou os testes e aprovou com uma revisão objetiva.
+  O merge entrou na `main` do alvo e os worktrees e branches foram limpos.
+- Tempo total: 35 s. Custo: US$ 0,16. Testes do alvo: 2 passed.
+- Achado e corrigido: a descrição do FACTORY.md duplicava o título a cada vez que a fábrica era salva.
+
+Cursor: não validado; o CLI `agent` não está instalado neste WSL. O adaptador segue experimental.
