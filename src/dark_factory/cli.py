@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -74,6 +75,10 @@ def fabrica_nova(
         list[str] | None, typer.Option(help="provedor:pasta de agentes, ex.: claude:~/.claude/agents")
     ] = None,
     teto: Annotated[float | None, typer.Option(help="Teto de gasto em US$ (pausa ao atingir).")] = None,
+    gate: Annotated[
+        str | None,
+        typer.Option(help='Comando que precisa passar antes de integrar e mergear, ex.: "uv run pytest -q".'),
+    ] = None,
 ) -> None:
     """Cria uma fábrica: pasta com git próprio, clone do alvo, Supervisor e Revisor de PR."""
     catalogos = []
@@ -81,7 +86,7 @@ def fabrica_nova(
         provedor, _, caminho = item.partition(":")
         catalogos.append(CatalogoAgentes(Provedor(provedor), caminho))
     try:
-        store = asyncio.run(criar_fabrica(pasta, nome, repo, branch, tuple(catalogos), teto))
+        store = asyncio.run(criar_fabrica(pasta, nome, repo, branch, tuple(catalogos), teto, gate))
     except (FileExistsError, OSError, RuntimeError, ValueError) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
@@ -116,11 +121,26 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
         store,
         f"http://127.0.0.1:{porta}/mcp",
         lambda p: criar_adaptador(p.provedor),
-        lambda o: FluxoDeSpec(o.store, o.worktrees, escolher_host(o.store.carregar_fabrica()), o.mailbox, o.eventos),
+        lambda o: FluxoDeSpec(
+            o.store, o.worktrees, escolher_host(o.store.carregar_fabrica()), o.mailbox, o.eventos, o.integracao
+        ),
     )
     asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
     typer.echo(f"dark_factory · {store.carregar_fabrica().nome} → http://127.0.0.1:{porta}")
-    uvicorn.run(asgi, host="127.0.0.1", port=porta, log_level="warning")
+    # sessões vivas mantêm conexões abertas com o MCP; sem prazo, o desligamento esperaria por elas para sempre
+    uvicorn.run(asgi, host="127.0.0.1", port=porta, log_level="warning", timeout_graceful_shutdown=5)
+
+
+VERSOES_VALIDADAS = {"claude": "2.1", "cursor (agent)": "2026.12"}
+
+
+def aviso_de_versao(nome: str, saida: str) -> str | None:
+    """O formato do stream dos CLIs muda entre versões; avisa quando a versão difere da validada."""
+    validada = VERSOES_VALIDADAS.get(nome)
+    achada = re.search(r"\d+\.\d+", saida)
+    if validada is None or achada is None or achada.group(0) == validada:
+        return None
+    return f"! {nome}: validado com {validada}.x; com {achada.group(0)} o formato do stream pode ter mudado"
 
 
 @app.command()
@@ -139,8 +159,16 @@ def doctor(fabrica: OpcFabrica = None) -> None:
             typer.echo(f"{'✗' if obrigatorio else '·'} {nome}: não encontrado{'' if obrigatorio else ' (opcional)'}")
             ok = ok and not obrigatorio
             continue
-        saida = subprocess.run(args, capture_output=True, text=True, timeout=30).stdout.strip().splitlines()
+        try:
+            saida = subprocess.run(args, capture_output=True, text=True, timeout=20).stdout.strip().splitlines()
+        except (OSError, subprocess.SubprocessError):
+            typer.echo(f"{'✗' if obrigatorio else '·'} {nome}: {binario} não respondeu a {' '.join(args[1:])}")
+            ok = ok and not obrigatorio
+            continue
         typer.echo(f"✓ {nome}: {saida[0] if saida else binario}")
+        aviso = aviso_de_versao(nome, saida[0] if saida else "")
+        if aviso:
+            typer.echo(aviso)
     typer.echo(f"{'✓' if caminho_token_admin().exists() else '✗'} token de administração ({caminho_token_admin()})")
     lojas = [_fabrica(fabrica)] if fabrica else [FactoryStore(p) for p in registry.carregar().fabricas]
     for store in lojas:
@@ -159,6 +187,10 @@ def doctor(fabrica: OpcFabrica = None) -> None:
             if falhou
         ]
         typer.echo(f"{'✓' if not problemas else '✗'} {f.nome}: {', '.join(problemas) or 'ok'}")
+        if f.gates is None:
+            typer.echo(f"· {f.nome}: sem gate; integrações e merges não são verificados (gates no FACTORY.md)")
+        if store.fabrica_alterada_fora():
+            typer.echo(f"! {f.nome}: FACTORY.md tem mudança não commitada; a fábrica usa a versão commitada")
         ok = ok and not problemas
     raise typer.Exit(0 if ok else 1)
 
@@ -266,6 +298,23 @@ def persona_desativar(persona: str, fabrica: OpcFabrica = None) -> None:
     store = _fabrica(fabrica)
     p = AdminService(store).editar_persona(_persona_uuid(store, persona), ativo=False)
     typer.echo(f"{p.nome} desativada")
+
+
+@persona_app.command("retomar")
+def persona_retomar(persona: str, fabrica: OpcFabrica = None) -> None:
+    """Destrava uma persona travada. Com a fábrica no ar, a sessão é retomada na hora; senão, no próximo serve."""
+    from dark_factory.orchestrator.session_state import EstadoSessoes
+
+    store = _fabrica(fabrica)
+    uuid_p = _persona_uuid(store, persona)
+    url = f"http://127.0.0.1:{registry.carregar().porta_ui}/api/personas/{uuid_p}/retomar"
+    try:
+        r = httpx.post(url, timeout=30)
+        r.raise_for_status()
+        typer.echo(f"{persona} retomada")
+    except httpx.HTTPError:
+        EstadoSessoes(store.runtime).atualizar(uuid_p, travada=False, motivo=None, tentativas=0)
+        typer.echo(f"{persona} destravada; a fábrica não está no ar, a sessão volta no próximo serve")
 
 
 # ---------------------------------------------------------------- agentes

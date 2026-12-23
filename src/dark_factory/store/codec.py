@@ -8,6 +8,7 @@ from dark_factory.domain.models import (
     CatalogoAgentes,
     Demanda,
     Fabrica,
+    Gate,
     Mensagem,
     Persona,
     Provedor,
@@ -79,7 +80,28 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "precos_usd_por_mtok": f.precos_usd_por_mtok,
         "mcps_disponiveis": f.mcps_disponiveis,
         "skills_disponiveis": list(f.skills_disponiveis),
+        "timeout_turno_s": f.timeout_turno_s,
+        "retries_provedor": list(f.retries_provedor),
+        "gates": None
+        if f.gates is None
+        else {
+            "comando": f.gates.comando,
+            "timeout_s": f.gates.timeout_s,
+            "integracao": f.gates.integracao,
+            "merge": f.gates.merge,
+        },
     }
+
+
+def _gate(bruto: Any) -> Gate | None:
+    if not isinstance(bruto, dict) or not bruto.get("comando"):
+        return None
+    return Gate(
+        comando=str(bruto["comando"]),
+        timeout_s=int(bruto.get("timeout_s", 600)),
+        integracao=bool(bruto.get("integracao", True)),
+        merge=bool(bruto.get("merge", True)),
+    )
 
 
 def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fabrica:
@@ -101,6 +123,9 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         precos_usd_por_mtok=dict(meta.get("precos_usd_por_mtok") or {}),
         mcps_disponiveis=dict(meta.get("mcps_disponiveis") or {}),
         skills_disponiveis=tuple(meta.get("skills_disponiveis") or ()),
+        gates=_gate(meta.get("gates")),
+        timeout_turno_s=int(meta.get("timeout_turno_s", 1800)),
+        retries_provedor=tuple(float(x) for x in meta.get("retries_provedor", (10, 60, 300))),
         descricao=descricao,
     )
 
@@ -149,6 +174,7 @@ def tarefa_para_meta(t: Tarefa) -> dict[str, Any]:
         "aguardando_revisao": t.aguardando_revisao,
         "bloqueio": t.bloqueio,
         "commit": t.commit,
+        "sistema": t.sistema,
     }
 
 
@@ -166,6 +192,7 @@ def tarefa_de_meta(meta: dict[str, Any], status: StatusTarefa, corpo: str) -> Ta
         bloqueio=meta.get("bloqueio"),
         commit=meta.get("commit"),
         corpo=corpo,
+        sistema=meta.get("sistema"),
     )
 
 

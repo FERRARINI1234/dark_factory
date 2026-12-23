@@ -72,6 +72,16 @@ class CatalogoAgentes:
 
 
 @dataclass(frozen=True, slots=True)
+class Gate:
+    """Verificação determinística rodada pelo orquestrador (ex.: a suíte de testes do alvo)."""
+
+    comando: str
+    timeout_s: int = 600
+    integracao: bool = True
+    merge: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class Fabrica:
     raiz: Path
     nome: str
@@ -88,6 +98,9 @@ class Fabrica:
     precos_usd_por_mtok: dict[str, dict[str, float]] = field(default_factory=dict)
     mcps_disponiveis: dict[str, dict[str, Any]] = field(default_factory=dict)
     skills_disponiveis: tuple[str, ...] = ()
+    gates: Gate | None = None
+    timeout_turno_s: int = 1800
+    retries_provedor: tuple[float, ...] = (10, 60, 300)
     descricao: str = ""
 
 
@@ -130,6 +143,7 @@ class Tarefa:
     bloqueio: str | None = None
     commit: str | None = None
     corpo: str = ""
+    sistema: str | None = None  # tarefa criada pela fábrica: "sincronizacao" ou "gate_merge"
 
 
 @dataclass(frozen=True, slots=True)

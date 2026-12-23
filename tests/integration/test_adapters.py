@@ -97,6 +97,19 @@ async def test_cursor_turno_com_cli_falso(tmp_path: Path) -> None:
     assert "--resume" in a.argumentos(_spec(tmp_path), "próxima")
 
 
+async def test_cursor_processo_morre_sem_result_encerra_inesperada(tmp_path: Path) -> None:
+    linhas: list[dict[str, object]] = [{"type": "system", "subtype": "init", "session_id": "chat-7", "model": "m"}]
+    a = CursorAdapter(binario=_cli_falso(tmp_path, linhas))
+    await a.start(_spec(tmp_path), "faça X")
+    eventos = []
+    async for ev in a.eventos():
+        eventos.append(ev)
+        if ev.tipo == "encerrada":
+            break
+    await a.stop()
+    assert eventos[-1].dados["inesperada"] is True and a.sessao_id == "chat-7"
+
+
 def test_cursor_traduz_sem_custo() -> None:
     evs = cursor.traduzir({"type": "result", "result": "ok", "chatId": "c1"})
     assert evs[-1].tipo == "fim_turno" and evs[-1].custo_usd is None and evs[-1].dados["sessao_id"] == "c1"

@@ -7,7 +7,7 @@ from importlib import resources
 from pathlib import Path
 
 from dark_factory.admin.service import AdminService
-from dark_factory.domain.models import CatalogoAgentes, Fabrica, Provedor
+from dark_factory.domain.models import CatalogoAgentes, Fabrica, Gate, Provedor
 from dark_factory.git_svc.worktrees import Worktrees
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore
@@ -49,6 +49,7 @@ async def criar_fabrica(
     branch_base: str = "main",
     catalogos: tuple[CatalogoAgentes, ...] = (),
     teto_gasto_usd: float | None = None,
+    gate: str | None = None,
 ) -> FactoryStore:
     """Estrutura em arquivos + git próprio, clone bare do alvo, Supervisor e Revisor de PR contratados."""
     raiz = raiz.expanduser().resolve()
@@ -85,7 +86,14 @@ async def criar_fabrica(
         superior=supervisor.uuid,
         quem_sou="Reviso o PR da spec inteira antes do merge, com critério e sem gosto pessoal.",
     )
-    store.salvar_fabrica(replace(store.carregar_fabrica(), supervisor=supervisor.uuid, revisor_pr=revisor.uuid))
+    store.salvar_fabrica(
+        replace(
+            store.carregar_fabrica(),
+            supervisor=supervisor.uuid,
+            revisor_pr=revisor.uuid,
+            gates=Gate(gate) if gate else None,
+        )
+    )
     store.commit("fábrica: Supervisor e Revisor de PR")
     await Worktrees(raiz).clonar(repo_alvo)
     registry.registrar_fabrica(raiz)

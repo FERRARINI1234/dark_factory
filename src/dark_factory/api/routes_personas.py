@@ -102,6 +102,17 @@ async def conversa(orq: Orq, uuid_persona: str) -> list[dict[str, str]]:
     return orq.supervisor.conversa(uuid_persona)
 
 
+@router.post("/personas/{uuid_persona}/retomar", status_code=202)
+async def retomar_persona(orq: Orq, uuid_persona: str) -> dict[str, str]:
+    """Destrava a persona e retoma a sessão de onde parou."""
+    try:
+        p = orq.store.obter_persona(uuid_persona)
+    except NaoEncontrado as exc:
+        raise HTTPException(404, "persona não encontrada") from exc
+    await orq.supervisor.retomar_persona(p.uuid)
+    return {"status": "retomada", "persona": p.nome}
+
+
 @router.post("/personas/{uuid_persona}/chat", status_code=202)
 async def falar(orq: Orq, uuid_persona: str, m: MensagemChat) -> dict[str, str]:
     try:

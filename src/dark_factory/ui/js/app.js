@@ -6,6 +6,8 @@ const usd = (v) => "US$ " + Number(v || 0).toFixed(2);
 const kt = (v) => Number(v || 0).toLocaleString("pt-BR");
 const STATUS = ["todo", "doing", "block", "done"];
 
+const classeStatus = (st) => ({ trabalhando: "live", travada: "err", retomando: "wait", alertada: "wait" })[st] || "idle";
+
 async function api(caminho, opcoes = {}) {
   const r = await fetch("/api" + caminho, {
     headers: { "Content-Type": "application/json" },
@@ -72,7 +74,7 @@ const telas = {
         ${p.criado_por ? '<span class="new">contratada</span>' : ""}
         <div class="role">${esc(p.funcao)}</div><div class="nm">${esc(p.nome)}</div>
         <div class="task">${esc(atual[p.uuid] || "sem tarefa")}</div>
-        <div class="st ${e.status === "trabalhando" ? "live" : "idle"}">${esc(e.status || "ociosa")}</div>
+        <div class="st ${classeStatus(e.status)}">${esc(e.status || "ociosa")}</div>
         <div class="ctx"><i class="${pct >= 80 ? "hi" : ""}" style="width:${pct}%"></i></div>
         <div class="mut">${kt(e.contexto)} / ${kt(p.janela_contexto_max)} · ${usd(e.custo_usd)}</div>
         <span class="tag prov-${p.provedor === "claude" ? "claude" : "google"}">${esc(p.provedor)} · ${esc(p.modelo)}</span></div>
@@ -120,6 +122,7 @@ const telas = {
     app.innerHTML = `<div class="chat" style="margin:-22px"><aside><h2>${esc(p.nome)}</h2><div class="mut">${esc(p.funcao)}</div>
       <div class="kv"><span>Provedor</span><span>${esc(p.provedor)} · ${esc(p.modelo)}</span><span>Agente-base</span><span>${esc(p.agente_base)}</span>
       <span>Chefe</span><span>${esc(nomeDe(p.superior))}</span><span>Status</span><span id="ch-st">${esc(p.estado?.status || "ociosa")}</span></div>
+      ${p.estado?.status === "travada" ? '<button class="btn danger" id="bt-retomar">Retomar persona</button>' : ""}
       <label class="check"><input type="checkbox" id="urg"> Urgente (interrompe o turno atual)</label></aside>
       <div><div class="msgs" id="msgs"></div><div class="compose"><input id="inp" placeholder="Fale com ${esc(p.nome)}: sua mensagem entra na sessão como intervenção">
       <button class="btn pri" id="env">Enviar</button></div></div></div>`;
@@ -131,6 +134,12 @@ const telas = {
         return `<div class="msg ${cls}"><div class="who">${esc(quem)} · ${esc((m.em || "").slice(11, 19))}</div>${esc(m.texto).replace(/\n/g, "<br>")}</div>`;
       }).join("");
       $("#msgs").scrollTop = 1e9;
+    };
+    const retomar = $("#bt-retomar");
+    if (retomar) retomar.onclick = async () => {
+      await api(`/personas/${uuid}/retomar`, { method: "POST" });
+      retomar.remove();
+      $("#ch-st").textContent = "ociosa";
     };
     const enviar = async () => {
       const i = $("#inp");

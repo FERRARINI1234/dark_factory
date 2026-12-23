@@ -21,6 +21,14 @@ async def git(cwd: Path, *args: str, checar: bool = True) -> str:
     return out.decode()
 
 
+async def git_ok(cwd: Path, *args: str) -> bool:
+    """Roda o git e diz só se terminou com sucesso (para perguntas como merge-base --is-ancestor)."""
+    proc = await asyncio.create_subprocess_exec(
+        "git", *args, cwd=cwd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+    )
+    return await proc.wait() == 0
+
+
 @dataclass(frozen=True, slots=True)
 class Worktrees:
     """Repositório alvo da fábrica: clone bare em repo/ e checkouts em worktrees/<spec>/<nome>/."""
@@ -94,6 +102,22 @@ class Worktrees:
             await git(self.repo, "branch", "-D", branch)
 
     async def publicar(self, spec_id: str) -> str:
+        """Push da integração. Forçado: a branch é da fábrica e é rebaseada na base antes do PR e do merge."""
         branch = self.branch(spec_id, "integracao")
-        await git(self.repo, "push", "-q", "origin", f"{branch}:{branch}")
+        await git(self.repo, "push", "-q", "--force", "origin", f"{branch}:{branch}")
         return branch
+
+    async def base_avancou(self, spec_id: str, branch_base: str) -> bool:
+        """True quando a base local (já atualizada) não é ancestral da integração da spec."""
+        integracao = self.branch(spec_id, "integracao")
+        return not await git_ok(self.repo, "merge-base", "--is-ancestor", branch_base, integracao)
+
+    async def rebase_em_andamento(self, spec_id: str) -> bool:
+        pasta = self.pasta(spec_id, "integracao")
+        if not pasta.exists():
+            return False
+        for marca in ("rebase-merge", "rebase-apply"):
+            caminho = (await git(pasta, "rev-parse", "--git-path", marca)).strip()
+            if (pasta / caminho).exists():
+                return True
+        return False

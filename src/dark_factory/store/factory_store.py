@@ -9,7 +9,7 @@ from pathlib import Path
 from dark_factory.domain.models import Demanda, Fabrica, Persona, Spec, StatusTarefa, Tarefa, slugify
 from dark_factory.domain.states import validar_transicao_tarefa
 from dark_factory.store import codec
-from dark_factory.store.frontmatter_io import acrescentar_secao, gravar_md, ler_md
+from dark_factory.store.frontmatter_io import acrescentar_secao, gravar_md, ler_md, ler_md_texto
 
 GITIGNORE = "repo/\nworktrees/\n.runtime/\n"
 PASTAS = ("agentes", "personas", "specs", "adr", "notes", "knowledgebase", "demandas/entrada", "demandas/aceitas")
@@ -28,6 +28,7 @@ class FactoryStore:
 
     def __init__(self, raiz: Path) -> None:
         self.raiz = raiz
+        self._fabrica_salva = False
 
     # ---------- estrutura ----------
     @classmethod
@@ -59,6 +60,19 @@ class FactoryStore:
     def salvar_fabrica(self, fabrica: Fabrica) -> None:
         corpo = f"# {fabrica.nome}\n\n{fabrica.descricao}".rstrip()
         gravar_md(self.raiz / "FACTORY.md", codec.fabrica_para_meta(fabrica), corpo)
+        self._fabrica_salva = True
+
+    def carregar_fabrica_commitada(self) -> Fabrica:
+        """FACTORY.md como está no último commit: o que vale para gates, que personas não podem trocar pelo shell."""
+        r = subprocess.run(["git", "show", "HEAD:FACTORY.md"], cwd=self.raiz, capture_output=True, text=True)
+        if r.returncode != 0:
+            return self.carregar_fabrica()
+        meta, corpo = ler_md_texto(r.stdout)
+        return codec.fabrica_de_meta(self.raiz, meta, corpo.strip().removeprefix(f"# {meta.get('nome', '')}").strip())
+
+    def fabrica_alterada_fora(self) -> bool:
+        """FACTORY.md mudou em disco sem passar por salvar_fabrica (ex.: editado pelo shell de uma persona)."""
+        return bool(self._git_opcional("status", "--porcelain", "--", "FACTORY.md"))
 
     # ---------- personas ----------
     def _pasta_persona(self, uuid: str) -> Path:
@@ -210,8 +224,12 @@ class FactoryStore:
 
     # ---------- git da fábrica ----------
     def commit(self, mensagem: str) -> bool:
-        self._git("add", "-A")
-        if not self._git("status", "--porcelain").strip():
+        """Commita o estado. FACTORY.md só entra quando foi gravado por salvar_fabrica."""
+        self._git("add", "-A", "--", ".", ":!FACTORY.md")
+        if self._fabrica_salva:
+            self._git("add", "--", "FACTORY.md")
+            self._fabrica_salva = False
+        if not self._git("diff", "--cached", "--name-only").strip():
             return False
         identidade: list[str] = []
         if not self._git_opcional("config", "user.name"):
