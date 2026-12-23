@@ -33,6 +33,8 @@ class Sessao:
     ocupada: bool = False
     fase: Fase = Fase.NORMAL
     contexto: int = 0
+    turnos: int = 0
+    renovada: bool = False
     turno_in: int = 0
     turno_out: int = 0
     turno_cache: int = 0
@@ -101,7 +103,7 @@ class SupervisorSessoes:
 
     async def _iniciar(self, persona: Persona, mensagem: str, handoff: str | None = None) -> Sessao:
         adaptador = self.criar_adaptador(persona)
-        sessao = Sessao(persona, adaptador)
+        sessao = Sessao(persona, adaptador, renovada=handoff is not None)
         self.sessoes[persona.uuid] = sessao
         sessao.consumidor = asyncio.create_task(self._consumir(sessao))
         self._marcar_ocupada(sessao)
@@ -186,6 +188,7 @@ class SupervisorSessoes:
             }
         )
         sessao.turno_in = sessao.turno_out = sessao.turno_cache = 0
+        sessao.turnos += 1
         sessao.ocupada = False
         estado = self.telemetria.personas[persona.uuid]
         estado.status, estado.turno_desde = "ociosa", None
@@ -194,12 +197,17 @@ class SupervisorSessoes:
         guarda = self._guarda()
         if sessao.fase is Fase.PEDIU_HANDOFF:
             await self._renovar(sessao)
-        elif guarda.precisa_renovar(sessao.contexto, persona.janela_contexto_max):
+        elif self._pode_renovar(sessao) and guarda.precisa_renovar(sessao.contexto, persona.janela_contexto_max):
             sessao.fase = Fase.PEDIU_HANDOFF
             self._marcar_ocupada(sessao)
             await sessao.adaptador.send(guarda.pedido(sessao.contexto, persona.janela_contexto_max))
         else:
             self.ao_ficar_ociosa(persona.uuid)
+
+    @staticmethod
+    def _pode_renovar(sessao: Sessao) -> bool:
+        """O 1º turno de uma sessão recém-renovada não pede outro handoff: evita renovação em laço."""
+        return not (sessao.renovada and sessao.turnos == 1)
 
     async def _renovar(self, sessao: Sessao) -> None:
         uuid = sessao.persona.uuid

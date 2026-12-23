@@ -52,3 +52,29 @@ Revisor em Haiku 5.5, teto de US$ 3. Demanda pela CLI: "função soma(a, b) com 
 - Achado e corrigido: a descrição do FACTORY.md duplicava o título a cada vez que a fábrica era salva.
 
 Cursor: não validado; o CLI `agent` não está instalado neste WSL. O adaptador segue experimental.
+
+## F11 — Smoke real com o Cursor (2026-12-23)
+
+Cursor CLI 2026.12.15 (`agent`), modelo `composer-2.5`. A persona Caio (provedor cursor) ficou abaixo do
+Supervisor (Claude Sonnet). Demanda: "triplo(x) com teste". Caio usou o MCP da fábrica (iniciar_tarefa,
+reportar_conclusao), implementou no worktree e foi integrado como `T-01`. O PR foi aprovado pelo Revisor e
+o merge entrou na `main` do alvo em cerca de 1 min 30 s.
+
+Formato real do stream-json, confirmado:
+- `system/init` traz `session_id`. Para retomar: `--resume <session_id>`, e a memória da conversa é mantida.
+- `thinking/delta`, `assistant` (message.content[].text) e `tool_call` com `started`/`completed`.
+  O nome vem da chave do payload (`shellToolCall`, `readToolCall`, `editToolCall`, `getMcpToolsToolCall`...).
+  As chamadas às ferramentas MCP não aparecem como `tool_call` no stream.
+- O `result` traz `usage` com inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens e reasoningTokens.
+  inputTokens não inclui o cache. Não há custo em dólar.
+
+Achados e correções:
+1. O `usage` SOMA todas as chamadas ao modelo do turno (cada passo de ferramenta reenvia o contexto). No
+   primeiro teste, isso marcou mais de 300 mil tokens de "contexto" e disparou renovações em laço. Correção:
+   o adaptador do Cursor não informa contexto, e o Cursor administra a própria janela. Trava geral: o
+   primeiro turno de uma sessão recém-renovada nunca pede outro handoff.
+2. Personas Cursor em paralelo trocariam tokens no `.cursor/mcp.json` compartilhado de `worktrees/`.
+   Correção: o workspace do Cursor é a pasta da sessão em `.runtime/sessoes/<uuid>/`, com o próprio mcp.json,
+   e `worktrees/` entra com `--add-dir`. Também passou a usar `--approve-mcps`, para o modo headless não
+   travar pedindo aprovação.
+3. O chat mostrava "started/completed" como nome de ferramenta. Agora mostra o nome real (shell, read, edit...).

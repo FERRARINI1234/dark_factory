@@ -27,12 +27,26 @@ def _tokens(uso: dict[str, Any]) -> tuple[int, int, int]:
     entrada = int(uso.get("input_tokens", uso.get("inputTokens", 0)) or 0)
     saida = int(uso.get("output_tokens", uso.get("outputTokens", 0)) or 0)
     cache = int(uso.get("cache_read_input_tokens", uso.get("cacheReadTokens", 0)) or 0)
+    cache += int(uso.get("cache_creation_input_tokens", uso.get("cacheWriteTokens", 0)) or 0)
     return entrada, saida, cache
 
 
+def _ferramenta(chamada: dict[str, Any]) -> tuple[str, Any]:
+    """{"shellToolCall": {"args": {...}}} -> ("shell", args); MCP traz o nome da ferramenta nos args."""
+    for chave, valor in chamada.items():
+        if chave.endswith("ToolCall") and isinstance(valor, dict):
+            args = valor.get("args") or {}
+            nome = chave.removesuffix("ToolCall")
+            alvo = args.get("toolName") or args.get("name") if isinstance(args, dict) else None
+            return (f"{nome}:{alvo}" if alvo else nome), args
+    return "ferramenta", chamada
+
+
 def traduzir(evento: dict[str, Any]) -> list[AdapterEvent]:
-    """Tradução defensiva do stream-json do Cursor CLI (eventos system, user, assistant, tool_call, result).
-    Experimental até o spike F0 do Cursor confirmar os campos."""
+    """Tradução do stream-json do Cursor CLI (system, user, thinking, assistant, tool_call, result).
+    O usage do result SOMA todas as chamadas ao modelo do turno (cada passo de ferramenta reenvia o contexto),
+    então não mede a janela: o adaptador não informa contexto e o Cursor administra a própria janela. Também não
+    há custo em dólar (assinatura): o orquestrador estima pelos preços do FACTORY.md, ou registra 0."""
     tipo = evento.get("type")
     if tipo == "system":
         return [AdapterEvent("sessao", {"sessao_id": _sessao(evento), "modelo": evento.get("model")})]
@@ -46,19 +60,16 @@ def traduzir(evento: dict[str, Any]) -> list[AdapterEvent]:
         )
         return [AdapterEvent("texto", {"texto": t}) for t in textos if t]
     if tipo == "tool_call":
-        return [
-            AdapterEvent(
-                "ferramenta", {"nome": evento.get("subtype") or "tool_call", "entrada": evento.get("tool_call")}
-            )
-        ]
+        if evento.get("subtype") != "started":
+            return []
+        nome, args = _ferramenta(evento.get("tool_call") or {})
+        return [AdapterEvent("ferramenta", {"nome": nome, "entrada": args})]
     if tipo == "result":
         entrada, saida, cache = _tokens(evento.get("usage") or {})
         custo = evento.get("total_cost_usd")
         eventos = []
         if entrada or saida or cache:
-            eventos.append(
-                AdapterEvent("uso", tokens_in=entrada, tokens_out=saida, tokens_cache=cache, contexto=entrada + cache)
-            )
+            eventos.append(AdapterEvent("uso", tokens_in=entrada, tokens_out=saida, tokens_cache=cache))
         dados = {"resultado": evento.get("result"), "erro": bool(evento.get("is_error")), "sessao_id": _sessao(evento)}
         eventos.append(AdapterEvent("fim_turno", dados, custo_usd=float(custo) if custo is not None else None))
         return eventos
@@ -66,7 +77,9 @@ def traduzir(evento: dict[str, Any]) -> list[AdapterEvent]:
 
 
 class CursorAdapter:
-    """Um processo `agent -p` por turno; a conversa continua com `--resume <chatId>`."""
+    """Um processo `agent -p` por turno; a conversa continua com `--resume <chatId>`.
+    O workspace do Cursor é a pasta da sessão em .runtime (com o próprio .cursor/mcp.json, para personas em
+    paralelo não trocarem tokens); a pasta de worktrees entra com --add-dir."""
 
     nome = "cursor"
 
@@ -85,15 +98,23 @@ class CursorAdapter:
         return self._sessao_id
 
     def argumentos(self, spec: SessaoSpec, mensagem: str) -> list[str]:
-        args = [self.binario, "-p", "--output-format", "stream-json", "--model", spec.modelo, "--force", "--trust"]
-        args += ["--workspace", str(spec.cwd)]
+        args = [self.binario, "-p", "--output-format", "stream-json", "--model", spec.modelo]
+        args += [
+            "--force",
+            "--trust",
+            "--approve-mcps",
+            "--workspace",
+            str(spec.dir_runtime),
+            "--add-dir",
+            str(spec.cwd),
+        ]
         if self._sessao_id:
             args += ["--resume", self._sessao_id]
         return [*args, mensagem]
 
     def _escrever_mcp(self, spec: SessaoSpec) -> None:
-        pasta = spec.cwd / ".cursor"
-        pasta.mkdir(exist_ok=True)
+        pasta = spec.dir_runtime / ".cursor"
+        pasta.mkdir(parents=True, exist_ok=True)
         arq = pasta / "mcp.json"
         arq.write_text(json.dumps({"mcpServers": spec.mcp_servers}, indent=2), encoding="utf-8")
         arq.chmod(0o600)
@@ -113,7 +134,7 @@ class CursorAdapter:
         assert self._spec is not None
         self._proc = await asyncio.create_subprocess_exec(
             *self.argumentos(self._spec, mensagem),
-            cwd=self._spec.cwd,
+            cwd=self._spec.dir_runtime,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             limit=16 * 1024 * 1024,
