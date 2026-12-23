@@ -81,6 +81,16 @@ class Gate:
     merge: bool = True
 
 
+NEGAR_PADRAO = ("dark-factory", "sudo", "git push", "git rebase", "git worktree")
+
+
+@dataclass(frozen=True, slots=True)
+class Sandbox:
+    """Comandos de shell que as sessões das personas não podem rodar (regras de permissão do próprio CLI)."""
+
+    negar: tuple[str, ...] = NEGAR_PADRAO
+
+
 @dataclass(frozen=True, slots=True)
 class Fabrica:
     raiz: Path
@@ -99,6 +109,7 @@ class Fabrica:
     mcps_disponiveis: dict[str, dict[str, Any]] = field(default_factory=dict)
     skills_disponiveis: tuple[str, ...] = ()
     gates: Gate | None = None
+    sandbox: Sandbox = Sandbox()
     timeout_turno_s: int = 1800
     retries_provedor: tuple[float, ...] = (10, 60, 300)
     descricao: str = ""

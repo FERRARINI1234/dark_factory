@@ -11,6 +11,7 @@ from dark_factory.providers.base import (
     AdapterEvent,
     FilaDeEventos,
     SessaoSpec,
+    ambiente_da_sessao,
     encerrar_processo,
     ler_ndjson,
 )
@@ -95,6 +96,9 @@ class ClaudeAdapter:
             "--permission-mode",
             "bypassPermissions",
         ]
+        if spec.negar_comandos:
+            negar = [regra for c in spec.negar_comandos for regra in (f"Bash({c})", f"Bash({c}:*)")]
+            args += ["--settings", json.dumps({"permissions": {"deny": negar}})]
         if spec.retomar_id:
             args += ["--resume", spec.retomar_id]
         else:
@@ -116,6 +120,7 @@ class ClaudeAdapter:
         self._proc = await asyncio.create_subprocess_exec(
             *self.argumentos(spec, self._escrever_mcp(spec)),
             cwd=spec.cwd,
+            env=ambiente_da_sessao(spec),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

@@ -9,6 +9,7 @@ from dark_factory.providers.base import (
     AdapterEvent,
     FilaDeEventos,
     SessaoSpec,
+    ambiente_da_sessao,
     encerrar_processo,
     ler_ndjson,
 )
@@ -118,6 +119,8 @@ class CursorAdapter:
         arq = pasta / "mcp.json"
         arq.write_text(json.dumps({"mcpServers": spec.mcp_servers}, indent=2), encoding="utf-8")
         arq.chmod(0o600)
+        negar = [f"Shell({c})" for c in spec.negar_comandos]
+        (pasta / "cli.json").write_text(json.dumps({"permissions": {"allow": [], "deny": negar}}, indent=2))
 
     async def start(self, spec: SessaoSpec, primeira_mensagem: str) -> None:
         self._spec = spec
@@ -135,6 +138,7 @@ class CursorAdapter:
         self._proc = await asyncio.create_subprocess_exec(
             *self.argumentos(self._spec, mensagem),
             cwd=self._spec.dir_runtime,
+            env=ambiente_da_sessao(self._spec),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             limit=16 * 1024 * 1024,

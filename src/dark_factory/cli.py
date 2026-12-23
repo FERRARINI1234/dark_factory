@@ -17,6 +17,7 @@ from dark_factory.admin.fabricas import caminho_token_admin, criar_fabrica, reso
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import CatalogoAgentes, Provedor
+from dark_factory.providers.base import VARIAVEL_PERSONA
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado
 
@@ -51,6 +52,31 @@ def _persona_uuid(store: FactoryStore, ref: str) -> str:
 
 def _url_base(porta: int | None) -> str:
     return f"http://127.0.0.1:{porta or registry.carregar().porta_ui}"
+
+
+# ---------------------------------------------------------------- guarda das personas
+PROIBIDOS_EM_SESSAO = {"serve", "init", "stop", "new"}
+
+
+def _recusar_dentro_de_persona(ctx: typer.Context) -> None:
+    """Uma persona não sobe, cria nem derruba fábricas: só o dono faz isso."""
+    if os.environ.get(VARIAVEL_PERSONA) and ctx.invoked_subcommand in PROIBIDOS_EM_SESSAO:
+        typer.echo(
+            f"{ctx.command_path} {ctx.invoked_subcommand} não pode rodar dentro da sessão de uma persona.", err=True
+        )
+        raise typer.Exit(2)
+
+
+@app.callback()
+def principal(ctx: typer.Context) -> None:
+    """dark_factory: fábrica local de agentes de IA."""
+    _recusar_dentro_de_persona(ctx)
+
+
+@fabrica_app.callback()
+def fabricas(ctx: typer.Context) -> None:
+    """Criar e listar fábricas."""
+    _recusar_dentro_de_persona(ctx)
 
 
 # ---------------------------------------------------------------- instalação

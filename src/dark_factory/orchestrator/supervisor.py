@@ -126,7 +126,8 @@ class SupervisorSessoes:
             nome: fabrica.mcps_disponiveis[nome] for nome in persona.mcps if nome in fabrica.mcps_disponiveis
         }
         servidores["dark-factory"] = {"type": "http", "url": f"{self.url_mcp}/{token}"}
-        return SessaoSpec(persona.uuid, cwd, persona.modelo, arq_contexto, dir_sessao, servidores, retomar_id)
+        negar = self.store.carregar_fabrica_commitada().sandbox.negar
+        return SessaoSpec(persona.uuid, cwd, persona.modelo, arq_contexto, dir_sessao, servidores, retomar_id, negar)
 
     async def _iniciar(
         self, persona: Persona, mensagem: str, handoff: str | None = None, retomar_id: str | None = None

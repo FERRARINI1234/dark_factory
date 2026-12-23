@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +32,15 @@ class SessaoSpec:
     dir_runtime: Path
     mcp_servers: dict[str, dict[str, Any]]
     retomar_id: str | None = None
+    negar_comandos: tuple[str, ...] = ()
+
+
+VARIAVEL_PERSONA = "DARK_FACTORY_PERSONA"
+
+
+def ambiente_da_sessao(spec: SessaoSpec) -> dict[str, str]:
+    """Ambiente do processo do provedor: marca que é uma persona (a CLI recusa serve/init dentro dela)."""
+    return {**os.environ, VARIAVEL_PERSONA: spec.persona_uuid}
 
 
 class ProviderAdapter(Protocol):
