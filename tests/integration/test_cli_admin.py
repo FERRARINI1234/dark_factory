@@ -18,12 +18,6 @@ from tests.support.servidor import servidor_no_ar
 runner = CliRunner()
 
 
-@pytest.fixture(autouse=True)
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
-    return tmp_path / "home"
-
-
 def _ok(*args: str) -> str:
     r = runner.invoke(app, list(args))
     assert r.exit_code == 0, r.output

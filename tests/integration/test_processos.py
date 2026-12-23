@@ -95,10 +95,7 @@ def test_parar_derruba_o_serve(tmp_path: Path) -> None:
     assert serve.wait(5) is not None and not (tmp_path / "serve.json").exists()
 
 
-def test_cli_serve_recusa_segunda_instancia_e_stop(
-    tmp_path: Path, fabrica: FactoryStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
+def test_cli_serve_recusa_segunda_instancia_e_stop(fabrica: FactoryStore) -> None:
     fabrica_registrada = fabrica.raiz
     runtime = fabrica_registrada / ".runtime"
     serve = subprocess.Popen(["sleep", "60"])

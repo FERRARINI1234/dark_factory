@@ -93,7 +93,6 @@ async def test_gate_vem_do_factory_md_commitado(bancada: Bancada) -> None:
 def test_at11_doctor_avisa_sem_gate_e_factory_md_alterado(
     tmp_path: Path, repo_remoto: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
     monkeypatch.setattr("dark_factory.cli.shutil.which", lambda _: None)  # não roda os CLIs da máquina
     runner = CliRunner()
     pasta = tmp_path / "fab"

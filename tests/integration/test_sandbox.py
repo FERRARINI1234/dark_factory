@@ -37,15 +37,13 @@ def test_ambiente_marca_a_persona(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("comando", [["serve"], ["init"], ["factory", "new", "x", "--nome", "a", "--repo", "b"]])
-def test_cli_recusa_dentro_da_persona(comando: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
+def test_cli_recusa_dentro_da_persona(comando: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(VARIAVEL_PERSONA, "u1")
     r = CliRunner().invoke(app, comando)
     assert r.exit_code == 2 and "dentro da sessão de uma persona" in r.output
 
 
-def test_cli_lista_fabricas_dentro_da_persona(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
+def test_cli_lista_fabricas_dentro_da_persona(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(VARIAVEL_PERSONA, "u1")
     assert CliRunner().invoke(app, ["factory", "list"]).exit_code == 0
 

@@ -8,11 +8,25 @@ from pathlib import Path
 import pytest
 
 from dark_factory.git_svc.worktrees import Worktrees
+from dark_factory.providers.base import VARIAVEL_PERSONA
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.bancada import Bancada
 from tests.support.equipe import fabrica_com_equipe
 from tests.support.git import commitar, git
 from tests.support.orquestracao import Cena, CriarFluxo, MontarCena, Roteiro, fluxo_nulo, montar
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Isola cada teste do ambiente de quem roda a suíte (autouse).
+
+    `DARK_FACTORY_HOME` aponta para `tmp_path/home` (registro de fábricas e token de admin) e
+    `DARK_FACTORY_PERSONA` é removida: a suíte passa mesmo rodando dentro da sessão de uma persona.
+    """
+    pasta = tmp_path / "home"
+    monkeypatch.setenv("DARK_FACTORY_HOME", str(pasta))
+    monkeypatch.delenv(VARIAVEL_PERSONA, raising=False)
+    return pasta
 
 
 @pytest.fixture

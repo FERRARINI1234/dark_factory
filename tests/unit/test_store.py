@@ -139,8 +139,7 @@ def test_commit_no_git_da_fabrica(loja: FactoryStore) -> None:
     assert loja.commit("nada mudou") is False
 
 
-def test_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
+def test_registry(tmp_path: Path) -> None:
     assert registry.carregar().fabricas == ()
     registry.registrar_fabrica(tmp_path / "fab")
     registry.registrar_fabrica(tmp_path / "fab")
