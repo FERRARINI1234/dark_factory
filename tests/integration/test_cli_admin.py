@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 import pytest
-import uvicorn
-from mcp import Client
-from mcp.types import TextContent
 from typer.testing import CliRunner
 
 from dark_factory.admin.fabricas import token_admin
@@ -15,8 +11,9 @@ from dark_factory.api.app import com_mcp
 from dark_factory.cli import app
 from dark_factory.mcp_server.server import criar_servidor_mcp
 from dark_factory.store.factory_store import FactoryStore
-from tests.integration.test_api import _orq
-from tests.integration.test_mcp_fabrica import _porta_livre
+from tests.support.orquestracao import MontarCena, eco
+from tests.support.servidor import chamar_ferramenta as _chamar
+from tests.support.servidor import servidor_no_ar
 
 runner = CliRunner()
 
@@ -84,23 +81,12 @@ def test_persona_com_agente_inexistente_falha(tmp_path: Path, repo_remoto: Path)
     assert r.exit_code == 1
 
 
-async def _chamar(url: str, ferramenta: str, **args: object) -> tuple[bool, str]:
-    async with Client(url) as c:
-        r = await c.call_tool(ferramenta, dict(args))
-    return r.is_error, "".join(b.text for b in r.content if isinstance(b, TextContent))
-
-
-async def test_mcp_admin_exige_token_e_gerencia(store_api: FactoryStore) -> None:
-    orq = _orq(store_api)
+async def test_mcp_admin_exige_token_e_gerencia(fabrica_clonada: FactoryStore, montar_cena: MontarCena) -> None:
+    orq = montar_cena(fabrica_clonada, padrao=eco).orq
     token = token_admin()
     asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token))
-    porta = _porta_livre()
-    servidor = uvicorn.Server(uvicorn.Config(asgi, host="127.0.0.1", port=porta, log_level="warning"))
-    tarefa = asyncio.create_task(servidor.serve())
-    while not servidor.started:
-        await asyncio.sleep(0.02)
-    base = f"http://127.0.0.1:{porta}/admin"
-    try:
+    async with servidor_no_ar(asgi) as raiz:
+        base = f"{raiz}/admin"
         erro, texto = await _chamar(f"{base}/errado", "admin_listar_personas")
         assert erro and "inválido" in texto
         ok = f"{base}/{token}"
@@ -123,6 +109,3 @@ async def test_mcp_admin_exige_token_e_gerencia(store_api: FactoryStore) -> None
         assert not erro and "entregue" in texto
         erro, texto = await _chamar(ok, "admin_listar_personas")
         assert "Lia" in texto
-    finally:
-        servidor.should_exit = True
-        await tarefa

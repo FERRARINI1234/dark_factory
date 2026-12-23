@@ -1,37 +1,71 @@
+"""Fixtures compartilhados por toda a suíte. Veja `tests/README.md` para quando usar cada um."""
+
 from __future__ import annotations
 
-import subprocess
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 
 import pytest
 
+from dark_factory.git_svc.worktrees import Worktrees
 from dark_factory.store.factory_store import FactoryStore
-
-
-def _run(cwd: Path, *args: str) -> str:
-    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout
+from tests.support.bancada import Bancada
+from tests.support.equipe import fabrica_com_equipe
+from tests.support.git import commitar, git
+from tests.support.orquestracao import Cena, CriarFluxo, MontarCena, Roteiro, fluxo_nulo, montar
 
 
 @pytest.fixture
 def repo_remoto(tmp_path: Path) -> Path:
-    """Repositório 'remoto' bare com um commit inicial em main."""
+    """Repositório "remoto" bare, com um commit inicial (`init`) na main: `pyproject.toml` e `app.py`."""
     remoto = tmp_path / "remoto.git"
-    _run(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(remoto))
-    trabalho = tmp_path / "seed"
-    _run(tmp_path, "git", "clone", "-q", str(remoto), str(trabalho))
-    (trabalho / "pyproject.toml").write_text('[project]\nname = "alvo"\nversion = "0.1.0"\n')
-    (trabalho / "app.py").write_text("print('oi')\n")
-    _run(trabalho, "git", "add", "-A")
-    _run(trabalho, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init")
-    _run(trabalho, "git", "push", "-q", "origin", "main")
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remoto))
+    semente = tmp_path / "semente"
+    git(tmp_path, "clone", "-q", str(remoto), str(semente))
+    (semente / "pyproject.toml").write_text('[project]\nname = "alvo"\nversion = "0.1.0"\n')
+    commitar(semente, "app.py", "print('oi')\n", "init")
+    git(semente, "push", "-q", "origin", "main")
     return remoto
 
 
 @pytest.fixture
-async def store_api(tmp_path: Path, repo_remoto: Path) -> FactoryStore:
-    from dark_factory.git_svc.worktrees import Worktrees
-    from tests.fakes import fabrica_com_equipe
+def fabrica(tmp_path: Path, repo_remoto: Path) -> FactoryStore:
+    """Fábrica com a equipe padrão (Sofia, Diego, Otto), sem clonar o repositório alvo."""
+    return fabrica_com_equipe(tmp_path / "fab", repo_remoto)
 
-    s = fabrica_com_equipe(tmp_path / "fab", repo_remoto)
-    await Worktrees(s.raiz).clonar(str(repo_remoto))
-    return s
+
+@pytest.fixture
+async def fabrica_clonada(fabrica: FactoryStore, repo_remoto: Path) -> FactoryStore:
+    """A `fabrica` com o repositório alvo já clonado: pronta para criar worktrees e integrar tarefas."""
+    await Worktrees(fabrica.raiz).clonar(str(repo_remoto))
+    return fabrica
+
+
+@pytest.fixture
+async def bancada(tmp_path: Path, repo_remoto: Path) -> Bancada:
+    """Ferramentas e fluxo real de spec, sem orquestrador. Veja `tests.support.bancada`."""
+    return await Bancada.montar(tmp_path, repo_remoto)
+
+
+@pytest.fixture
+async def montar_cena() -> AsyncIterator[MontarCena]:
+    """Fábrica de `Cena`s (orquestrador com roteiros); para todos os orquestradores no fim do teste.
+
+    Mesmos argumentos de `tests.support.orquestracao.montar`.
+    """
+    cenas: list[Cena] = []
+
+    def _montar(
+        store: FactoryStore,
+        roteiros: Mapping[str, Roteiro] | None = None,
+        *,
+        padrao: Roteiro | None = None,
+        fluxo: CriarFluxo = fluxo_nulo,
+    ) -> Cena:
+        cena = montar(store, roteiros or {}, padrao=padrao, fluxo=fluxo)
+        cenas.append(cena)
+        return cena
+
+    yield _montar
+    for cena in cenas:
+        await cena.orq.parar()

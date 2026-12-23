@@ -1,22 +1,20 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 from dataclasses import replace
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
-from dark_factory.domain.models import Mensagem, Persona, TipoMensagem
+from dark_factory.domain.models import Persona
 from dark_factory.orchestrator.retry import PoliticaDeRetry
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.orchestrator.supervisor import AVISO_DESTRAVADA, AVISO_QUEDA
 from dark_factory.providers.base import AdapterEvent
 from dark_factory.providers.fake import cair, travar
-from dark_factory.store.factory_store import FactoryStore, agora
-from tests.fakes import DIEGO, fabrica_com_equipe
-from tests.integration.test_orquestrador import esperar_quieto, montar
+from dark_factory.store.factory_store import FactoryStore
+from tests.support.equipe import DIEGO
+from tests.support.orquestracao import MontarCena, mensagem_para, responde_ok
 
 
 def test_politica_de_retry() -> None:
@@ -25,26 +23,25 @@ def test_politica_de_retry() -> None:
 
 
 @pytest.fixture
-def store(tmp_path: Path, repo_remoto: Path) -> FactoryStore:
-    s = fabrica_com_equipe(tmp_path / "fab", repo_remoto)
+def store(fabrica: FactoryStore) -> FactoryStore:
+    s = fabrica
     s.salvar_fabrica(replace(s.carregar_fabrica(), timeout_turno_s=5, retries_provedor=(0.01, 0.01, 0.01)))
     s.commit("config")
     return s
 
 
 def _para_diego(orq: Orquestrador, texto: str) -> None:
-    orq.mailbox.entregar(Mensagem(str(uuid.uuid4()), "usuario", DIEGO, TipoMensagem.MENSAGEM, texto, agora()))
+    mensagem_para(orq, DIEGO, texto)
 
 
-async def _ok(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
-    return [AdapterEvent("texto", {"texto": "ok"})]
-
-
-async def test_at07_turno_travado_recebe_pedido_de_status_e_depois_trava(store: FactoryStore) -> None:
+async def test_at07_turno_travado_recebe_pedido_de_status_e_depois_trava(
+    store: FactoryStore, montar_cena: MontarCena
+) -> None:
     async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
         return [travar()] if "trabalhe" in msg else []
 
-    orq, criados = montar(store, {"Diego": diego, "Sofia": _ok})
+    cena = montar_cena(store, {"Diego": diego, "Sofia": responde_ok})
+    orq, criados = cena.orq, cena.sessoes
     _para_diego(orq, "trabalhe")
     await asyncio.sleep(0.1)
     sup = orq.supervisor
@@ -63,17 +60,18 @@ async def test_at07_turno_travado_recebe_pedido_de_status_e_depois_trava(store: 
     await sup.verificar_turnos(inicio + timedelta(seconds=12))
     assert DIEGO not in sup.sessoes and sup.travada(DIEGO)
     assert orq.telemetria.personas[DIEGO].status == "travada"
-    await esperar_quieto(orq)
+    await cena.esperar_quieto()
     aviso = [m for m in criados["Sofia"][0].recebidas if "travou" in m]
     assert aviso and "Diego travou" in aviso[0]
 
     _para_diego(orq, "mais trabalho")
     await asyncio.sleep(0.1)
     assert DIEGO not in sup.sessoes and orq.mailbox.pendentes(DIEGO)
-    await orq.parar()
 
 
-async def test_at08_provedor_cai_e_retoma_pelo_sessao_id_ate_travar(store: FactoryStore) -> None:
+async def test_at08_provedor_cai_e_retoma_pelo_sessao_id_ate_travar(
+    store: FactoryStore, montar_cena: MontarCena
+) -> None:
     quedas = {"n": 0}
 
     async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
@@ -82,9 +80,10 @@ async def test_at08_provedor_cai_e_retoma_pelo_sessao_id_ate_travar(store: Facto
             return [cair(137)]
         return [AdapterEvent("texto", {"texto": "voltei"})]
 
-    orq, criados = montar(store, {"Diego": diego, "Sofia": _ok})
+    cena = montar_cena(store, {"Diego": diego, "Sofia": responde_ok})
+    orq, criados = cena.orq, cena.sessoes
     _para_diego(orq, "trabalhe na T-01")
-    await esperar_quieto(orq)
+    await cena.esperar_quieto()
 
     adaptadores = criados["Diego"]
     assert len(adaptadores) == 3
@@ -96,14 +95,13 @@ async def test_at08_provedor_cai_e_retoma_pelo_sessao_id_ate_travar(store: Facto
 
     quedas["n"] = -10
     _para_diego(orq, "de novo")
-    await esperar_quieto(orq)
+    await cena.esperar_quieto()
     assert len(criados["Diego"]) == 3 + 3  # a sessão viva cai e é retomada 3 vezes; a 4ª queda trava
     assert orq.supervisor.travada(DIEGO)
     assert "caiu 3 vezes" in (orq.supervisor.estados.ler(DIEGO).motivo or "")
-    await orq.parar()
 
 
-async def test_at10_retomar_persona_destrava_e_continua(store: FactoryStore) -> None:
+async def test_at10_retomar_persona_destrava_e_continua(store: FactoryStore, montar_cena: MontarCena) -> None:
     travado = {"sim": True}
 
     async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
@@ -111,7 +109,8 @@ async def test_at10_retomar_persona_destrava_e_continua(store: FactoryStore) -> 
             return [travar()]
         return [AdapterEvent("texto", {"texto": "continuei"})]
 
-    orq, criados = montar(store, {"Diego": diego, "Sofia": _ok})
+    cena = montar_cena(store, {"Diego": diego, "Sofia": responde_ok})
+    orq, criados = cena.orq, cena.sessoes
     _para_diego(orq, "trabalhe")
     await asyncio.sleep(0.1)
     await orq.supervisor.travar(DIEGO, "teste")
@@ -119,19 +118,18 @@ async def test_at10_retomar_persona_destrava_e_continua(store: FactoryStore) -> 
 
     travado["sim"] = False
     await orq.supervisor.retomar_persona(DIEGO)
-    await esperar_quieto(orq)
+    await cena.esperar_quieto()
     assert not orq.supervisor.travada(DIEGO)
     ultimo = criados["Diego"][-1]
     assert ultimo.retomou_de == criados["Diego"][0].sessao_id
     assert ultimo.recebidas[0].startswith(AVISO_DESTRAVADA)
     assert orq.telemetria.personas[DIEGO].status == "ociosa"
-    await orq.parar()
 
 
-async def test_travada_persiste_entre_instancias(store: FactoryStore) -> None:
-    orq, _ = montar(store, {"Diego": _ok, "Sofia": _ok})
-    orq.supervisor._marcar_travada(DIEGO, "teste")
-    await esperar_quieto(orq)
-    await orq.parar()
-    outro, _ = montar(store, {"Diego": _ok, "Sofia": _ok})
+async def test_travada_persiste_entre_instancias(store: FactoryStore, montar_cena: MontarCena) -> None:
+    cena = montar_cena(store, {"Diego": responde_ok, "Sofia": responde_ok})
+    cena.orq.supervisor._marcar_travada(DIEGO, "teste")
+    await cena.esperar_quieto()
+    await cena.orq.parar()
+    outro = montar_cena(store, {"Diego": responde_ok, "Sofia": responde_ok}).orq
     assert outro.supervisor.travada(DIEGO) and outro.telemetria.personas[DIEGO].status == "travada"

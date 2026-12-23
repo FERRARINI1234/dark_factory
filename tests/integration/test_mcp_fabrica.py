@@ -1,15 +1,9 @@
 from __future__ import annotations
 
-import asyncio
-import socket
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
-import uvicorn
-from mcp import Client
-from mcp.types import TextContent
 
 from dark_factory.domain.models import StatusTarefa
 from dark_factory.git_svc.integration import Integracao
@@ -18,7 +12,11 @@ from dark_factory.mcp_server.server import Tokens, app_mcp, criar_servidor_mcp
 from dark_factory.mcp_server.tools import FerramentasFabrica
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.store.factory_store import FactoryStore
-from tests.fakes import DIEGO, SOFIA, CorreioMemoria, FluxoNulo, commitar, fabrica_com_equipe
+from tests.support.dubles import CorreioMemoria, FluxoNulo
+from tests.support.equipe import DIEGO, SOFIA
+from tests.support.git import commitar, pasta_de_trabalho
+from tests.support.servidor import chamar_ferramenta as _chamar
+from tests.support.servidor import servidor_no_ar
 
 
 @dataclass
@@ -30,36 +28,16 @@ class Ambiente:
     correio: CorreioMemoria
 
 
-def _porta_livre() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
 @pytest.fixture
-async def amb(tmp_path: Path, repo_remoto: Path) -> AsyncIterator[Ambiente]:
-    store = fabrica_com_equipe(tmp_path / "fab", repo_remoto)
+async def amb(fabrica_clonada: FactoryStore) -> AsyncIterator[Ambiente]:
+    store = fabrica_clonada
     wt = Worktrees(store.raiz)
-    await wt.clonar(str(repo_remoto))
     correio = CorreioMemoria()
     ferramentas = FerramentasFabrica(store, wt, Integracao(wt), correio, FluxoNulo(), EventBus())
     tokens = Tokens()
     _, app = app_mcp(criar_servidor_mcp(ferramentas, tokens))
-    porta = _porta_livre()
-    servidor = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=porta, log_level="warning"))
-    tarefa = asyncio.create_task(servidor.serve())
-    while not servidor.started:
-        await asyncio.sleep(0.02)
-    yield Ambiente(f"http://127.0.0.1:{porta}/mcp", tokens, store, wt, correio)
-    servidor.should_exit = True
-    await tarefa
-
-
-async def _chamar(url: str, ferramenta: str, **args: object) -> tuple[bool, str]:
-    async with Client(url) as c:
-        r = await c.call_tool(ferramenta, dict(args))
-    texto = "".join(b.text for b in r.content if isinstance(b, TextContent))
-    return r.is_error, texto
+    async with servidor_no_ar(app) as base:
+        yield Ambiente(f"{base}/mcp", tokens, store, wt, correio)
 
 
 async def test_token_desconhecido_e_recusado(amb: Ambiente) -> None:
@@ -92,7 +70,7 @@ async def test_ciclo_spec_tarefa_integracao(amb: Ambiente) -> None:
 
     erro, texto = await _chamar(diego, "iniciar_tarefa", spec_id="SPEC-001", tarefa_id="T-01")
     assert not erro, texto
-    pasta = Path(texto.split("Trabalhe em: ")[1].split(" (branch")[0])
+    pasta = pasta_de_trabalho(texto)
     commitar(pasta, "parser.py", "def ler():\n    return {}\n")
 
     erro, _ = await _chamar(diego, "reportar_conclusao", spec_id="SPEC-001", tarefa_id="T-01", resumo="feito")

@@ -1,18 +1,11 @@
 from __future__ import annotations
 
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from dark_factory.domain.models import StatusSpec, StatusTarefa
 from dark_factory.mcp_server.tools import SINCRONIZACAO, Recusa
-from tests.bancada import Bancada
-
-
-@pytest.fixture
-async def b(tmp_path: Path, repo_remoto: Path) -> Bancada:
-    return await Bancada.montar(tmp_path, repo_remoto)
+from tests.support.bancada import Bancada
+from tests.support.git import git
 
 
 async def _aprovar(b: Bancada, spec_id: str) -> None:
@@ -20,7 +13,8 @@ async def _aprovar(b: Bancada, spec_id: str) -> None:
     await b.f.revisar_pr(b.otto, spec_id, "aprovar", "ok")
 
 
-async def test_at01_segunda_spec_parte_da_base_atual(b: Bancada) -> None:
+async def test_at01_segunda_spec_parte_da_base_atual(bancada: Bancada) -> None:
+    b = bancada
     s1 = b.spec("Primeira")
     await b.executar(s1, b.tarefa(s1, "A"), "a.py", "a = 1\n")
     await _aprovar(b, s1)
@@ -29,12 +23,12 @@ async def test_at01_segunda_spec_parte_da_base_atual(b: Bancada) -> None:
     b.commit_externo("externo.py", "x = 1\n")
     s2 = b.spec("Segunda")
     t = b.tarefa(s2, "B")
-    texto = await b.f.iniciar_tarefa(b.diego, s2, t)
-    pasta = Path(texto.split("Trabalhe em: ")[1].split(" (branch")[0])
+    pasta = await b.iniciar(s2, t)
     assert (pasta / "a.py").exists() and (pasta / "externo.py").exists()
 
 
-async def test_at02_base_andou_sem_conflito_rebase_mantem_um_commit_por_tarefa(b: Bancada) -> None:
+async def test_at02_base_andou_sem_conflito_rebase_mantem_um_commit_por_tarefa(bancada: Bancada) -> None:
+    b = bancada
     s = b.spec("Duas tarefas")
     t1, t2 = b.tarefa(s, "Um"), b.tarefa(s, "Dois")
     await b.executar(s, t1, "um.py", "um = 1\n")
@@ -42,11 +36,12 @@ async def test_at02_base_andou_sem_conflito_rebase_mantem_um_commit_por_tarefa(b
     await b.executar(s, t2, "dois.py", "dois = 2\n")
     assert b.store.obter_spec(s).status is StatusSpec.EM_REVISAO
     await _aprovar(b, s)
-    assert b.log_remoto()[:3] == ["T-02: Dois", "T-01: Um", "wip"]
+    assert b.log_remoto()[:3] == ["T-02: Dois", "T-01: Um", "externo: externo.py"]
     assert b.store.obter_spec(s).status is StatusSpec.ARQUIVADA
 
 
-async def test_at03_conflito_com_a_base_vira_tarefa_de_sincronizacao(b: Bancada) -> None:
+async def test_at03_conflito_com_a_base_vira_tarefa_de_sincronizacao(bancada: Bancada) -> None:
+    b = bancada
     s = b.spec("Conflito")
     t1 = b.tarefa(s, "Mudar app")
     outra = b.tarefa(s, "Outra")
@@ -67,20 +62,21 @@ async def test_at03_conflito_com_a_base_vira_tarefa_de_sincronizacao(b: Bancada)
 
     integracao = b.worktrees.pasta(s, "integracao")
     (integracao / "app.py").write_text("print('da spec e de fora')\n")
-    subprocess.run(["git", "add", "app.py"], cwd=integracao, check=True)
+    git(integracao, "add", "app.py")
     assert "sincronizada" in await b.f.concluir_sincronizacao(b.sofia, s)
 
     assert b.store.obter_tarefa(s, sinc[0].id).status is StatusTarefa.DONE
     await _aprovar(b, s)
     assert b.arquivo_remoto("app.py") == "print('da spec e de fora')\n"
-    assert b.log_remoto()[:3] == ["T-02: Outra", "T-01: Mudar app", "wip"]
+    assert b.log_remoto()[:3] == ["T-02: Outra", "T-01: Mudar app", "externo: app.py"]
 
 
-async def test_base_andou_depois_do_pr_sincroniza_antes_do_merge(b: Bancada) -> None:
+async def test_base_andou_depois_do_pr_sincroniza_antes_do_merge(bancada: Bancada) -> None:
+    b = bancada
     s = b.spec("Merge tardio")
     await b.executar(s, b.tarefa(s, "A"), "a.py", "a = 1\n")
     b.commit_externo("tardio.py", "t = 1\n")
     await _aprovar(b, s)
     assert b.store.obter_spec(s).status is StatusSpec.ARQUIVADA
-    assert b.log_remoto()[:2] == ["T-01: A", "wip"]
+    assert b.log_remoto()[:2] == ["T-01: A", "externo: tardio.py"]
     assert b.arquivo_remoto("tardio.py") == "t = 1\n"

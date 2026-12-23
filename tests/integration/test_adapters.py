@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
-import stat
 from pathlib import Path
 
 from dark_factory.providers import claude, cursor
@@ -10,6 +8,7 @@ from dark_factory.providers.base import AdapterEvent, SessaoSpec
 from dark_factory.providers.claude import ClaudeAdapter
 from dark_factory.providers.cursor import CursorAdapter
 from dark_factory.providers.fake import FakeAdapter
+from tests.support.sessao import cli_falso, sessao_spec
 
 FIX = Path(__file__).parent.parent / "fixtures" / "streams"
 
@@ -41,37 +40,15 @@ def test_claude_custo_por_turno_e_delta_do_acumulado() -> None:
     assert fins[1].dados["resultado"] == "42"
 
 
-def _spec(tmp_path: Path, **kw: object) -> SessaoSpec:
-    ctx = tmp_path / "ctx.md"
-    ctx.write_text("contexto")
-    return SessaoSpec(
-        persona_uuid="u1",
-        cwd=tmp_path,
-        modelo="m",
-        contexto_md=ctx,
-        dir_runtime=tmp_path / "rt",
-        mcp_servers={"dark-factory": {"type": "http", "url": "http://127.0.0.1:1/mcp/tok"}},
-        **kw,  # type: ignore[arg-type]
-    )
-
-
 def test_claude_argumentos_nova_e_retomada(tmp_path: Path) -> None:
     a = ClaudeAdapter()
-    nova = a.argumentos(_spec(tmp_path), "mcp.json")
+    nova = a.argumentos(sessao_spec(tmp_path), "mcp.json")
     assert "--session-id" in nova and "--strict-mcp-config" in nova and "bypassPermissions" in nova
-    ret = ClaudeAdapter().argumentos(_spec(tmp_path, retomar_id="abc"), "mcp.json")
+    ret = ClaudeAdapter().argumentos(sessao_spec(tmp_path, retomar_id="abc"), "mcp.json")
     assert ret[ret.index("--resume") + 1] == "abc" and "--session-id" not in ret
 
 
-def _cli_falso(tmp_path: Path, linhas: list[dict[str, object]]) -> str:
-    script = tmp_path / "cli_falso.py"
-    corpo = "\n".join(f"print({json.dumps(json.dumps(linha))}, flush=True)" for linha in linhas)
-    script.write_text(f"#!{os.sys.executable}\nimport sys\n{corpo}\n")  # type: ignore[attr-defined]
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
-    return str(script)
-
-
-async def test_cursor_turno_com_cli_falso(tmp_path: Path) -> None:
+async def test_cursor_turno_comcli_falso(tmp_path: Path) -> None:
     linhas: list[dict[str, object]] = [
         {"type": "system", "subtype": "init", "session_id": "chat-9", "model": "m"},
         {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "feito"}]}},
@@ -83,8 +60,8 @@ async def test_cursor_turno_com_cli_falso(tmp_path: Path) -> None:
             "usage": {"input_tokens": 10, "output_tokens": 3},
         },
     ]
-    a = CursorAdapter(binario=_cli_falso(tmp_path, linhas))
-    await a.start(_spec(tmp_path), "faça X")
+    a = CursorAdapter(binario=cli_falso(tmp_path, linhas))
+    await a.start(sessao_spec(tmp_path), "faça X")
     tipos = []
     async for ev in a.eventos():
         tipos.append(ev.tipo)
@@ -94,13 +71,13 @@ async def test_cursor_turno_com_cli_falso(tmp_path: Path) -> None:
     assert tipos == ["sessao", "texto", "uso", "fim_turno"]
     assert a.sessao_id == "chat-9"
     assert json.loads((tmp_path / "rt" / ".cursor" / "mcp.json").read_text())["mcpServers"]["dark-factory"]
-    assert "--resume" in a.argumentos(_spec(tmp_path), "próxima")
+    assert "--resume" in a.argumentos(sessao_spec(tmp_path), "próxima")
 
 
 async def test_cursor_processo_morre_sem_result_encerra_inesperada(tmp_path: Path) -> None:
     linhas: list[dict[str, object]] = [{"type": "system", "subtype": "init", "session_id": "chat-7", "model": "m"}]
-    a = CursorAdapter(binario=_cli_falso(tmp_path, linhas))
-    await a.start(_spec(tmp_path), "faça X")
+    a = CursorAdapter(binario=cli_falso(tmp_path, linhas))
+    await a.start(sessao_spec(tmp_path), "faça X")
     eventos = []
     async for ev in a.eventos():
         eventos.append(ev)
@@ -120,7 +97,7 @@ async def test_fake_roteiro(tmp_path: Path) -> None:
         return [AdapterEvent("texto", {"texto": f"eco: {msg}"})]
 
     a = FakeAdapter(roteiro)
-    await a.start(_spec(tmp_path), "oi")
+    await a.start(sessao_spec(tmp_path), "oi")
     textos = []
     async for ev in a.eventos():
         if ev.tipo == "texto":

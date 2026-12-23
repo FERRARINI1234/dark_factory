@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,15 +8,11 @@ from typer.testing import CliRunner
 
 from dark_factory.cli import app
 from dark_factory.domain.models import Gate, StatusSpec, StatusTarefa
-from dark_factory.mcp_server.tools import GATE_MERGE, _nome_wt
-from tests.bancada import Bancada
+from dark_factory.mcp_server.tools import GATE_MERGE
+from tests.support.bancada import Bancada
+from tests.support.git import commitar
 
 QUEBRADO = 'if [ -f quebrado.txt ]; then echo "FALHOU: quebrado.txt existe"; exit 1; fi; echo ok'
-
-
-@pytest.fixture
-async def b(tmp_path: Path, repo_remoto: Path) -> Bancada:
-    return await Bancada.montar(tmp_path, repo_remoto)
 
 
 def _gate(b: Bancada, gate: Gate) -> None:
@@ -25,7 +20,8 @@ def _gate(b: Bancada, gate: Gate) -> None:
     b.store.commit("gate")
 
 
-async def test_at04_at05_gate_de_integracao_devolve_e_depois_integra(b: Bancada) -> None:
+async def test_at04_at05_gate_de_integracao_devolve_e_depois_integra(bancada: Bancada) -> None:
+    b = bancada
     _gate(b, Gate(QUEBRADO, merge=False))
     s = b.spec("Gate")
     t = b.tarefa(s, "Quebra")
@@ -40,13 +36,9 @@ async def test_at04_at05_gate_de_integracao_devolve_e_depois_integra(b: Bancada)
     integracao = b.worktrees.pasta(s, "integracao")
     assert not (integracao / "quebrado.txt").exists()
 
-    executor = b.worktrees.pasta(s, _nome_wt(b.diego))
+    executor = b.worktree_do_diego(s)
     (executor / "quebrado.txt").unlink()
-    (executor / "certo.py").write_text("ok = True\n")
-    subprocess.run(["git", "add", "-A"], cwd=executor, check=True)
-    subprocess.run(
-        ["git", "-c", "user.name=d", "-c", "user.email=d@d", "commit", "-qm", "fix"], cwd=executor, check=True
-    )
+    commitar(executor, "certo.py", "ok = True\n", "fix")
     b.f.reportar_conclusao(b.diego, s, t, "corrigido")
     assert "integrada" in (await b.f.integrar_tarefa(b.sofia, s, t)).lower()
 
@@ -55,7 +47,8 @@ async def test_at04_at05_gate_de_integracao_devolve_e_depois_integra(b: Bancada)
     assert len(logs) == 2
 
 
-async def test_at06_gate_de_merge_falha_vira_tarefa_e_correcao_libera_o_pr(b: Bancada) -> None:
+async def test_at06_gate_de_merge_falha_vira_tarefa_e_correcao_libera_o_pr(bancada: Bancada) -> None:
+    b = bancada
     _gate(
         b,
         Gate("if [ -f a.py ] && [ -f externo.py ]; then echo 'a.py e externo.py juntos'; exit 1; fi", integracao=False),
@@ -72,15 +65,12 @@ async def test_at06_gate_de_merge_falha_vira_tarefa_e_correcao_libera_o_pr(b: Ba
     corrigir = next(t for t in b.store.listar_tarefas(s) if t.sistema == GATE_MERGE)
     assert corrigir.status is StatusTarefa.TODO
     assert "a.py e externo.py juntos" in b.correio.mensagens[-1].texto
-    assert "externo.py" not in "\n".join(b.log_remoto()[:1]) and b.log_remoto()[0] == "wip"
+    assert b.log_remoto()[0] == "externo: externo.py"  # nada da spec chegou à main
 
     b.f.delegar_tarefa(b.sofia, "Diego", "corrija", s, corrigir.id)
-    texto = await b.f.iniciar_tarefa(b.diego, s, corrigir.id)
-    pasta = Path(texto.split("Trabalhe em: ")[1].split(" (branch")[0])
+    pasta = await b.iniciar(s, corrigir.id)
     (pasta / "a.py").unlink()
-    (pasta / "b.py").write_text("b = 1\n")
-    subprocess.run(["git", "add", "-A"], cwd=pasta, check=True)
-    subprocess.run(["git", "-c", "user.name=d", "-c", "user.email=d@d", "commit", "-qm", "fix"], cwd=pasta, check=True)
+    commitar(pasta, "b.py", "b = 1\n", "fix")
     b.f.reportar_conclusao(b.diego, s, corrigir.id, "a.py virou b.py")
     await b.f.integrar_tarefa(b.sofia, s, corrigir.id)
 
@@ -89,7 +79,8 @@ async def test_at06_gate_de_merge_falha_vira_tarefa_e_correcao_libera_o_pr(b: Ba
     assert b.log_remoto()[:2] == [f"{corrigir.id}: Corrigir falha do gate de merge", "T-01: A"]
 
 
-async def test_gate_vem_do_factory_md_commitado(b: Bancada) -> None:
+async def test_gate_vem_do_factory_md_commitado(bancada: Bancada) -> None:
+    b = bancada
     _gate(b, Gate("true"))
     fabrica_md = b.store.raiz / "FACTORY.md"
     fabrica_md.write_text(fabrica_md.read_text().replace("comando: 'true'", "comando: 'false'"))

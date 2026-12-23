@@ -14,26 +14,26 @@ from dark_factory.providers.claude import ClaudeAdapter
 from dark_factory.providers.cursor import CursorAdapter
 from dark_factory.providers.fake import FakeAdapter
 from dark_factory.store.factory_store import FactoryStore
-from tests.fakes import DIEGO, fabrica_com_equipe
-from tests.integration.test_adapters import _spec
-from tests.integration.test_orquestrador import esperar_quieto, montar
+from tests.support.equipe import DIEGO
+from tests.support.orquestracao import MontarCena
+from tests.support.sessao import sessao_spec
 
 
 def test_claude_recebe_regras_de_negacao(tmp_path: Path) -> None:
-    args = ClaudeAdapter().argumentos(_spec(tmp_path, negar_comandos=("git push", "sudo")), "mcp.json")
+    args = ClaudeAdapter().argumentos(sessao_spec(tmp_path, negar_comandos=("git push", "sudo")), "mcp.json")
     negar = json.loads(args[args.index("--settings") + 1])["permissions"]["deny"]
     assert {"Bash(git push)", "Bash(git push:*)", "Bash(sudo)", "Bash(sudo:*)"} == set(negar)
-    assert "--settings" not in ClaudeAdapter().argumentos(_spec(tmp_path), "mcp.json")
+    assert "--settings" not in ClaudeAdapter().argumentos(sessao_spec(tmp_path), "mcp.json")
 
 
 def test_cursor_escreve_cli_json_com_negacoes(tmp_path: Path) -> None:
-    CursorAdapter()._escrever_mcp(_spec(tmp_path, negar_comandos=("git push",)))
+    CursorAdapter()._escrever_mcp(sessao_spec(tmp_path, negar_comandos=("git push",)))
     cli = json.loads((tmp_path / "rt" / ".cursor" / "cli.json").read_text())
     assert cli["permissions"]["deny"] == ["Shell(git push)"]
 
 
 def test_ambiente_marca_a_persona(tmp_path: Path) -> None:
-    assert ambiente_da_sessao(_spec(tmp_path))[VARIAVEL_PERSONA] == "u1"
+    assert ambiente_da_sessao(sessao_spec(tmp_path))[VARIAVEL_PERSONA] == "u1"
 
 
 @pytest.mark.parametrize("comando", [["serve"], ["init"], ["factory", "new", "x", "--nome", "a", "--repo", "b"]])
@@ -50,8 +50,8 @@ def test_cli_lista_fabricas_dentro_da_persona(monkeypatch: pytest.MonkeyPatch, t
     assert CliRunner().invoke(app, ["factory", "list"]).exit_code == 0
 
 
-async def test_sessao_recebe_o_sandbox_commitado(tmp_path: Path, repo_remoto: Path) -> None:
-    store: FactoryStore = fabrica_com_equipe(tmp_path / "fab", repo_remoto)
+async def test_sessao_recebe_o_sandbox_commitado(fabrica: FactoryStore, montar_cena: MontarCena) -> None:
+    store = fabrica
     assert store.carregar_fabrica().sandbox.negar == NEGAR_PADRAO
     store.salvar_fabrica(replace(store.carregar_fabrica(), sandbox=Sandbox(("rm",))))
     store.commit("sandbox")
@@ -60,7 +60,7 @@ async def test_sessao_recebe_o_sandbox_commitado(tmp_path: Path, repo_remoto: Pa
     async def diego(orq: object, eu: Persona, msg: str) -> list[AdapterEvent]:
         return []
 
-    orq, criados = montar(store, {"Diego": diego})
+    cena = montar_cena(store, {"Diego": diego})
     original = FakeAdapter.start
 
     async def start(self: FakeAdapter, spec: SessaoSpec, primeira_mensagem: str) -> None:
@@ -69,10 +69,9 @@ async def test_sessao_recebe_o_sandbox_commitado(tmp_path: Path, repo_remoto: Pa
 
     FakeAdapter.start = start  # type: ignore[method-assign]
     try:
-        await orq.supervisor.enviar(DIEGO, "oi")
-        await esperar_quieto(orq)
+        await cena.orq.supervisor.enviar(DIEGO, "oi")
+        await cena.esperar_quieto()
     finally:
         FakeAdapter.start = original  # type: ignore[method-assign]
-        await orq.parar()
     assert recebidas[0].negar_comandos == ("rm",)
-    assert criados
+    assert cena.sessoes

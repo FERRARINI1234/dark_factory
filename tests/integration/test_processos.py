@@ -14,8 +14,8 @@ from typer.testing import CliRunner
 from dark_factory.cli import app
 from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas, vivo
 from dark_factory.providers.base import VARIAVEL_PERSONA, encerrar_processo, iniciar_processo
-from tests.fakes import fabrica_com_equipe
-from tests.integration.test_adapters import _spec
+from dark_factory.store.factory_store import FactoryStore
+from tests.support.sessao import sessao_spec
 
 PAI_COM_FILHO = "sleep 60 & echo $!; wait"
 
@@ -48,7 +48,7 @@ def _sessao_solta(runtime: Path, persona: str, env_persona: str) -> tuple[subpro
 
 async def test_encerrar_processo_mata_o_grupo_inteiro(tmp_path: Path) -> None:
     proc = await iniciar_processo(
-        _spec(tmp_path), "sh", "-c", PAI_COM_FILHO, cwd=tmp_path, stdout=asyncio.subprocess.PIPE
+        sessao_spec(tmp_path), "sh", "-c", PAI_COM_FILHO, cwd=tmp_path, stdout=asyncio.subprocess.PIPE
     )
     assert proc.stdout is not None
     filho = int(await proc.stdout.readline())
@@ -96,10 +96,10 @@ def test_parar_derruba_o_serve(tmp_path: Path) -> None:
 
 
 def test_cli_serve_recusa_segunda_instancia_e_stop(
-    tmp_path: Path, repo_remoto: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fabrica: FactoryStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DARK_FACTORY_HOME", str(tmp_path / "home"))
-    fabrica_registrada = fabrica_com_equipe(tmp_path / "fab", repo_remoto).raiz
+    fabrica_registrada = fabrica.raiz
     runtime = fabrica_registrada / ".runtime"
     serve = subprocess.Popen(["sleep", "60"])
     runtime.mkdir(exist_ok=True)
