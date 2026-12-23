@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+
+class Provedor(StrEnum):
+    CLAUDE = "claude"
+    CURSOR = "cursor"
+
+
+class StatusTarefa(StrEnum):
+    TODO = "todo"
+    DOING = "doing"
+    BLOCK = "block"
+    DONE = "done"
+
+
+class StatusSpec(StrEnum):
+    RASCUNHO = "rascunho"
+    EM_ANDAMENTO = "em_andamento"
+    TRAVADA = "travada"
+    CONCLUIDA = "concluida"
+    PR_ABERTO = "pr_aberto"
+    EM_REVISAO = "em_revisao"
+    MUDANCAS_PEDIDAS = "mudancas_pedidas"
+    APROVADA = "aprovada"
+    AGUARDANDO_POLITICA = "aguardando_politica"
+    MERGEADA = "mergeada"
+    ARQUIVADA = "arquivada"
+
+
+class TipoMensagem(StrEnum):
+    DELEGACAO = "delegacao"
+    MENSAGEM = "mensagem"
+    CONCLUSAO = "conclusao"
+    SISTEMA = "sistema"
+
+
+@dataclass(frozen=True, slots=True)
+class Persona:
+    uuid: str
+    nome: str
+    funcao: str
+    provedor: Provedor
+    modelo: str
+    agente_base: str
+    superior: str | None = None
+    skills: tuple[str, ...] = ()
+    mcps: tuple[str, ...] = ()
+    janela_contexto_max: int = 120_000
+    pode_criar_personas: bool = False
+    max_subordinados: int = 5
+    criado_por: str | None = None
+    ativo: bool = True
+    quem_sou: str = ""
+
+    @property
+    def slug(self) -> str:
+        return f"{self.uuid}-{slugify(self.nome)}"
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogoAgentes:
+    provedor: Provedor
+    caminho: str
+
+
+@dataclass(frozen=True, slots=True)
+class Fabrica:
+    raiz: Path
+    nome: str
+    repo_alvo: str
+    branch_base: str = "main"
+    host: str = "auto"
+    supervisor: str | None = None
+    revisor_pr: str | None = None
+    catalogos_agentes: tuple[CatalogoAgentes, ...] = ()
+    kbs_externas: tuple[str, ...] = ()
+    compactacao_pct: int = 80
+    paralelismo_max: int = 6
+    teto_gasto_usd: float | None = None
+    precos_usd_por_mtok: dict[str, dict[str, float]] = field(default_factory=dict)
+    descricao: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PullRequest:
+    url: str | None = None
+    status: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Spec:
+    id: str
+    titulo: str
+    status: StatusSpec
+    supervisor: str | None
+    dono: str | None
+    criada_em: datetime
+    pasta: str
+    pr: PullRequest = PullRequest()
+    custo_usd: float = 0.0
+    tokens: int = 0
+    corpo: str = ""
+
+    @property
+    def branch(self) -> str:
+        return f"factory/{self.id.lower()}/integracao"
+
+
+@dataclass(frozen=True, slots=True)
+class Tarefa:
+    id: str
+    spec: str
+    titulo: str
+    status: StatusTarefa
+    responsavel: str | None = None
+    revisor: str | None = None
+    criada_por: str | None = None
+    depende_de: tuple[str, ...] = ()
+    aguardando_revisao: bool = False
+    bloqueio: str | None = None
+    commit: str | None = None
+    corpo: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Mensagem:
+    id: str
+    de: str
+    para: str
+    tipo: TipoMensagem
+    texto: str
+    criada_em: datetime
+    urgente: bool = False
+    spec: str | None = None
+    tarefa: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Span:
+    span_id: str
+    exec_id: str
+    persona: str
+    tipo: str
+    nome: str
+    inicio: datetime
+    fim: datetime | None = None
+    pai: str | None = None
+    spec: str | None = None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    tokens_cache: int = 0
+    custo_usd: float = 0.0
+    estimado: bool = False
+    erro: str | None = None
+    dados: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class Demanda:
+    arquivo: str
+    titulo: str
+    texto: str
+    origem: str
+    criada_em: datetime
+    prioridade: str = "normal"
+    spec: str | None = None
+
+
+def slugify(texto: str) -> str:
+    base = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-") or "sem-nome"

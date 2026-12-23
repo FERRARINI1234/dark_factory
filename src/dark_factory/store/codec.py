@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from dark_factory.domain.models import (
+    CatalogoAgentes,
+    Demanda,
+    Fabrica,
+    Mensagem,
+    Persona,
+    Provedor,
+    PullRequest,
+    Spec,
+    StatusSpec,
+    StatusTarefa,
+    Tarefa,
+    TipoMensagem,
+)
+
+
+def _data(valor: Any) -> datetime:
+    return valor if isinstance(valor, datetime) else datetime.fromisoformat(str(valor))
+
+
+def persona_para_meta(p: Persona) -> dict[str, Any]:
+    return {
+        "uuid": p.uuid,
+        "nome": p.nome,
+        "funcao": p.funcao,
+        "superior": p.superior,
+        "provedor": p.provedor.value,
+        "modelo": p.modelo,
+        "agente_base": p.agente_base,
+        "skills": list(p.skills),
+        "mcps": list(p.mcps),
+        "janela_contexto_max": p.janela_contexto_max,
+        "pode_criar_personas": p.pode_criar_personas,
+        "max_subordinados": p.max_subordinados,
+        "criado_por": p.criado_por,
+        "ativo": p.ativo,
+    }
+
+
+def persona_de_meta(meta: dict[str, Any], quem_sou: str = "") -> Persona:
+    return Persona(
+        uuid=str(meta["uuid"]),
+        nome=meta["nome"],
+        funcao=meta["funcao"],
+        superior=meta.get("superior"),
+        provedor=Provedor(meta["provedor"]),
+        modelo=meta["modelo"],
+        agente_base=meta["agente_base"],
+        skills=tuple(meta.get("skills") or ()),
+        mcps=tuple(meta.get("mcps") or ()),
+        janela_contexto_max=int(meta.get("janela_contexto_max", 120_000)),
+        pode_criar_personas=bool(meta.get("pode_criar_personas", False)),
+        max_subordinados=int(meta.get("max_subordinados", 5)),
+        criado_por=meta.get("criado_por"),
+        ativo=bool(meta.get("ativo", True)),
+        quem_sou=quem_sou,
+    )
+
+
+def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
+    return {
+        "nome": f.nome,
+        "repo_alvo": f.repo_alvo,
+        "branch_base": f.branch_base,
+        "host": f.host,
+        "supervisor": f.supervisor,
+        "revisor_pr": f.revisor_pr,
+        "catalogos_agentes": [{"provedor": c.provedor.value, "caminho": c.caminho} for c in f.catalogos_agentes],
+        "kbs_externas": list(f.kbs_externas),
+        "compactacao_pct": f.compactacao_pct,
+        "paralelismo_max": f.paralelismo_max,
+        "teto_gasto_usd": f.teto_gasto_usd,
+        "precos_usd_por_mtok": f.precos_usd_por_mtok,
+    }
+
+
+def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fabrica:
+    return Fabrica(
+        raiz=raiz,
+        nome=meta["nome"],
+        repo_alvo=meta["repo_alvo"],
+        branch_base=meta.get("branch_base", "main"),
+        host=meta.get("host", "auto"),
+        supervisor=meta.get("supervisor"),
+        revisor_pr=meta.get("revisor_pr"),
+        catalogos_agentes=tuple(
+            CatalogoAgentes(Provedor(c["provedor"]), c["caminho"]) for c in meta.get("catalogos_agentes") or ()
+        ),
+        kbs_externas=tuple(meta.get("kbs_externas") or ()),
+        compactacao_pct=int(meta.get("compactacao_pct", 80)),
+        paralelismo_max=int(meta.get("paralelismo_max", 6)),
+        teto_gasto_usd=meta.get("teto_gasto_usd"),
+        precos_usd_por_mtok=dict(meta.get("precos_usd_por_mtok") or {}),
+        descricao=descricao,
+    )
+
+
+def spec_para_meta(s: Spec) -> dict[str, Any]:
+    return {
+        "id": s.id,
+        "titulo": s.titulo,
+        "status": s.status.value,
+        "supervisor": s.supervisor,
+        "dono": s.dono,
+        "criada_em": s.criada_em.isoformat(),
+        "branch": s.branch,
+        "pr": {"url": s.pr.url, "status": s.pr.status},
+        "custo_usd": round(s.custo_usd, 6),
+        "tokens": s.tokens,
+    }
+
+
+def spec_de_meta(meta: dict[str, Any], pasta: str, corpo: str) -> Spec:
+    pr = meta.get("pr") or {}
+    return Spec(
+        id=meta["id"],
+        titulo=meta["titulo"],
+        status=StatusSpec(meta["status"]),
+        supervisor=meta.get("supervisor"),
+        dono=meta.get("dono"),
+        criada_em=_data(meta["criada_em"]),
+        pasta=pasta,
+        pr=PullRequest(url=pr.get("url"), status=pr.get("status")),
+        custo_usd=float(meta.get("custo_usd", 0.0)),
+        tokens=int(meta.get("tokens", 0)),
+        corpo=corpo,
+    )
+
+
+def tarefa_para_meta(t: Tarefa) -> dict[str, Any]:
+    return {
+        "id": t.id,
+        "spec": t.spec,
+        "titulo": t.titulo,
+        "responsavel": t.responsavel,
+        "revisor": t.revisor,
+        "criada_por": t.criada_por,
+        "depende_de": list(t.depende_de),
+        "aguardando_revisao": t.aguardando_revisao,
+        "bloqueio": t.bloqueio,
+        "commit": t.commit,
+    }
+
+
+def tarefa_de_meta(meta: dict[str, Any], status: StatusTarefa, corpo: str) -> Tarefa:
+    return Tarefa(
+        id=meta["id"],
+        spec=meta["spec"],
+        titulo=meta["titulo"],
+        status=status,
+        responsavel=meta.get("responsavel"),
+        revisor=meta.get("revisor"),
+        criada_por=meta.get("criada_por"),
+        depende_de=tuple(meta.get("depende_de") or ()),
+        aguardando_revisao=bool(meta.get("aguardando_revisao", False)),
+        bloqueio=meta.get("bloqueio"),
+        commit=meta.get("commit"),
+        corpo=corpo,
+    )
+
+
+def mensagem_para_dict(m: Mensagem) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "de": m.de,
+        "para": m.para,
+        "tipo": m.tipo.value,
+        "texto": m.texto,
+        "criada_em": m.criada_em.isoformat(),
+        "urgente": m.urgente,
+        "spec": m.spec,
+        "tarefa": m.tarefa,
+    }
+
+
+def mensagem_de_dict(d: dict[str, Any]) -> Mensagem:
+    return Mensagem(
+        id=d["id"],
+        de=d["de"],
+        para=d["para"],
+        tipo=TipoMensagem(d["tipo"]),
+        texto=d["texto"],
+        criada_em=_data(d["criada_em"]),
+        urgente=bool(d.get("urgente", False)),
+        spec=d.get("spec"),
+        tarefa=d.get("tarefa"),
+    )
+
+
+def demanda_para_meta(d: Demanda) -> dict[str, Any]:
+    return {
+        "titulo": d.titulo,
+        "prioridade": d.prioridade,
+        "origem": d.origem,
+        "criada_em": d.criada_em.isoformat(),
+        "spec": d.spec,
+    }
+
+
+def demanda_de_meta(arquivo: str, meta: dict[str, Any], texto: str) -> Demanda:
+    return Demanda(
+        arquivo=arquivo,
+        titulo=meta.get("titulo") or Path(arquivo).stem,
+        texto=texto,
+        origem=meta.get("origem", "arquivo"),
+        criada_em=_data(meta["criada_em"]) if meta.get("criada_em") else datetime.now().astimezone(),
+        prioridade=meta.get("prioridade", "normal"),
+        spec=meta.get("spec"),
+    )
