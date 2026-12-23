@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+import secrets
+from pathlib import Path
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+
+from dark_factory.admin.fabricas import criar_fabrica
+from dark_factory.admin.service import AdminService, GestaoInvalida
+from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
+from dark_factory.mcp_server.server import CABECALHO_TOKEN
+from dark_factory.mcp_server.tools import Recusa
+from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.store import registry
+from dark_factory.store.factory_store import FactoryStore, NaoEncontrado
+
+
+def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
+    """MCP para o Claude Code do usuário gerenciar a fábrica conversando (personas, agentes, demandas)."""
+    mcp = MCPServer(
+        "dark-factory-admin", instructions="Administração do dark_factory: fábricas, personas, agentes e demandas."
+    )
+    admin = AdminService(orq.store)
+
+    def autorizar(ctx: Context) -> None:
+        recebido = (ctx.headers or {}).get(CABECALHO_TOKEN, "")
+        if not secrets.compare_digest(recebido.encode(), token.encode()):
+            raise Recusa("Token de administração inválido.")
+
+    def persona_por_ref(ref: str) -> str:
+        for p in orq.store.listar_personas():
+            if ref.lower() in (p.uuid.lower(), p.nome.lower()):
+                return p.uuid
+        raise Recusa(f"Persona '{ref}' não existe.")
+
+    def tratar(exc: Exception) -> Recusa:
+        return Recusa(str(exc))
+
+    @mcp.tool()
+    def admin_listar_fabricas(ctx: Context) -> str:
+        """Fábricas registradas nesta máquina."""
+        autorizar(ctx)
+        linhas = []
+        for raiz in registry.carregar().fabricas:
+            if (raiz / "FACTORY.md").exists():
+                f = FactoryStore(raiz).carregar_fabrica()
+                atual = " (servida agora)" if raiz == orq.store.raiz else ""
+                linhas.append(f"- {f.nome}{atual}: {raiz} → {f.repo_alvo}")
+        return "\n".join(linhas) or "Nenhuma fábrica registrada."
+
+    @mcp.tool()
+    async def admin_criar_fabrica(
+        pasta: str, nome: str, repo_alvo: str, ctx: Context, branch_base: str = "main"
+    ) -> str:
+        """Cria uma fábrica nova (pasta com git, Supervisor e Revisor de PR). Sirva com `dark-factory serve`."""
+        autorizar(ctx)
+        try:
+            store = await criar_fabrica(Path(pasta), nome, repo_alvo, branch_base)
+        except (FileExistsError, OSError, RuntimeError) as exc:
+            raise tratar(exc) from exc
+        return f"Fábrica '{nome}' criada em {store.raiz}. Inicie com: dark-factory serve --fabrica {store.raiz}"
+
+    @mcp.tool()
+    def admin_listar_personas(ctx: Context) -> str:
+        """Personas da fábrica servida, com chefe, provedor e modelo."""
+        autorizar(ctx)
+        nomes = {p.uuid: p.nome for p in orq.store.listar_personas()}
+        return "\n".join(
+            f"- {p.nome} ({p.funcao}) · chefe {nomes.get(p.superior or '', '—')} · {p.provedor.value}/{p.modelo} · "
+            f"agente {p.agente_base}{'' if p.ativo else ' · INATIVA'} · {p.uuid}"
+            for p in orq.store.listar_personas()
+        )
+
+    @mcp.tool()
+    def admin_criar_persona(
+        nome: str,
+        funcao: str,
+        provedor: str,
+        modelo: str,
+        agente_base: str,
+        ctx: Context,
+        chefe: str | None = None,
+        skills: list[str] | None = None,
+        mcps: list[str] | None = None,
+        janela_contexto_max: int = 120_000,
+        pode_criar_personas: bool = False,
+        quem_sou: str = "",
+    ) -> str:
+        """Contrata uma persona. agente_base = nome do catálogo ou caminho de um .md; chefe = nome ou UUID."""
+        autorizar(ctx)
+        try:
+            p = admin.criar_persona(
+                nome=nome,
+                funcao=funcao,
+                provedor=provedor,
+                modelo=modelo,
+                agente_base=agente_base,
+                superior=persona_por_ref(chefe) if chefe else None,
+                skills=skills or [],
+                mcps=mcps or [],
+                janela_contexto_max=janela_contexto_max,
+                pode_criar_personas=pode_criar_personas,
+                quem_sou=quem_sou,
+            )
+        except (GestaoInvalida, AgenteNaoEncontrado, ValueError) as exc:
+            raise tratar(exc) from exc
+        orq.eventos.publicar("persona", persona=p.uuid, acao="criada")
+        return f"{p.nome} criada ({p.uuid})."
+
+    @mcp.tool()
+    def admin_editar_persona(
+        persona: str,
+        ctx: Context,
+        funcao: str | None = None,
+        provedor: str | None = None,
+        modelo: str | None = None,
+        agente_base: str | None = None,
+        chefe: str | None = None,
+        skills: list[str] | None = None,
+        mcps: list[str] | None = None,
+        janela_contexto_max: int | None = None,
+        pode_criar_personas: bool | None = None,
+        quem_sou: str | None = None,
+    ) -> str:
+        """Edita campos de uma persona (só os informados). A memória dela é preservada."""
+        autorizar(ctx)
+        mudancas = {
+            k: v
+            for k, v in {
+                "funcao": funcao,
+                "provedor": provedor,
+                "modelo": modelo,
+                "agente_base": agente_base,
+                "superior": persona_por_ref(chefe) if chefe else None,
+                "skills": skills,
+                "mcps": mcps,
+                "janela_contexto_max": janela_contexto_max,
+                "pode_criar_personas": pode_criar_personas,
+                "quem_sou": quem_sou,
+            }.items()
+            if v is not None
+        }
+        try:
+            p = admin.editar_persona(persona_por_ref(persona), **mudancas)
+        except (GestaoInvalida, AgenteNaoEncontrado, NaoEncontrado, ValueError) as exc:
+            raise tratar(exc) from exc
+        orq.eventos.publicar("persona", persona=p.uuid, acao="editada")
+        return f"{p.nome} atualizada."
+
+    @mcp.tool()
+    async def admin_desativar_persona(persona: str, ctx: Context) -> str:
+        """Desativa uma persona (encerra a sessão; arquivos e memória ficam)."""
+        autorizar(ctx)
+        uuid_p = persona_por_ref(persona)
+        p = admin.editar_persona(uuid_p, ativo=False)
+        await orq.supervisor.encerrar(uuid_p)
+        orq.eventos.publicar("persona", persona=uuid_p, acao="desativada")
+        return f"{p.nome} desativada."
+
+    @mcp.tool()
+    def admin_listar_agentes(ctx: Context) -> str:
+        """Agentes-base disponíveis e quem usa cada um."""
+        autorizar(ctx)
+        personas = orq.store.listar_personas()
+        linhas = []
+        for a in Catalogo(orq.store.carregar_fabrica()).listar():
+            usado = ", ".join(p.nome for p in Catalogo.usado_por(a, personas)) or "—"
+            linhas.append(f"- {a.nome}: {a.descricao} · {a.origem} · usado por {usado}")
+        return "\n".join(linhas)
+
+    @mcp.tool()
+    def admin_ver_agente(agente: str, ctx: Context) -> str:
+        """Conteúdo .md de um agente-base (nome ou caminho)."""
+        autorizar(ctx)
+        try:
+            a = Catalogo(orq.store.carregar_fabrica()).resolver(agente)
+        except AgenteNaoEncontrado as exc:
+            raise tratar(exc) from exc
+        return f"Arquivo: {a.caminho}\n\n{a.texto}"
+
+    @mcp.tool()
+    def admin_editar_agente(agente: str, texto: str, ctx: Context) -> str:
+        """Substitui o .md de um agente-base (com frontmatter). Afeta todas as personas que o usam."""
+        autorizar(ctx)
+        cat = Catalogo(orq.store.carregar_fabrica())
+        try:
+            a = cat.resolver(agente)
+            usado = [p.nome for p in Catalogo.usado_por(a, orq.store.listar_personas())]
+            cat.salvar_texto(a, texto)
+        except (AgenteNaoEncontrado, ValueError) as exc:
+            raise tratar(exc) from exc
+        return f"{a.nome} salvo em {a.caminho}. Personas afetadas: {', '.join(usado) or 'nenhuma'}."
+
+    @mcp.tool()
+    def admin_associar_agente(persona: str, agente: str, ctx: Context, duplicar: bool = False) -> str:
+        """Troca o agente-base de uma persona; duplicar=true cria uma cópia só para ela antes."""
+        autorizar(ctx)
+        cat = Catalogo(orq.store.carregar_fabrica())
+        try:
+            uuid_p = persona_por_ref(persona)
+            a = cat.resolver(agente)
+            if duplicar:
+                a = cat.duplicar(a, orq.store.obter_persona(uuid_p).nome)
+            admin.editar_persona(uuid_p, agente_base=a.nome)
+        except (AgenteNaoEncontrado, GestaoInvalida, ValueError) as exc:
+            raise tratar(exc) from exc
+        return f"Persona agora usa o agente {a.nome}."
+
+    @mcp.tool()
+    def registrar_demanda(titulo: str, texto: str, ctx: Context, prioridade: str = "normal") -> str:
+        """Registra uma demanda de desenvolvimento; o Supervisor recebe e transforma em spec."""
+        autorizar(ctx)
+        d = admin.registrar_demanda(titulo, texto, origem="mcp-admin", prioridade=prioridade)
+        orq.intake.entregar_pendentes()
+        return f"Demanda registrada ({d.arquivo}) e entregue ao Supervisor."
+
+    @mcp.tool()
+    def admin_pausar(ctx: Context) -> str:
+        """Pausa a fábrica: nenhuma persona é acordada até retomar."""
+        autorizar(ctx)
+        orq.pausar()
+        return "Fábrica pausada."
+
+    @mcp.tool()
+    def admin_retomar(ctx: Context) -> str:
+        """Retoma a fábrica."""
+        autorizar(ctx)
+        orq.retomar()
+        return "Fábrica retomada."
+
+    return mcp

@@ -1,0 +1,355 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Annotated
+
+import httpx
+import typer
+
+from dark_factory.admin.fabricas import caminho_token_admin, criar_fabrica, resolver_fabrica, token_admin
+from dark_factory.admin.service import AdminService, GestaoInvalida
+from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
+from dark_factory.domain.models import CatalogoAgentes, Provedor
+from dark_factory.store import registry
+from dark_factory.store.factory_store import FactoryStore, NaoEncontrado
+
+app = typer.Typer(
+    help="dark_factory: fábrica de personas de agentes de IA com hierarquia, worktrees e git.", no_args_is_help=True
+)
+fabrica_app = typer.Typer(help="Criar e listar fábricas.", no_args_is_help=True)
+persona_app = typer.Typer(help="Gerenciar personas.", no_args_is_help=True)
+agente_app = typer.Typer(help="Ver e editar agentes-base.", no_args_is_help=True)
+app.add_typer(fabrica_app, name="factory")
+app.add_typer(persona_app, name="persona")
+app.add_typer(agente_app, name="agente")
+
+OpcFabrica = Annotated[str | None, typer.Option("--fabrica", "-f", help="Nome registrado ou pasta da fábrica.")]
+
+
+def _fabrica(ref: str | None) -> FactoryStore:
+    try:
+        return resolver_fabrica(ref)
+    except LookupError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1) from exc
+
+
+def _persona_uuid(store: FactoryStore, ref: str) -> str:
+    for p in store.listar_personas():
+        if ref.lower() in (p.uuid.lower(), p.nome.lower()):
+            return p.uuid
+    typer.secho(f"persona '{ref}' não existe", fg="red", err=True)
+    raise typer.Exit(1)
+
+
+def _url_base(porta: int | None) -> str:
+    return f"http://127.0.0.1:{porta or registry.carregar().porta_ui}"
+
+
+# ---------------------------------------------------------------- instalação
+@app.command()
+def init() -> None:
+    """Prepara DARK_FACTORY_HOME (registro de fábricas e token do MCP de administração)."""
+    home = registry.home()
+    home.mkdir(parents=True, exist_ok=True)
+    if not (home / "FACTORIES.md").exists():
+        registry.salvar(registry.Registro())
+    token_admin()
+    typer.echo(f"Pronto: {home}\nPróximo passo: dark-factory factory new <pasta> --nome <nome> --repo <url-ou-caminho>")
+
+
+@fabrica_app.command("new")
+def fabrica_nova(
+    pasta: Path,
+    nome: Annotated[str, typer.Option(help="Nome da fábrica.")],
+    repo: Annotated[str, typer.Option(help="URL ou caminho do repositório alvo.")],
+    branch: Annotated[str, typer.Option(help="Branch base do alvo.")] = "main",
+    catalogo: Annotated[
+        list[str] | None, typer.Option(help="provedor:pasta de agentes, ex.: claude:~/.claude/agents")
+    ] = None,
+    teto: Annotated[float | None, typer.Option(help="Teto de gasto em US$ (pausa ao atingir).")] = None,
+) -> None:
+    """Cria uma fábrica: pasta com git próprio, clone do alvo, Supervisor e Revisor de PR."""
+    catalogos = []
+    for item in catalogo or []:
+        provedor, _, caminho = item.partition(":")
+        catalogos.append(CatalogoAgentes(Provedor(provedor), caminho))
+    try:
+        store = asyncio.run(criar_fabrica(pasta, nome, repo, branch, tuple(catalogos), teto))
+    except (FileExistsError, OSError, RuntimeError, ValueError) as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Fábrica '{nome}' criada em {store.raiz}\nInicie com: dark-factory serve --fabrica {store.raiz}")
+
+
+@fabrica_app.command("list")
+def fabrica_listar() -> None:
+    """Fábricas registradas nesta máquina."""
+    for raiz in registry.carregar().fabricas:
+        if (raiz / "FACTORY.md").exists():
+            f = FactoryStore(raiz).carregar_fabrica()
+            typer.echo(f"{f.nome}\t{raiz}\t{f.repo_alvo}")
+
+
+@app.command()
+def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(help="Porta local.")] = None) -> None:
+    """Sobe a fábrica: orquestrador, UI, API, MCP da fábrica e MCP de administração em 127.0.0.1."""
+    import uvicorn
+
+    from dark_factory.admin.mcp_admin import criar_mcp_admin
+    from dark_factory.api.app import com_mcp
+    from dark_factory.host_svc import escolher_host
+    from dark_factory.mcp_server.server import criar_servidor_mcp
+    from dark_factory.orchestrator.runtime import Orquestrador
+    from dark_factory.orchestrator.spec_flow import FluxoDeSpec
+    from dark_factory.providers import criar_adaptador
+
+    store = _fabrica(fabrica)
+    porta = porta or registry.carregar().porta_ui
+    orq = Orquestrador.montar(
+        store,
+        f"http://127.0.0.1:{porta}/mcp",
+        lambda p: criar_adaptador(p.provedor),
+        lambda o: FluxoDeSpec(o.store, o.worktrees, escolher_host(o.store.carregar_fabrica()), o.mailbox, o.eventos),
+    )
+    asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
+    typer.echo(f"dark_factory · {store.carregar_fabrica().nome} → http://127.0.0.1:{porta}")
+    uvicorn.run(asgi, host="127.0.0.1", port=porta, log_level="warning")
+
+
+@app.command()
+def doctor(fabrica: OpcFabrica = None) -> None:
+    """Confere dependências (git, claude, cursor, gh, az) e a saúde das fábricas."""
+    ok = True
+    for nome, args, obrigatorio in (
+        ("git", ["git", "--version"], True),
+        ("claude", ["claude", "--version"], True),
+        ("cursor (agent)", ["agent", "--version"], False),
+        ("gh", ["gh", "--version"], False),
+        ("az", ["az", "version", "--output", "tsv"], False),
+    ):
+        binario = shutil.which(args[0])
+        if not binario:
+            typer.echo(f"{'✗' if obrigatorio else '·'} {nome}: não encontrado{'' if obrigatorio else ' (opcional)'}")
+            ok = ok and not obrigatorio
+            continue
+        saida = subprocess.run(args, capture_output=True, text=True, timeout=30).stdout.strip().splitlines()
+        typer.echo(f"✓ {nome}: {saida[0] if saida else binario}")
+    typer.echo(f"{'✓' if caminho_token_admin().exists() else '✗'} token de administração ({caminho_token_admin()})")
+    lojas = [_fabrica(fabrica)] if fabrica else [FactoryStore(p) for p in registry.carregar().fabricas]
+    for store in lojas:
+        if not (store.raiz / "FACTORY.md").exists():
+            typer.echo(f"✗ fábrica registrada sumiu: {store.raiz}")
+            ok = False
+            continue
+        f = store.carregar_fabrica()
+        problemas = [
+            m
+            for m, falhou in (
+                ("sem clone do alvo (repo/)", not (store.raiz / "repo" / "HEAD").exists()),
+                ("sem Supervisor", not f.supervisor),
+                ("sem Revisor de PR", not f.revisor_pr),
+            )
+            if falhou
+        ]
+        typer.echo(f"{'✓' if not problemas else '✗'} {f.nome}: {', '.join(problemas) or 'ok'}")
+        ok = ok and not problemas
+    raise typer.Exit(0 if ok else 1)
+
+
+# ---------------------------------------------------------------- demandas
+@app.command()
+def demanda(
+    titulo: str,
+    texto: Annotated[str, typer.Option(help="Descrição da demanda.")] = "",
+    arquivo: Annotated[Path | None, typer.Option(help="Ler a descrição de um arquivo.")] = None,
+    prioridade: Annotated[str, typer.Option(help="baixa, normal ou alta.")] = "normal",
+    fabrica: OpcFabrica = None,
+) -> None:
+    """Registra uma demanda em demandas/entrada/; a fábrica em execução entrega ao Supervisor."""
+    corpo = arquivo.read_text(encoding="utf-8") if arquivo else texto
+    d = AdminService(_fabrica(fabrica)).registrar_demanda(titulo, corpo, origem="cli", prioridade=prioridade)
+    typer.echo(f"Demanda registrada: {d.arquivo}")
+
+
+# ---------------------------------------------------------------- personas
+@persona_app.command("list")
+def persona_listar(fabrica: OpcFabrica = None) -> None:
+    """Personas da fábrica."""
+    store = _fabrica(fabrica)
+    nomes = {p.uuid: p.nome for p in store.listar_personas()}
+    for p in store.listar_personas():
+        chefe = nomes.get(p.superior or "", "—")
+        inativa = "" if p.ativo else "\tINATIVA"
+        typer.echo(f"{p.nome}\t{p.funcao}\tchefe: {chefe}\t{p.provedor.value}/{p.modelo}\t{p.agente_base}{inativa}")
+
+
+@persona_app.command("new")
+def persona_criar(
+    nome: str,
+    funcao: Annotated[str, typer.Option()],
+    agente: Annotated[str, typer.Option(help="Agente-base: nome do catálogo ou caminho de um .md.")],
+    modelo: Annotated[str, typer.Option()] = "claude-haiku-5-5",
+    provedor: Annotated[str, typer.Option(help="claude ou cursor.")] = "claude",
+    chefe: Annotated[str | None, typer.Option(help="Nome ou UUID do chefe.")] = None,
+    skill: Annotated[list[str] | None, typer.Option()] = None,
+    mcp: Annotated[list[str] | None, typer.Option()] = None,
+    contexto: Annotated[int, typer.Option(help="Janela de contexto máxima.")] = 120_000,
+    pode_criar: Annotated[bool, typer.Option(help="Pode contratar subordinados.")] = False,
+    fabrica: OpcFabrica = None,
+) -> None:
+    """Contrata uma persona."""
+    store = _fabrica(fabrica)
+    try:
+        p = AdminService(store).criar_persona(
+            nome=nome,
+            funcao=funcao,
+            provedor=provedor,
+            modelo=modelo,
+            agente_base=agente,
+            superior=_persona_uuid(store, chefe) if chefe else None,
+            skills=skill or [],
+            mcps=mcp or [],
+            janela_contexto_max=contexto,
+            pode_criar_personas=pode_criar,
+        )
+    except (GestaoInvalida, AgenteNaoEncontrado, ValueError) as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"{p.nome} criada ({p.uuid})")
+
+
+@persona_app.command("edit")
+def persona_editar(
+    persona: str,
+    funcao: Annotated[str | None, typer.Option()] = None,
+    agente: Annotated[str | None, typer.Option()] = None,
+    modelo: Annotated[str | None, typer.Option()] = None,
+    provedor: Annotated[str | None, typer.Option()] = None,
+    chefe: Annotated[str | None, typer.Option()] = None,
+    contexto: Annotated[int | None, typer.Option()] = None,
+    pode_criar: Annotated[bool | None, typer.Option()] = None,
+    fabrica: OpcFabrica = None,
+) -> None:
+    """Edita campos de uma persona; a memória é preservada."""
+    store = _fabrica(fabrica)
+    mudancas = {
+        k: v
+        for k, v in {
+            "funcao": funcao,
+            "agente_base": agente,
+            "modelo": modelo,
+            "provedor": provedor,
+            "superior": _persona_uuid(store, chefe) if chefe else None,
+            "janela_contexto_max": contexto,
+            "pode_criar_personas": pode_criar,
+        }.items()
+        if v is not None
+    }
+    try:
+        p = AdminService(store).editar_persona(_persona_uuid(store, persona), **mudancas)
+    except (GestaoInvalida, AgenteNaoEncontrado, NaoEncontrado, ValueError) as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"{p.nome} atualizada")
+
+
+@persona_app.command("disable")
+def persona_desativar(persona: str, fabrica: OpcFabrica = None) -> None:
+    """Desativa uma persona (arquivos e memória ficam)."""
+    store = _fabrica(fabrica)
+    p = AdminService(store).editar_persona(_persona_uuid(store, persona), ativo=False)
+    typer.echo(f"{p.nome} desativada")
+
+
+# ---------------------------------------------------------------- agentes
+@agente_app.command("list")
+def agente_listar(fabrica: OpcFabrica = None) -> None:
+    """Agentes-base e quem usa cada um."""
+    store = _fabrica(fabrica)
+    personas = store.listar_personas()
+    for a in Catalogo(store.carregar_fabrica()).listar():
+        usado = ", ".join(p.nome for p in Catalogo.usado_por(a, personas)) or "—"
+        typer.echo(f"{a.nome}\t{a.caminho}\tusado por: {usado}")
+
+
+@agente_app.command("show")
+def agente_ver(agente: str, fabrica: OpcFabrica = None) -> None:
+    """Mostra o .md de um agente-base."""
+    try:
+        a = Catalogo(_fabrica(fabrica).carregar_fabrica()).resolver(agente)
+    except AgenteNaoEncontrado as exc:
+        typer.secho(f"agente '{agente}' não encontrado", fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"# {a.caminho}\n\n{a.texto}")
+
+
+@agente_app.command("edit")
+def agente_editar(agente: str, fabrica: OpcFabrica = None) -> None:
+    """Abre o .md do agente-base no $EDITOR."""
+    store = _fabrica(fabrica)
+    try:
+        a = Catalogo(store.carregar_fabrica()).resolver(agente)
+    except AgenteNaoEncontrado as exc:
+        typer.secho(f"agente '{agente}' não encontrado", fg="red", err=True)
+        raise typer.Exit(1) from exc
+    usado = [p.nome for p in Catalogo.usado_por(a, store.listar_personas())]
+    if len(usado) > 1:
+        typer.secho(f"Atenção: compartilhado por {', '.join(usado)}.", fg="yellow")
+    subprocess.run([os.environ.get("EDITOR", "vi"), str(a.caminho)], check=False)
+
+
+# ---------------------------------------------------------------- chat e administração
+@app.command()
+def chat(
+    persona: Annotated[str | None, typer.Argument(help="Nome ou UUID da persona.")] = None,
+    admin: Annotated[bool, typer.Option("--admin", help="Abre o Claude Code com o MCP de administração.")] = False,
+    porta: Annotated[int | None, typer.Option()] = None,
+    fabrica: OpcFabrica = None,
+) -> None:
+    """Conversa com uma persona da fábrica em execução, ou (--admin) gerencia a fábrica conversando."""
+    base = _url_base(porta)
+    if admin:
+        config = {"mcpServers": {"dark-factory-admin": {"type": "http", "url": f"{base}/admin/{token_admin()}"}}}
+        instrucao = (
+            "Você está administrando o dark_factory. Use as ferramentas do MCP dark-factory-admin para listar, criar "
+            "e editar fábricas, personas e agentes-base e para registrar demandas. Confirme mudanças com o usuário."
+        )
+        os.execvp("claude", ["claude", "--mcp-config", json.dumps(config), "--append-system-prompt", instrucao])
+    if not persona:
+        typer.secho("informe a persona ou use --admin", fg="red", err=True)
+        raise typer.Exit(1)
+    uuid_p = _persona_uuid(_fabrica(fabrica), persona)
+    with httpx.Client(base_url=base, timeout=10) as c:
+        vistos = len(c.get(f"/api/personas/{uuid_p}/chat").json())
+        typer.echo("Ctrl+C para sair.")
+        while True:
+            texto = typer.prompt("você")
+            c.post(f"/api/personas/{uuid_p}/chat", json={"texto": texto})
+            limite = time.monotonic() + 600
+            while time.monotonic() < limite:
+                time.sleep(1)
+                conversa = c.get(f"/api/personas/{uuid_p}/chat").json()
+                for m in conversa[vistos:]:
+                    if m["papel"] != "entrada":
+                        typer.echo(f"{'→' if m['papel'] == 'ferramenta' else persona}: {m['texto']}")
+                vistos = len(conversa)
+                if c.get(f"/api/personas/{uuid_p}").json()["estado"].get("status") == "ociosa" and conversa:
+                    break
+
+
+@app.command("admin-token")
+def admin_token(
+    novo: Annotated[bool, typer.Option(help="Gera um token novo (invalida o anterior).")] = False,
+    porta: Annotated[int | None, typer.Option()] = None,
+) -> None:
+    """Mostra como registrar o MCP de administração no seu Claude Code."""
+    token = token_admin(novo)
+    typer.echo(f"Token em {caminho_token_admin()} (permissão 0600).")
+    typer.echo(f"claude mcp add --transport http dark-factory-admin {_url_base(porta)}/admin/{token}")
