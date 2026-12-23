@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
-from dark_factory.domain.models import Persona, StatusTarefa
+from dark_factory.domain.models import NEGAR_PADRAO, Persona, Sandbox, StatusTarefa
 from dark_factory.orchestrator.runtime import Orquestrador
-from dark_factory.providers.base import AdapterEvent
+from dark_factory.providers.base import AdapterEvent, SessaoSpec
+from dark_factory.providers.fake import FakeAdapter
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.equipe import DIEGO, SOFIA
 from tests.support.git import commitar, pasta_de_trabalho
@@ -77,3 +80,30 @@ async def test_pausada_nao_acorda_e_teto_pausa(fabrica_clonada: FactoryStore, mo
     demanda(orq, "Demanda: z")
     await cena.esperar_quieto()
     assert orq.freios.pausada and "teto" in (orq.freios.motivo or "")
+
+
+async def test_sessao_recebe_o_sandbox_commitado(fabrica: FactoryStore, montar_cena: MontarCena) -> None:
+    store = fabrica
+    assert store.carregar_fabrica().sandbox.negar == NEGAR_PADRAO
+    store.salvar_fabrica(replace(store.carregar_fabrica(), sandbox=Sandbox(("rm",))))
+    store.commit("sandbox")
+    recebidas: list[SessaoSpec] = []
+
+    async def diego(orq: object, eu: Persona, msg: str) -> list[AdapterEvent]:
+        return []
+
+    cena = montar_cena(store, {"Diego": diego})
+    original = FakeAdapter.start
+
+    async def start(self: FakeAdapter, spec: SessaoSpec, primeira_mensagem: str) -> None:
+        recebidas.append(spec)
+        await original(self, spec, primeira_mensagem)
+
+    FakeAdapter.start = start  # type: ignore[method-assign]
+    try:
+        await cena.orq.supervisor.enviar(DIEGO, "oi")
+        await cena.esperar_quieto()
+    finally:
+        FakeAdapter.start = original  # type: ignore[method-assign]
+    assert recebidas[0].negar_comandos == ("rm",)
+    assert cena.sessoes

@@ -6,7 +6,6 @@ from datetime import timedelta
 import pytest
 
 from dark_factory.domain.models import Persona
-from dark_factory.orchestrator.retry import PoliticaDeRetry
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.orchestrator.supervisor import AVISO_DESTRAVADA, AVISO_QUEDA
 from dark_factory.providers.base import AdapterEvent
@@ -14,11 +13,6 @@ from dark_factory.providers.fake import cair, travar
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.equipe import DIEGO
 from tests.support.orquestracao import MontarCena, mensagem_para, responde_ok
-
-
-def test_politica_de_retry() -> None:
-    p = PoliticaDeRetry((10, 60, 300))
-    assert [p.proximo(n) for n in (0, 1, 2, 3, 4)] == [None, 10, 60, 300, None]
 
 
 @pytest.fixture

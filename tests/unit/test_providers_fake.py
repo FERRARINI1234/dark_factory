@@ -1,0 +1,23 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from dark_factory.providers.base import AdapterEvent, SessaoSpec
+from dark_factory.providers.fake import FakeAdapter
+from tests.support.sessao import sessao_spec
+
+
+async def test_fake_roteiro(tmp_path: Path) -> None:
+    async def roteiro(spec: SessaoSpec, msg: str) -> list[AdapterEvent]:
+        return [AdapterEvent("texto", {"texto": f"eco: {msg}"})]
+
+    a = FakeAdapter(roteiro)
+    await a.start(sessao_spec(tmp_path), "oi")
+    textos = []
+    async for ev in a.eventos():
+        if ev.tipo == "texto":
+            textos.append(ev.dados["texto"])
+        if ev.tipo == "fim_turno":
+            break
+    await a.stop()
+    assert textos == ["eco: oi"]

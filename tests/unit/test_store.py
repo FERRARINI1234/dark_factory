@@ -8,6 +8,7 @@ import pytest
 from dark_factory.domain.models import (
     Demanda,
     Fabrica,
+    Gate,
     Persona,
     Provedor,
     Spec,
@@ -144,3 +145,14 @@ def test_registry(tmp_path: Path) -> None:
     registry.registrar_fabrica(tmp_path / "fab")
     registry.registrar_fabrica(tmp_path / "fab")
     assert registry.carregar().fabricas == ((tmp_path / "fab").resolve(),)
+
+
+def test_gate_vem_do_factory_md_commitado(loja: FactoryStore) -> None:
+    loja.salvar_fabrica(replace(loja.carregar_fabrica(), gates=Gate("true")))
+    loja.commit("gate")
+    fabrica_md = loja.raiz / "FACTORY.md"
+    fabrica_md.write_text(fabrica_md.read_text().replace("comando: 'true'", "comando: 'false'"))
+    assert "comando: 'false'" in fabrica_md.read_text()
+    loja.commit("outra coisa")
+    assert loja.carregar_fabrica_commitada().gates == Gate("true")
+    assert loja.fabrica_alterada_fora()

@@ -1,0 +1,8 @@
+from __future__ import annotations
+
+from dark_factory.orchestrator.retry import PoliticaDeRetry
+
+
+def test_politica_de_retry() -> None:
+    p = PoliticaDeRetry((10, 60, 300))
+    assert [p.proximo(n) for n in (0, 1, 2, 3, 4)] == [None, 10, 60, 300, None]

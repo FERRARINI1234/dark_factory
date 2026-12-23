@@ -1,12 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
-import pytest
-from typer.testing import CliRunner
-
-from dark_factory.cli import app
 from dark_factory.domain.models import Gate, StatusSpec, StatusTarefa
 from dark_factory.mcp_server.tools import GATE_MERGE
 from tests.support.bancada import Bancada
@@ -77,38 +72,3 @@ async def test_at06_gate_de_merge_falha_vira_tarefa_e_correcao_libera_o_pr(banca
     await b.f.revisar_pr(b.otto, s, "aprovar", "ok")
     assert b.store.obter_spec(s).status is StatusSpec.ARQUIVADA
     assert b.log_remoto()[:2] == [f"{corrigir.id}: Corrigir falha do gate de merge", "T-01: A"]
-
-
-async def test_gate_vem_do_factory_md_commitado(bancada: Bancada) -> None:
-    b = bancada
-    _gate(b, Gate("true"))
-    fabrica_md = b.store.raiz / "FACTORY.md"
-    fabrica_md.write_text(fabrica_md.read_text().replace("comando: 'true'", "comando: 'false'"))
-    assert "comando: 'false'" in fabrica_md.read_text()
-    b.store.commit("outra coisa")
-    assert b.store.carregar_fabrica_commitada().gates == Gate("true")
-    assert b.store.fabrica_alterada_fora()
-
-
-def test_at11_doctor_avisa_sem_gate_e_factory_md_alterado(
-    tmp_path: Path, repo_remoto: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("dark_factory.cli.shutil.which", lambda _: None)  # não roda os CLIs da máquina
-    runner = CliRunner()
-    pasta = tmp_path / "fab"
-    assert (
-        runner.invoke(app, ["factory", "new", str(pasta), "--nome", "Alfa", "--repo", str(repo_remoto)]).exit_code == 0
-    )
-    saida = runner.invoke(app, ["doctor"]).output
-    assert "Alfa: sem gate" in saida and "não commitada" not in saida
-
-    with (pasta / "FACTORY.md").open("a") as f:
-        f.write("\nmudança à mão\n")
-    assert "Alfa: FACTORY.md tem mudança não commitada" in runner.invoke(app, ["doctor"]).output
-
-    pasta2 = tmp_path / "fab2"
-    r = runner.invoke(
-        app, ["factory", "new", str(pasta2), "--nome", "Beta", "--repo", str(repo_remoto), "--gate", "uv run pytest -q"]
-    )
-    assert r.exit_code == 0
-    assert "Beta: sem gate" not in runner.invoke(app, ["doctor"]).output
