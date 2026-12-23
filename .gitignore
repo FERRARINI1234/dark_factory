@@ -6,3 +6,6 @@ __pycache__/
 .ruff_cache/
 dist/
 .coverage
+
+# anotações locais de investigação dos provedores (não fazem parte do produto)
+spikes/
