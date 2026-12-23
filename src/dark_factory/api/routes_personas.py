@@ -108,9 +108,8 @@ async def falar(orq: Orq, uuid_persona: str, m: MensagemChat) -> dict[str, str]:
         orq.store.obter_persona(uuid_persona)
     except NaoEncontrado as exc:
         raise HTTPException(404, "persona não encontrada") from exc
-    texto = f"[Mensagem direta do usuário dono da fábrica]\n{m.texto}"
     orq.mailbox.entregar(
-        Mensagem(str(uuid.uuid4()), "usuario", uuid_persona, TipoMensagem.MENSAGEM, texto, agora(), urgente=m.urgente)
+        Mensagem(str(uuid.uuid4()), "usuario", uuid_persona, TipoMensagem.MENSAGEM, m.texto, agora(), urgente=m.urgente)
     )
     return {"status": "entregue"}
 

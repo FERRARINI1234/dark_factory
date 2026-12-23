@@ -130,3 +130,21 @@ async def test_servidor_unico_api_mcp_e_sse(store: FactoryStore) -> None:
     finally:
         servidor.should_exit = True
         await tarefa
+
+
+async def test_ui_servida_com_escape_e_specs_com_status(store: FactoryStore) -> None:
+    orq = _orq(store)
+    app = criar_app(orq)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        html = (await c.get("/")).text
+        assert "dark_factory" in html and "js/app.js" in html
+        js = (await c.get("/js/app.js")).text
+        assert "const esc" in js and "EventSource" in js
+        assert (await c.get("/css/app.css")).status_code == 200
+        f = orq.ferramentas
+        sofia = store.obter_persona(SOFIA)
+        f.criar_spec(sofia, "Parser", "d", "o", "p")
+        f.criar_tarefa(sofia, "SPEC-001", "Ler", "d", "p", responsavel="Diego")
+        spec = (await c.get("/api/specs")).json()[0]
+        assert spec["tarefas"][0]["status"] == "todo"
+    await orq.parar()

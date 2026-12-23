@@ -64,7 +64,12 @@ async def specs(orq: Orq) -> list[dict[str, Any]]:
     saida = []
     for s in orq.store.listar_specs():
         tarefas = orq.store.listar_tarefas(s.id)
-        saida.append({**spec_para_meta(s), "tarefas": [{**tarefa_para_meta(t), "corpo": t.corpo} for t in tarefas]})
+        saida.append(
+            {
+                **spec_para_meta(s),
+                "tarefas": [{**tarefa_para_meta(t), "status": t.status.value, "corpo": t.corpo} for t in tarefas],
+            }
+        )
     return saida
 
 

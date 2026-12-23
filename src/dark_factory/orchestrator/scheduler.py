@@ -19,7 +19,7 @@ def formatar_turno(mensagens: list[Mensagem], store: FactoryStore) -> str:
             autor = store.obter_persona(m.de)
             de = f"{autor.nome} ({autor.funcao})"
         except NaoEncontrado:
-            de = m.de
+            de = {"usuario": "o usuário dono da fábrica", "dark_factory": "a fábrica"}.get(m.de, m.de)
         ref = " · ".join(x for x in (m.spec, m.tarefa) if x)
         cabecalho = f"[{m.tipo.value} de {de}{' · ' + ref if ref else ''}{' · URGENTE' if m.urgente else ''}]"
         blocos.append(f"{cabecalho}\n{m.texto}")

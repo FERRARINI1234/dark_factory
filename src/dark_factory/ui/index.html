@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dark_factory</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <b id="titulo">dark_factory</b>
+  <nav id="nav">
+    <a href="#/fabrica" data-r="fabrica">Fábrica</a>
+    <a href="#/specs" data-r="specs">Specs</a>
+    <a href="#/execucao" data-r="execucao">Execuções</a>
+    <a href="#/equipe" data-r="equipe">Equipe</a>
+    <a href="#/agentes" data-r="agentes">Agentes</a>
+    <a href="#/arquivos" data-r="arquivos">Arquivos</a>
+  </nav>
+  <div class="sp"></div>
+  <button class="btn pri" id="bt-demanda">+ Nova demanda</button>
+  <button class="btn" id="bt-persona">+ Nova persona</button>
+  <button class="btn danger" id="bt-pausa">Pausar fábrica</button>
+</header>
+<main id="app"></main>
+<div id="drawer"></div>
+<div id="modal"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
