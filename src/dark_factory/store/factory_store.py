@@ -52,7 +52,9 @@ class FactoryStore:
     # ---------- fábrica ----------
     def carregar_fabrica(self) -> Fabrica:
         meta, corpo = ler_md(self.raiz / "FACTORY.md")
-        return codec.fabrica_de_meta(self.raiz, meta, corpo.strip())
+        titulo = f"# {meta.get('nome', '')}"
+        descricao = corpo.strip().removeprefix(titulo).strip()
+        return codec.fabrica_de_meta(self.raiz, meta, descricao)
 
     def salvar_fabrica(self, fabrica: Fabrica) -> None:
         corpo = f"# {fabrica.nome}\n\n{fabrica.descricao}".rstrip()
