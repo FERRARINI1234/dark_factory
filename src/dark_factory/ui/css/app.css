@@ -112,3 +112,9 @@ pre.md{background:#0b0c0e;border:1px solid var(--line);border-radius:8px;padding
 .files li.dir{color:var(--blue)}
 textarea.code{width:100%;min-height:420px;background:#0b0c0e;border:1px solid var(--line);color:#cdd;font:12px/1.5 ui-monospace,Consolas,monospace;padding:12px;border-radius:8px}
 .vazio{padding:30px;text-align:center;color:var(--mut)}
+
+tr.inativa td { opacity: .55; }
+td.acoes { white-space: nowrap; text-align: right; }
+td.acoes .btn { padding: 4px 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 8px; }
+.chip { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--txt); }

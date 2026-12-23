@@ -11,6 +11,17 @@ PADRAO: dict[str, tuple[float, float, float]] = {
     "claude-opus-5-5": (5.0, 25.0, 0.5),
 }
 
+# Modelos do Cursor CLI validados com a fábrica (o Cursor não informa custo em dólar).
+CURSOR_VALIDADOS = ("composer-2.5",)
+
+
+def modelos_sugeridos(sobrescritos: Mapping[str, object] | None = None) -> dict[str, list[str]]:
+    """Sugestões por provedor para os formulários: os modelos com preço conhecido e os do FACTORY.md."""
+    conhecidos = [*PADRAO, *(sobrescritos or {})]
+    claude = sorted({m for m in conhecidos if m.startswith("claude-")})
+    cursor = sorted({*CURSOR_VALIDADOS, *(m for m in conhecidos if not m.startswith("claude-"))})
+    return {"claude": claude, "cursor": cursor}
+
 
 def estimar(
     modelo: str,

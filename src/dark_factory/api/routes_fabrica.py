@@ -10,6 +10,7 @@ from dark_factory.admin.service import AdminService
 from dark_factory.api.deps import orquestrador
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store.codec import spec_para_meta, tarefa_para_meta
+from dark_factory.telemetry.pricing import modelos_sugeridos
 
 router = APIRouter(prefix="/api")
 Orq = Annotated[Orquestrador, Depends(orquestrador)]
@@ -37,6 +38,9 @@ async def fabrica(orq: Orq) -> dict[str, Any]:
         "pausada": orq.freios.pausada,
         "motivo": orq.freios.motivo,
         "custo_total_usd": round(orq.telemetria.custo_total, 4),
+        "skills_disponiveis": list(f.skills_disponiveis),
+        "mcps_disponiveis": sorted(f.mcps_disponiveis),
+        "modelos_sugeridos": modelos_sugeridos(f.precos_usd_por_mtok),
     }
 
 

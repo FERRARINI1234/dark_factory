@@ -87,11 +87,38 @@ const telas = {
   },
 
   async equipe() {
-    app.innerHTML = `<h1>Equipe</h1><table><tr><th>Nome</th><th>Função</th><th>Chefe</th><th>Provedor / modelo</th><th>Agente-base</th><th>Status</th><th>Gasto</th></tr>
-      ${estado.personas.map((p) => `<tr class="click" data-p="${esc(p.uuid)}"><td>${esc(p.nome)}${p.ativo ? "" : ' <span class="tag">inativa</span>'}</td>
-      <td>${esc(p.funcao)}</td><td>${esc(nomeDe(p.superior))}</td><td>${esc(p.provedor)} · ${esc(p.modelo)}</td><td>${esc(p.agente_base)}</td>
-      <td>${esc(p.estado?.status || "ociosa")}</td><td>${usd(p.estado?.custo_usd)}</td></tr>`).join("")}</table>`;
+    const ordem = [];
+    const visitar = (p, nivel) => {
+      ordem.push([p, nivel]);
+      estado.personas.filter((x) => x.superior === p.uuid).forEach((x) => visitar(x, nivel + 1));
+    };
+    estado.personas.filter((p) => !p.superior || !estado.personas.some((x) => x.uuid === p.superior)).forEach((p) => visitar(p, 0));
+    app.innerHTML = `<div class="toolbar" style="justify-content:space-between"><h1 style="margin:0">Equipe</h1>
+      <button class="btn pri" id="eq-nova">+ Nova persona</button></div>
+      <div class="mut">Clique numa persona para ver a memória dela e abrir o chat. A hierarquia define quem delega a quem.</div>
+      <table style="margin-top:12px"><tr><th>Nome</th><th>Função</th><th>Provedor / modelo</th><th>Agente-base</th><th>Status</th><th>Gasto</th><th></th></tr>
+      ${ordem.map(([p, nivel]) => `<tr class="click ${p.ativo ? "" : "inativa"}" data-p="${esc(p.uuid)}">
+      <td style="padding-left:${10 + nivel * 22}px">${nivel ? '<span class="mut">↳</span> ' : ""}<b>${esc(p.nome)}</b>${p.ativo ? "" : ' <span class="tag">inativa</span>'}
+      ${p.pode_criar_personas ? '<span class="tag">contrata</span>' : ""}</td>
+      <td>${esc(p.funcao)}</td><td>${esc(p.provedor)} · ${esc(p.modelo)}</td><td>${esc(p.agente_base)}</td>
+      <td><span class="st ${classeStatus(p.estado?.status)}">${esc(p.estado?.status || "ociosa")}</span></td><td>${usd(p.estado?.custo_usd)}</td>
+      <td class="acoes"><button class="btn" data-editar="${esc(p.uuid)}">Editar</button>
+      <button class="btn ${p.ativo ? "danger" : ""}" data-ativo="${esc(p.uuid)}">${p.ativo ? "Desativar" : "Reativar"}</button></td></tr>`).join("")}</table>`;
+    $("#eq-nova").onclick = () => abrirEditor();
     app.querySelectorAll("tr.click").forEach((r) => r.addEventListener("click", () => abrirPersona(r.dataset.p)));
+    app.querySelectorAll("button[data-editar]").forEach((b) => b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      abrirEditor(estado.personas.find((p) => p.uuid === b.dataset.editar));
+    }));
+    app.querySelectorAll("button[data-ativo]").forEach((b) => b.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const p = estado.personas.find((x) => x.uuid === b.dataset.ativo);
+      if (p.ativo && !confirm(`Desativar ${p.nome}? A sessão é encerrada; a memória e os arquivos ficam.`)) return;
+      try { await api("/personas/" + p.uuid, { method: "PATCH", body: { ativo: !p.ativo } }); }
+      catch (e) { alert(e.message); }
+      await recarregar();
+      rotear();
+    }));
   },
 
   async agentes() {
@@ -176,35 +203,67 @@ async function abrirPersona(uuid) {
   $("#d-editar").onclick = () => abrirEditor(p);
 }
 
+// Lista de escolhas: caixas de seleção quando a fábrica define o catálogo; senão, texto livre separado por vírgula.
+function campoLista(id, rotulo, disponiveis, atuais) {
+  if (!disponiveis.length) {
+    return `<label>${rotulo} (separados por vírgula)</label><input type="text" id="${id}" value="${esc(atuais.join(", "))}">`;
+  }
+  const extras = atuais.filter((x) => !disponiveis.includes(x));
+  return `<label>${rotulo}</label><div class="chips" id="${id}">${[...disponiveis, ...extras].map((x) => `<label class="chip">
+    <input type="checkbox" value="${esc(x)}" ${atuais.includes(x) ? "checked" : ""}> ${esc(x)}</label>`).join("")}</div>`;
+}
+
+function lerLista(id) {
+  const el = $("#" + id);
+  if (el.tagName === "INPUT") return el.value.split(",").map((s) => s.trim()).filter(Boolean);
+  return [...el.querySelectorAll("input:checked")].map((c) => c.value);
+}
+
 async function abrirEditor(p = null) {
   const agentes = await api("/agentes");
+  const f = estado.fabrica;
   const m = $("#modal");
-  const v = p || { provedor: "claude", modelo: "claude-haiku-5-5", janela_contexto_max: 120000, max_subordinados: 5 };
+  const v = p || { provedor: "claude", modelo: "claude-haiku-5-5", janela_contexto_max: 120000, max_subordinados: 5, superior: f.supervisor };
   m.innerHTML = `<div class="form"><h2>${p ? "Editar " + esc(p.nome) : "Nova persona"}</h2>
-    <div class="f2"><div><label>Nome</label><input type="text" id="e-nome" value="${esc(v.nome || "")}"></div>
-    <div><label>Função</label><input type="text" id="e-funcao" value="${esc(v.funcao || "")}"></div></div>
+    <div class="f2"><div><label>Nome</label><input type="text" id="e-nome" value="${esc(v.nome || "")}" placeholder="ex.: Lia"></div>
+    <div><label>Função</label><input type="text" id="e-funcao" value="${esc(v.funcao || "")}" placeholder="ex.: QA"></div></div>
     <div class="f2"><div><label>Provedor</label><select id="e-prov"><option value="claude">Claude Code</option><option value="cursor">Cursor</option></select></div>
-    <div><label>Modelo</label><input type="text" id="e-modelo" value="${esc(v.modelo)}"></div></div>
+    <div><label>Modelo</label><input type="text" id="e-modelo" list="e-modelos" value="${esc(v.modelo)}"><datalist id="e-modelos"></datalist></div></div>
     <div class="f2"><div><label>Agente-base</label><select id="e-agente">${agentes.map((a) => `<option ${a.nome === v.agente_base ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</select></div>
-    <div><label>Chefe</label><select id="e-chefe"><option value="">— (topo)</option>${estado.personas.filter((x) => x.uuid !== v.uuid).map((x) => `<option value="${esc(x.uuid)}" ${x.uuid === v.superior ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></div></div>
-    <label>Skills (separadas por vírgula)</label><input type="text" id="e-skills" value="${esc((v.skills || []).join(", "))}">
-    <label>MCPs (separados por vírgula)</label><input type="text" id="e-mcps" value="${esc((v.mcps || []).join(", "))}">
-    <label>Janela de contexto máxima: <b id="e-ctxv">${kt(v.janela_contexto_max)}</b> tokens (renova ao atingir o limite da fábrica)</label>
+    <div><label>Chefe</label><select id="e-chefe"><option value="">— (topo)</option>${estado.personas.filter((x) => x.uuid !== v.uuid && x.ativo).map((x) => `<option value="${esc(x.uuid)}" ${x.uuid === v.superior ? "selected" : ""}>${esc(x.nome)} · ${esc(x.funcao)}</option>`).join("")}</select></div></div>
+    ${campoLista("e-skills", "Skills", f.skills_disponiveis || [], v.skills || [])}
+    ${campoLista("e-mcps", "MCPs", f.mcps_disponiveis || [], v.mcps || [])}
+    <label>Janela de contexto máxima: <b id="e-ctxv">${kt(v.janela_contexto_max)}</b> tokens (a sessão renova ao atingir o limite da fábrica)</label>
     <input type="range" id="e-ctx" min="20000" max="1000000" step="10000" value="${v.janela_contexto_max}" style="width:100%">
-    <div class="check"><input type="checkbox" id="e-criar" ${v.pode_criar_personas ? "checked" : ""}><label for="e-criar" style="margin:0;color:var(--txt)">Habilitar criação de novas personas</label></div>
-    <label>Quem sou (texto livre)</label><textarea id="e-quem" rows="4">${esc(v.quem_sou || "")}</textarea>
+    <div class="f2"><div class="check"><input type="checkbox" id="e-criar" ${v.pode_criar_personas ? "checked" : ""}><label for="e-criar" style="margin:0;color:var(--txt)">Pode contratar subordinados</label></div>
+    <div id="e-max-box"><label>Máximo de subordinados</label><input type="number" id="e-max" min="1" max="50" value="${Number(v.max_subordinados || 5)}"></div></div>
+    <label>Quem sou (texto livre, entra no contexto da persona)</label><textarea id="e-quem" rows="4">${esc(v.quem_sou || "")}</textarea>
     <div class="toolbar" style="justify-content:flex-end"><button class="btn" id="e-cancelar">Cancelar</button><button class="btn pri" id="e-salvar">Salvar</button></div>
     <div class="st err" id="e-erro"></div></div>`;
   m.classList.add("open");
+  const sugerir = () => {
+    $("#e-modelos").innerHTML = ((f.modelos_sugeridos || {})[$("#e-prov").value] || []).map((x) => `<option value="${esc(x)}">`).join("");
+  };
+  const mostrarMax = () => ($("#e-max-box").style.visibility = $("#e-criar").checked ? "visible" : "hidden");
   $("#e-prov").value = v.provedor;
+  $("#e-prov").onchange = () => {
+    sugerir();
+    const lista = (f.modelos_sugeridos || {})[$("#e-prov").value] || [];
+    if (lista.length && !lista.includes($("#e-modelo").value)) $("#e-modelo").value = lista[0];
+  };
+  sugerir();
+  mostrarMax();
+  $("#e-criar").onchange = mostrarMax;
   $("#e-ctx").oninput = (e) => ($("#e-ctxv").textContent = kt(e.target.value));
   $("#e-cancelar").onclick = () => m.classList.remove("open");
   $("#e-salvar").onclick = async () => {
-    const lista = (id) => $(id).value.split(",").map((s) => s.trim()).filter(Boolean);
+    const faltando = [["#e-nome", "nome"], ["#e-funcao", "função"], ["#e-modelo", "modelo"]].filter(([id]) => !$(id).value.trim()).map(([, n]) => n);
+    if (faltando.length) { $("#e-erro").textContent = "Preencha: " + faltando.join(", "); return; }
     const corpo = {
-      nome: $("#e-nome").value, funcao: $("#e-funcao").value, provedor: $("#e-prov").value, modelo: $("#e-modelo").value,
-      agente_base: $("#e-agente").value, superior: $("#e-chefe").value || null, skills: lista("#e-skills"), mcps: lista("#e-mcps"),
-      janela_contexto_max: Number($("#e-ctx").value), pode_criar_personas: $("#e-criar").checked, quem_sou: $("#e-quem").value,
+      nome: $("#e-nome").value.trim(), funcao: $("#e-funcao").value.trim(), provedor: $("#e-prov").value, modelo: $("#e-modelo").value.trim(),
+      agente_base: $("#e-agente").value, superior: $("#e-chefe").value || null, skills: lerLista("e-skills"), mcps: lerLista("e-mcps"),
+      janela_contexto_max: Number($("#e-ctx").value), pode_criar_personas: $("#e-criar").checked,
+      max_subordinados: Number($("#e-max").value), quem_sou: $("#e-quem").value,
     };
     try {
       await api(p ? "/personas/" + p.uuid : "/personas", { method: p ? "PATCH" : "POST", body: corpo });
