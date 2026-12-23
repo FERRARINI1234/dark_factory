@@ -7,6 +7,11 @@ from typing import Any
 import frontmatter
 
 
+def ler_md_texto(texto: str) -> tuple[dict[str, Any], str]:
+    post = frontmatter.loads(texto)
+    return dict(post.metadata), post.content
+
+
 def ler_md(caminho: Path) -> tuple[dict[str, Any], str]:
     post = frontmatter.loads(caminho.read_text(encoding="utf-8"))
     return dict(post.metadata), post.content

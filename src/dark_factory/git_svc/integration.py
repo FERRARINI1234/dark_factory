@@ -2,16 +2,25 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from dark_factory.git_svc.worktrees import GitErro, Worktrees, git
+from dark_factory.quality.gates import ResultadoGate
+
+Verificador = Callable[[Path], Awaitable["ResultadoGate | None"]]
 
 
 @dataclass(frozen=True, slots=True)
 class ResultadoIntegracao:
     commit: str | None
     conflitos: tuple[str, ...] = ()
+    gate: ResultadoGate | None = None
+
+    @property
+    def gate_falhou(self) -> bool:
+        return self.gate is not None and not self.gate.ok
 
     @property
     def ok(self) -> bool:
@@ -42,7 +51,13 @@ class Integracao:
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def integrar_tarefa(
-        self, spec_id: str, tarefa_id: str, titulo: str, executor: str, autor: Autor
+        self,
+        spec_id: str,
+        tarefa_id: str,
+        titulo: str,
+        executor: str,
+        autor: Autor,
+        verificar: Verificador | None = None,
     ) -> ResultadoIntegracao:
         async with self._locks[spec_id]:
             pasta = self.worktrees.pasta(spec_id, "integracao")
@@ -50,27 +65,50 @@ class Integracao:
                 raise GitErro("a spec está sincronizando com a base; aguarde a conclusão da sincronização")
             if await self._conflitos(spec_id):
                 raise GitErro("há uma integração com conflito em aberto nesta spec; conclua-a antes")
+            await self._limpar(pasta)
             branch = self.worktrees.branch(spec_id, executor)
             await git(pasta, "merge", "--squash", branch, checar=False)
             conflitos = await self._conflitos(spec_id)
             if conflitos:
                 return ResultadoIntegracao(commit=None, conflitos=conflitos)
-            return ResultadoIntegracao(commit=await self._commitar(spec_id, tarefa_id, titulo, autor))
+            return await self._verificar_commitar(spec_id, tarefa_id, titulo, autor, verificar)
 
-    async def concluir_integracao(self, spec_id: str, tarefa_id: str, titulo: str, autor: Autor) -> ResultadoIntegracao:
+    async def concluir_integracao(
+        self, spec_id: str, tarefa_id: str, titulo: str, autor: Autor, verificar: Verificador | None = None
+    ) -> ResultadoIntegracao:
         async with self._locks[spec_id]:
             pendentes = await self._conflitos(spec_id)
             if pendentes:
                 return ResultadoIntegracao(commit=None, conflitos=pendentes)
-            return ResultadoIntegracao(commit=await self._commitar(spec_id, tarefa_id, titulo, autor))
+            return await self._verificar_commitar(spec_id, tarefa_id, titulo, autor, verificar)
+
+    async def _verificar_commitar(
+        self, spec_id: str, tarefa_id: str, titulo: str, autor: Autor, verificar: Verificador | None
+    ) -> ResultadoIntegracao:
+        """Gate entre o squash e o commit: se falhar, desfaz o squash e nada entra na integração."""
+        pasta = self.worktrees.pasta(spec_id, "integracao")
+        await git(pasta, "add", "-A")
+        if not (await git(pasta, "diff", "--cached", "--name-only")).strip():
+            raise GitErro(f"{tarefa_id}: nenhuma mudança para integrar")
+        gate = await verificar(pasta) if verificar else None
+        if gate is not None and not gate.ok:
+            await self._limpar(pasta)
+            return ResultadoIntegracao(commit=None, gate=gate)
+        commit = await self._commitar(spec_id, tarefa_id, titulo, autor)
+        await git(pasta, "clean", "-qfd")  # artefatos do gate (cache de testes etc.) não ficam para a próxima
+        return ResultadoIntegracao(commit=commit, gate=gate)
+
+    @staticmethod
+    async def _limpar(pasta: Path) -> None:
+        await git(pasta, "reset", "-q", "--hard", "HEAD")
+        await git(pasta, "clean", "-qfd")
 
     async def sincronizar_com_base(self, spec_id: str, branch_base: str) -> ResultadoSincronizacao:
         """Rebase da integração na base (já atualizada). Com conflito, o rebase fica parado para ser resolvido."""
         async with self._locks[spec_id]:
             pasta = self.worktrees.pasta(spec_id, "integracao")
             if not await self.worktrees.rebase_em_andamento(spec_id):
-                await git(pasta, "reset", "-q", "--hard", "HEAD")
-                await git(pasta, "clean", "-qfd")
+                await self._limpar(pasta)
                 await git(pasta, *await self._identidade(pasta), "rebase", "-q", branch_base, checar=False)
             return await self._estado_sincronizacao(spec_id)
 
@@ -116,10 +154,8 @@ class Integracao:
         return tuple(saida.split())
 
     async def _commitar(self, spec_id: str, tarefa_id: str, titulo: str, autor: Autor) -> str:
+        """Commita o que já está no índice (o gate pode ter criado arquivos que não devem entrar)."""
         pasta = self.worktrees.pasta(spec_id, "integracao")
-        await git(pasta, "add", "-A")
-        if not (await git(pasta, "diff", "--cached", "--name-only")).strip():
-            raise GitErro(f"{tarefa_id}: nenhuma mudança para integrar")
         identidade = await self._identidade(pasta)
         mensagem = f"{tarefa_id}: {titulo}\n\nFactory-Task: {tarefa_id}"
         await git(pasta, *identidade, "commit", "-q", f"--author={autor.nome} <{autor.email}>", "-m", mensagem)

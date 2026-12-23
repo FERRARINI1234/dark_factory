@@ -74,6 +74,10 @@ def fabrica_nova(
         list[str] | None, typer.Option(help="provedor:pasta de agentes, ex.: claude:~/.claude/agents")
     ] = None,
     teto: Annotated[float | None, typer.Option(help="Teto de gasto em US$ (pausa ao atingir).")] = None,
+    gate: Annotated[
+        str | None,
+        typer.Option(help='Comando que precisa passar antes de integrar e mergear, ex.: "uv run pytest -q".'),
+    ] = None,
 ) -> None:
     """Cria uma fábrica: pasta com git próprio, clone do alvo, Supervisor e Revisor de PR."""
     catalogos = []
@@ -81,7 +85,7 @@ def fabrica_nova(
         provedor, _, caminho = item.partition(":")
         catalogos.append(CatalogoAgentes(Provedor(provedor), caminho))
     try:
-        store = asyncio.run(criar_fabrica(pasta, nome, repo, branch, tuple(catalogos), teto))
+        store = asyncio.run(criar_fabrica(pasta, nome, repo, branch, tuple(catalogos), teto, gate))
     except (FileExistsError, OSError, RuntimeError, ValueError) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
@@ -161,6 +165,10 @@ def doctor(fabrica: OpcFabrica = None) -> None:
             if falhou
         ]
         typer.echo(f"{'✓' if not problemas else '✗'} {f.nome}: {', '.join(problemas) or 'ok'}")
+        if f.gates is None:
+            typer.echo(f"· {f.nome}: sem gate; integrações e merges não são verificados (gates no FACTORY.md)")
+        if store.fabrica_alterada_fora():
+            typer.echo(f"! {f.nome}: FACTORY.md tem mudança não commitada; a fábrica usa a versão commitada")
         ok = ok and not problemas
     raise typer.Exit(0 if ok else 1)
 

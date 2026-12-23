@@ -72,6 +72,16 @@ class CatalogoAgentes:
 
 
 @dataclass(frozen=True, slots=True)
+class Gate:
+    """Verificação determinística rodada pelo orquestrador (ex.: a suíte de testes do alvo)."""
+
+    comando: str
+    timeout_s: int = 600
+    integracao: bool = True
+    merge: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class Fabrica:
     raiz: Path
     nome: str
@@ -88,6 +98,7 @@ class Fabrica:
     precos_usd_por_mtok: dict[str, dict[str, float]] = field(default_factory=dict)
     mcps_disponiveis: dict[str, dict[str, Any]] = field(default_factory=dict)
     skills_disponiveis: tuple[str, ...] = ()
+    gates: Gate | None = None
     descricao: str = ""
 
 

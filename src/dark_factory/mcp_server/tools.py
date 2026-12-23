@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
+from pathlib import Path
 from typing import Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -10,9 +11,10 @@ from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado
 from dark_factory.domain.models import Mensagem, Persona, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem, slugify
 from dark_factory.domain.states import TransicaoInvalida
-from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao
+from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao, Verificador
 from dark_factory.git_svc.worktrees import GitErro, Worktrees
 from dark_factory.orchestrator.events import EventBus
+from dark_factory.quality.gates import Gates, ResultadoGate
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 
 SINCRONIZACAO = "sincronizacao"
@@ -48,6 +50,7 @@ class FerramentasFabrica:
         correio: Correio,
         fluxo: FluxoSpec,
         eventos: EventBus,
+        gates: Gates | None = None,
     ) -> None:
         self.store = store
         self.worktrees = worktrees
@@ -55,6 +58,7 @@ class FerramentasFabrica:
         self.correio = correio
         self.fluxo = fluxo
         self.eventos = eventos
+        self.gates = gates or Gates(store.runtime, eventos)
         self.admin = AdminService(store)
 
     # ---------- apoio ----------
@@ -256,15 +260,18 @@ class FerramentasFabrica:
             )
         if await self.worktrees.rebase_em_andamento(spec_id):
             raise Recusa(f"A {spec_id} está sincronizando com a base; aguarde o Supervisor concluir.")
+        retomando = t.status is StatusTarefa.DOING
         if t.status is StatusTarefa.TODO:
             self._salvar_tarefa(replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}")
-        elif t.status is not StatusTarefa.DOING:
+        elif not retomando:
             raise Recusa(f"{tarefa_id} está em {t.status.value}.")
         fabrica = self.store.carregar_fabrica()
         if not self.worktrees.pasta(spec_id, "integracao").exists():
             await self.worktrees.atualizar_base(fabrica.branch_base)
         await self.worktrees.preparar_integracao(spec_id, fabrica.branch_base)
-        pasta = await self.worktrees.preparar_executor(spec_id, _nome_wt(ch))
+        pasta = self.worktrees.pasta(spec_id, _nome_wt(ch))
+        if not (retomando and pasta.exists()):  # tarefa devolvida: o trabalho já feito no worktree fica
+            pasta = await self.worktrees.preparar_executor(spec_id, _nome_wt(ch))
         await self.fluxo.apos_mudanca_de_tarefa(spec_id)
         branch = self.worktrees.branch(spec_id, _nome_wt(ch))
         return f"Tarefa {tarefa_id} em andamento. Trabalhe em: {pasta} (branch {branch})."
@@ -353,7 +360,9 @@ class FerramentasFabrica:
             raise Recusa(f"{tarefa_id} não está aguardando a sua revisão.")
         executor = self.store.obter_persona(t.responsavel)
         try:
-            r = await self.integracao.integrar_tarefa(spec_id, t.id, t.titulo, _nome_wt(executor), _autor(ch))
+            r = await self.integracao.integrar_tarefa(
+                spec_id, t.id, t.titulo, _nome_wt(executor), _autor(ch), self._verificador(spec_id, t.id)
+            )
         except GitErro as exc:
             raise Recusa(str(exc)) from exc
         return await self._apos_integracao(ch, t, executor, r)
@@ -363,12 +372,44 @@ class FerramentasFabrica:
         if t.revisor != ch.uuid or not t.responsavel:
             raise Recusa(f"{tarefa_id} não é revisada por você.")
         try:
-            r = await self.integracao.concluir_integracao(spec_id, t.id, t.titulo, _autor(ch))
+            r = await self.integracao.concluir_integracao(
+                spec_id, t.id, t.titulo, _autor(ch), self._verificador(spec_id, t.id)
+            )
         except GitErro as exc:
             raise Recusa(str(exc)) from exc
         return await self._apos_integracao(ch, t, self.store.obter_persona(t.responsavel), r)
 
+    def _verificador(self, spec_id: str, tarefa_id: str) -> Verificador | None:
+        gate = self.store.carregar_fabrica_commitada().gates
+        if gate is None or not gate.integracao:
+            return None
+
+        async def verificar(pasta: Path) -> ResultadoGate:
+            return await self.gates.rodar(gate, pasta, spec_id, f"integracao-{tarefa_id}", tarefa_id)
+
+        return verificar
+
+    def _devolver_por_gate(self, ch: Persona, t: Tarefa, executor: Persona, gate: ResultadoGate) -> str:
+        corpo = t.corpo.rstrip() + f"\n- {agora():%Y-%m-%d %H:%M} gate de integração falhou ({gate.log.name})\n"
+        self._salvar_tarefa(
+            replace(t, aguardando_revisao=False, corpo=corpo), f"{t.spec}/{t.id}: devolvida pelo gate de integração"
+        )
+        self._enviar(
+            ch,
+            executor,
+            TipoMensagem.SISTEMA,
+            f"{t.id} voltou para você: o gate de integração falhou com a sua mudança combinada à branch da spec. "
+            f"Corrija no seu worktree {self.worktrees.pasta(t.spec, _nome_wt(executor))}, rode o gate e reporte "
+            f"de novo com reportar_conclusao.\n\n"
+            f"{gate.resumo()}",
+            spec=t.spec,
+            tarefa=t.id,
+        )
+        return f"Gate de integração falhou; {t.id} devolvida a {executor.nome} com a saída do gate. Nada foi integrado."
+
     async def _apos_integracao(self, ch: Persona, t: Tarefa, executor: Persona, r: ResultadoIntegracao) -> str:
+        if r.gate is not None and not r.gate.ok:
+            return self._devolver_por_gate(ch, t, executor, r.gate)
         if not r.ok:
             pasta = self.worktrees.pasta(t.spec, "integracao")
             return (

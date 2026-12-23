@@ -10,8 +10,9 @@ from dark_factory.domain.states import status_derivado_da_spec, validar_transica
 from dark_factory.git_svc.integration import Integracao
 from dark_factory.git_svc.worktrees import GitErro, Worktrees, git
 from dark_factory.host_svc.base import HostErro, HostPR, PedidoPR
-from dark_factory.mcp_server.tools import SINCRONIZACAO, Correio
+from dark_factory.mcp_server.tools import GATE_MERGE, SINCRONIZACAO, Correio
 from dark_factory.orchestrator.events import EventBus
+from dark_factory.quality.gates import Gates
 from dark_factory.store.factory_store import FactoryStore, agora
 
 REMETENTE = "dark_factory"
@@ -28,10 +29,12 @@ class FluxoDeSpec:
         correio: Correio,
         eventos: EventBus,
         integracao: Integracao | None = None,
+        gates: Gates | None = None,
     ):
         self.store = store
         self.worktrees = worktrees
         self.integracao = integracao or Integracao(worktrees)
+        self.gates = gates or Gates(store.runtime, eventos)
         self.host = host
         self.correio = correio
         self.eventos = eventos
@@ -128,9 +131,27 @@ class FluxoDeSpec:
         self._mudar(spec, StatusSpec.EM_ANDAMENTO)
         self._avisar(supervisor, spec, f"[{spec.id} · {tarefa.id}] {titulo}\n\n{texto}")
 
+    async def _gate_de_merge(self, spec: Spec) -> bool:
+        """Roda o gate de merge na integração sincronizada. Falhou: abre a tarefa de correção e devolve False."""
+        gate = self.store.carregar_fabrica_commitada().gates
+        if gate is None or not gate.merge:
+            return True
+        r = await self.gates.rodar(gate, self.worktrees.pasta(spec.id, "integracao"), spec.id, "merge")
+        if r.ok:
+            return True
+        self._tarefa_de_sistema(
+            spec,
+            GATE_MERGE,
+            "Corrigir falha do gate de merge",
+            StatusTarefa.TODO,
+            "A branch da spec, sincronizada com a base, não passa no gate de merge. Delegue a correção "
+            f"(delegar_tarefa com esta tarefa) ou corrija. Quando ela for integrada, o PR segue.\n\n{r.resumo()}",
+        )
+        return False
+
     async def _preparar_pr(self, spec: Spec) -> None:
         try:
-            if not await self._sincronizar(spec):
+            if not await self._sincronizar(spec) or not await self._gate_de_merge(spec):
                 return
         except GitErro as exc:
             self._avisar(spec.supervisor, spec, f"Não consegui sincronizar a {spec.id} com a base: {exc}")
@@ -165,7 +186,7 @@ class FluxoDeSpec:
         try:
             await self.worktrees.atualizar_base(base)
             if await self.worktrees.base_avancou(spec.id, base):
-                if not await self._sincronizar(spec):
+                if not await self._sincronizar(spec) or not await self._gate_de_merge(spec):
                     return
                 await self.worktrees.publicar(spec.id)
         except GitErro as exc:
