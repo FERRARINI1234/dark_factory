@@ -30,7 +30,7 @@ def panorama(store: FactoryStore, ao_vivo: AoVivo | None = None, todas_as_specs:
         linhas.append("Situação: fora do ar (suba com `dark-factory serve`)")
     else:
         situacao = f"pausada ({ao_vivo.motivo})" if ao_vivo.pausada else "rodando"
-        teto = f" de US$ {f.teto_gasto_usd:.2f}" if f.teto_gasto_usd else ""
+        teto = f" de US$ {f.teto_gasto_usd:.2f} (teto)" if f.teto_gasto_usd else " · sem teto de gasto"
         linhas.append(f"Situação: {situacao} · gasto US$ {ao_vivo.custo_total_usd:.2f}{teto}")
 
     specs = store.listar_specs()

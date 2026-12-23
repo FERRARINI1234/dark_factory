@@ -481,6 +481,37 @@ def chat(
                     break
 
 
+@app.command()
+def conectar(
+    ferramenta: Annotated[str, typer.Argument(help="claude ou cursor.")],
+    projeto: Annotated[
+        Path | None, typer.Option(help="Instala skills e commands só neste projeto, em vez de no seu usuário.")
+    ] = None,
+    porta: Annotated[int | None, typer.Option(help="Porta do serve (padrão: a do registro).")] = None,
+    sem_mcp: Annotated[bool, typer.Option("--sem-mcp", help="Não registra o MCP de administração.")] = False,
+) -> None:
+    """Instala as skills e os commands /df-* no Claude Code ou no Cursor e registra o MCP de administração."""
+    from dark_factory.admin.conectar import FERRAMENTAS, instalar_arquivos, registrar_mcp_claude, registrar_mcp_cursor
+
+    if ferramenta not in FERRAMENTAS:
+        typer.secho("use: dark-factory conectar claude | cursor", fg="red", err=True)
+        raise typer.Exit(1)
+    alvo = FERRAMENTAS[ferramenta]
+    destino = (projeto.resolve() if projeto else Path.home()) / alvo.pasta_usuario
+    instalados = instalar_arquivos(ferramenta, destino)
+    typer.echo(f"{len(instalados)} skills e commands instalados em {destino}")
+    if not sem_mcp:
+        url = f"{_url_base(porta)}/admin/{token_admin()}"
+        if ferramenta == "cursor":
+            registrar_mcp_cursor(Path.home() / ".cursor" / "mcp.json", url)
+            typer.echo("MCP dark-factory-admin registrado em ~/.cursor/mcp.json")
+        elif shutil.which("claude") and registrar_mcp_claude(url):
+            typer.echo("MCP dark-factory-admin registrado no Claude Code (escopo de usuário)")
+        else:
+            typer.secho("Não consegui registrar o MCP; rode o comando de `dark-factory admin-token`.", fg="yellow")
+    typer.echo(f"Reinicie o {alvo.nome}. Experimente /df-status com a fábrica no ar (dark-factory serve).")
+
+
 @app.command("admin-token")
 def admin_token(
     novo: Annotated[bool, typer.Option(help="Gera um token novo (invalida o anterior).")] = False,
