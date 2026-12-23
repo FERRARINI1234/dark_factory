@@ -1,101 +1,424 @@
+<div align="center">
+
 # dark_factory
 
-Fábrica local de agentes de IA organizados como uma equipe: um **Supervisor** recebe a demanda, escreve a
-spec, quebra em tarefas, contrata e coordena personas (Claude Code ou Cursor). Cada persona trabalha no seu
-**worktree**, e o **git é a fonte da verdade**:
+**Uma fábrica local de agentes de IA que trabalham como uma equipe de verdade.**
 
-- **1 tarefa = 1 commit.** O chefe revisa e integra com squash na branch da spec.
-- **1 spec = 1 PR.** O PR é aberto quando todas as tarefas terminam e mergeado depois que o **revisor
-  agente** aprova.
+Você descreve o que precisa. Um Supervisor escreve a spec, quebra em tarefas, contrata especialistas,
+delega, revisa e integra. Um revisor aprova o PR e o merge entra na `main`.
+Funciona com **Claude Code** e **Cursor**. Cada agente trabalha no próprio worktree, e o **git é a fonte da verdade**.
 
-Tudo é arquivo `.md`, sem banco de dados: personas com UUID, memória e histórico; specs; tarefas em
-`todo/doing/block/done`; ADRs; notas; knowledgebase.
+![Python](https://img.shields.io/badge/python-3.12+-3776AB?logo=python&logoColor=white)
+![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
+![Provedores](https://img.shields.io/badge/provedores-Claude%20Code%20%7C%20Cursor-8A2BE2)
+![Estado](https://img.shields.io/badge/estado-alpha-orange)
 
-## Requisitos
+</div>
 
-- Python 3.12 e [uv](https://docs.astral.sh/uv/)
-- git e o [Claude Code](https://code.claude.com) autenticado (`claude`)
-- Opcional: Cursor CLI (`agent`, já logado), `gh` (PRs no GitHub) e `az` com a extensão azure-devops
-  (PRs no Azure DevOps). Sem host remoto, a fábrica usa um host local: o PR vira um registro e o merge é
-  um fast-forward.
+---
 
-## Instalação
+## Sumário
 
-```bash
-uv tool install .            # ou: uv sync && uv run dark-factory ...
-dark-factory init
-dark-factory doctor
-```
+- [Por que existe](#por-que-existe)
+- [Funcionalidades](#funcionalidades)
+- [Como funciona](#como-funciona)
+- [Instalação](#instalação)
+- [Primeiros passos](#primeiros-passos)
+- [Demandas: por onde o trabalho entra](#demandas-por-onde-o-trabalho-entra)
+- [Personas e agentes-base](#personas-e-agentes-base)
+- [A interface no navegador](#a-interface-no-navegador)
+- [Ferramentas das personas (MCP da fábrica)](#ferramentas-das-personas-mcp-da-fábrica)
+- [Administrar conversando (MCP de administração)](#administrar-conversando-mcp-de-administração)
+- [Configuração da fábrica](#configuração-da-fábrica)
+- [Estrutura de uma fábrica](#estrutura-de-uma-fábrica)
+- [Provedores e hosts de PR](#provedores-e-hosts-de-pr)
+- [Segurança](#segurança)
+- [Limitações conhecidas](#limitações-conhecidas)
+- [Desenvolvimento](#desenvolvimento)
+- [Licença](#licença)
 
-`DARK_FACTORY_HOME` (padrão `~/.dark_factory`) guarda o registro de fábricas e o token do MCP de
-administração, com permissão 0600.
+---
 
-## Primeiros passos
+## Por que existe
 
-```bash
-dark-factory factory new ~/fabricas/alfa --nome Alfa --repo git@github.com:acme/app.git \
-  --catalogo claude:~/.claude/agents --teto 20
-dark-factory serve --fabrica ~/fabricas/alfa        # http://127.0.0.1:7800
-dark-factory demanda "Exportar trace em JSON" --texto "Endpoint /trace.json com os spans da execução"
-```
+Um agente sozinho resolve tarefas. Trabalho de verdade pede **organização**: alguém que entende a demanda,
+divide o trabalho, escolhe quem faz o quê, cobra, revisa e só deixa entrar o que está pronto.
 
-A fábrica nasce com duas personas: o Supervisor (Opus) e o Revisor de PR (Sonnet), cada uma com seu
-agente-base em `agentes/`. O Supervisor contrata o restante conforme a demanda, se tiver permissão, ou você
-contrata pela UI, pela CLI ou pelo chat.
+O dark_factory monta essa organização com agentes de IA:
 
-## Por onde entram as demandas
+- **Hierarquia real.** Gerente, supervisor, desenvolvedores, QA, revisor. Cada superior instrui e
+  intervém na sessão dos seus subordinados, e ninguém fala fora da sua linha.
+- **Disciplina de engenharia.** 1 tarefa = 1 commit. 1 spec = 1 PR. O merge só acontece com a aprovação
+  do revisor.
+- **Memória que fica.** Cada persona tem um UUID (o "CPF" dela) e arquivos `.md` com quem é, o que já fez
+  e o que aprendeu, e leva isso para as próximas specs.
+- **Nada de banco de dados.** Todo o estado vive em Markdown, no git da própria fábrica: dá para ler,
+  editar, auditar e versionar.
+- **Autônoma, mas sob controle.** Pausar, parar e teto de gasto em dólar.
 
-| Canal | Como |
+## Funcionalidades
+
+| | |
 |---|---|
-| UI | botão **+ Nova demanda** |
-| Terminal | `dark-factory demanda "título" --texto ...` ou `--arquivo pedido.md` |
-| Arquivo | soltar um `.md` em `demandas/entrada/` da fábrica |
-| Chat com o Supervisor | aba de chat da persona, ou `dark-factory chat Supervisor` |
-| Seu Claude Code | ferramenta `registrar_demanda` do MCP de administração |
-
-## Gerenciar personas e agentes por terminal ou chat
-
-```bash
-dark-factory persona list
-dark-factory persona new Diego --funcao "Engenheiro de Dados" --agente python-developer \
-  --chefe Supervisor --skill python --mcp context7 --modelo claude-haiku-5-5
-dark-factory persona edit Diego --contexto 80000
-dark-factory agente list | show <nome> | edit <nome>     # edit abre o .md no $EDITOR
-dark-factory chat --admin                                # Claude Code com o MCP de administração
-```
-
-Para usar o MCP de administração em qualquer sessão do seu Claude Code:
-
-```bash
-dark-factory admin-token      # imprime o comando `claude mcp add --transport http dark-factory-admin ...`
-```
+| **Hierarquia de personas** | Qualquer profundidade (Gerente → PO → Supervisor → Devs → QA). O chefe delega, cobra, devolve e intervém. |
+| **Multi-provedor** | Claude Code e Cursor na mesma fábrica, cada persona com o seu modelo (ex.: Opus para o Supervisor, Haiku para os devs, Composer no Cursor). |
+| **Contratação autônoma** | Com "pode contratar" ligado, uma persona cria subordinados conforme a demanda, até um limite por chefe. |
+| **Skills e MCPs designados pelo chefe** | O superior dá ou tira skills e MCPs de quem está abaixo dele, a partir de um catálogo da fábrica. |
+| **Um worktree por persona** | Cada agente trabalha isolado; o chefe integra com squash. |
+| **Fluxo de spec completo** | Demanda → spec → tarefas → execução → integração → PR → revisão → merge → limpeza. |
+| **Revisor agente** | Revisa o diff, roda os testes, aprova ou pede mudanças, que viram novas tarefas. |
+| **Controle de contexto** | Janela máxima por persona. Ao chegar ao limite (80% por padrão), a persona escreve um handoff e a sessão é renovada sem perder o fio. |
+| **Memória em `.md`** | `PERSONA.md`, `MEMORIA.md` (aprendizados) e `TAREFAS.md` (histórico) de cada persona. |
+| **Conhecimento da fábrica** | `adr/`, `notes/` e `knowledgebase/`, escritos pelas próprias personas. |
+| **UI no navegador** | Hierarquia ao vivo com a tarefa atual, o tempo, os tokens, o custo e o contexto de cada persona, kanban das specs e chat com qualquer persona. |
+| **Vários canais de demanda** | UI, terminal, arquivo, chat com o Supervisor e o seu próprio Claude Code via MCP. |
+| **Gestão por chat ou terminal** | Criar e editar personas e agentes-base pela CLI ou conversando com o Claude Code. |
+| **Freios** | Pausar e retomar a qualquer momento; o teto de gasto pausa a fábrica sozinho. |
+| **Hosts de PR** | GitHub (`gh`), Azure DevOps (`az repos`) ou local, sem nenhum remoto. |
 
 ## Como funciona
 
-- **Orquestrador único** (FastAPI + uvicorn em 127.0.0.1): é o único escritor dos arquivos da fábrica.
-  As personas agem só pelas ferramentas do MCP da fábrica (`/mcp/<token-da-sessão>`).
-- **Sessões:** Claude Code headless em processo vivo (stream-json pelo stdin); Cursor com um processo
-  por turno e `--resume`.
-- **Contexto:** ao atingir o limite da fábrica (padrão 80% da janela da persona), a persona escreve um
-  handoff e a sessão é renovada com ele.
-- **Freios:** pausar e retomar pela UI, CLI ou MCP de administração; o teto de gasto pausa a fábrica
-  sozinho.
-- **Telemetria:** turnos, tokens e custo em `.runtime/traces/*.jsonl`. A UI mostra a árvore ao vivo, a
-  tarefa atual, o contexto e o custo por persona.
+```mermaid
+flowchart LR
+    V([Você]) -- demanda --> S[Supervisor]
+    S -- cria spec e tarefas --> SP[(specs/)]
+    S -- contrata e delega --> D1[Dev A<br/>Claude Haiku]
+    S -- delega --> D2[Dev B<br/>Cursor Composer]
+    D1 -- 1 commit no worktree --> S
+    D2 -- 1 commit no worktree --> S
+    S -- integra com squash --> I[branch da spec]
+    I -- spec concluída --> PR{{PR}}
+    R[Revisor de PR] -- aprova ou pede mudanças --> PR
+    PR -- merge --> M[(main do repositório alvo)]
+```
 
-Estrutura de uma fábrica:
+**Um único orquestrador** (FastAPI + uvicorn em `127.0.0.1`) é o único processo que escreve nos arquivos da
+fábrica. As personas não editam o estado diretamente: agem só pelas ferramentas do **MCP da fábrica**,
+que valida hierarquia, permissões e transições. O LLM decide; o orquestrador executa.
+
+O ciclo de uma spec:
+
+```mermaid
+sequenceDiagram
+    participant U as Você
+    participant S as Supervisor
+    participant D as Desenvolvedor
+    participant R as Revisor
+    participant G as Git
+    U->>S: demanda
+    S->>S: criar_spec + criar_tarefa
+    S->>D: delegar_tarefa (T-01)
+    D->>G: iniciar_tarefa (worktree próprio)
+    D->>G: commit
+    D->>S: reportar_conclusao
+    S->>G: integrar_tarefa (squash "T-01: ...")
+    Note over S,G: todas as tarefas em done → spec concluída
+    G->>R: PR aberto
+    R->>G: revisar_pr (aprovado)
+    G->>G: merge na main + limpeza de worktrees e branches
+```
+
+Se o revisor pedir mudanças, a spec volta para "em andamento", o Supervisor cria novas tarefas e o ciclo se
+repete até a aprovação.
+
+## Instalação
+
+**Requisitos**
+
+- Python 3.12+ e [uv](https://docs.astral.sh/uv/)
+- git
+- [Claude Code](https://code.claude.com) autenticado (`claude`)
+- Opcionais:
+  - [Cursor CLI](https://cursor.com/cli) (`agent`, já logado com `agent login`) para personas no Cursor
+  - `gh` autenticado para PRs no GitHub
+  - `az` com a extensão `azure-devops` para PRs no Azure DevOps
+
+**Instalar**
+
+```bash
+git clone https://github.com/FERRARINI1234/dark_factory.git
+cd dark_factory
+uv tool install .        # instala o comando dark-factory
+dark-factory init        # prepara ~/.dark_factory
+dark-factory doctor      # confere git, claude, cursor, gh e az
+```
+
+Se preferir não instalar, rode `uv sync` e use `uv run dark-factory ...`.
+
+## Primeiros passos
+
+**1. Crie uma fábrica apontando para o repositório em que os agentes vão trabalhar**
+
+```bash
+dark-factory factory new ~/fabricas/alfa \
+  --nome Alfa \
+  --repo git@github.com:voce/seu-app.git \
+  --catalogo claude:~/.claude/agents \
+  --teto 20
+```
+
+Isso cria a pasta da fábrica com git próprio, um clone bare do alvo e duas personas prontas:
+
+- **Supervisor** (Claude Opus), que pode contratar subordinados;
+- **Revisor de PR** (Claude Sonnet).
+
+`--catalogo` aponta pastas de agentes que você já tem (por exemplo, os agentes do seu Claude Code) para
+servirem de base às personas. `--teto` pausa a fábrica ao atingir US$ 20.
+
+**2. Suba a fábrica**
+
+```bash
+dark-factory serve --fabrica ~/fabricas/alfa
+# dark_factory · Alfa → http://127.0.0.1:7800
+```
+
+**3. Peça algo**
+
+```bash
+dark-factory demanda "Exportar trace em JSON" \
+  --texto "Endpoint /trace.json que devolve os spans da execução, com teste."
+```
+
+Abra `http://127.0.0.1:7800` e acompanhe: o Supervisor cria a spec, contrata quem precisar, delega e
+integra, e o PR é revisado e mergeado.
+
+> **Dica:** para gastar menos enquanto experimenta, troque os modelos:
+> `dark-factory persona edit Supervisor --modelo claude-sonnet-5-6` e
+> `dark-factory persona edit Revisor --modelo claude-haiku-5-5`.
+
+## Demandas: por onde o trabalho entra
+
+| Canal | Como |
+|---|---|
+| **UI** | Botão **+ Nova demanda** |
+| **Terminal** | `dark-factory demanda "título" --texto "..."` ou `--arquivo pedido.md`; prioridade opcional com `--prioridade alta` |
+| **Arquivo** | Solte um `.md` em `demandas/entrada/` da fábrica |
+| **Chat** | Converse com o Supervisor pela UI ou com `dark-factory chat Supervisor` |
+| **Seu Claude Code** | Ferramenta `registrar_demanda` do MCP de administração |
+
+A fábrica em execução recolhe as demandas novas, entrega ao Supervisor e as move para `demandas/aceitas/`.
+
+## Personas e agentes-base
+
+Uma **persona** é um agente-base com identidade:
 
 ```
-FACTORY.md  personas/<uuid>-<nome>/{PERSONA,MEMORIA,TAREFAS}.md  agentes/  specs/<SPEC>/tarefas/{todo,doing,block,done}/
-adr/  notes/  knowledgebase/  demandas/{entrada,aceitas}/
-repo/ (clone bare do alvo)   worktrees/<spec>/<persona>/   .runtime/  ← fora do git da fábrica
+persona = agente-base (.md) + nome + função + provedor/modelo + skills + MCPs + chefe + memória
 ```
+
+O **agente-base** é um `.md` com as instruções do papel, como os agentes do Claude Code. Ele pode vir:
+
+- de `agentes/` da fábrica;
+- de um catálogo externo (`--catalogo`);
+- de um caminho direto para um `.md`.
+
+Um mesmo agente-base pode servir a várias personas. A UI avisa quando você edita um agente compartilhado e
+oferece duplicá-lo só para aquela persona.
+
+**Pelo terminal**
+
+```bash
+dark-factory persona list
+dark-factory persona new Diego \
+  --funcao "Engenheiro de Dados" \
+  --agente python-developer \
+  --chefe Supervisor \
+  --provedor claude --modelo claude-haiku-5-5 \
+  --skill python --skill design-patterns \
+  --mcp context7 \
+  --contexto 120000
+dark-factory persona edit Diego --contexto 80000 --pode-criar
+dark-factory persona disable Diego          # a memória e os arquivos ficam
+
+dark-factory agente list                    # agentes-base e quem usa cada um
+dark-factory agente show python-developer
+dark-factory agente edit python-developer   # abre no $EDITOR
+```
+
+Para criar uma persona no Cursor, basta trocar o provedor:
+
+```bash
+dark-factory persona new Caio --funcao "Desenvolvedor Python" --agente python-developer \
+  --chefe Supervisor --provedor cursor --modelo composer-2.5
+```
+
+**Pela própria hierarquia:** uma persona com "pode contratar" cria subordinados com `criar_persona`, e o chefe
+ajusta as habilidades da equipe com `designar_habilidades`.
+
+## A interface no navegador
+
+O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serve`:
+
+| Visão | O que mostra |
+|---|---|
+| **Fábrica** | Visão geral: custo total e specs em andamento. Pausar e retomar ficam no topo de todas as telas. |
+| **Specs** | Kanban das tarefas (todo, doing, block, done) de cada spec, com o status do PR |
+| **Execução** | A árvore hierárquica ao vivo: quem está trabalhando, em qual tarefa, há quanto tempo, tokens, custo e uso do contexto |
+| **Equipe** | Personas com função, chefe, provedor e modelo, skills e MCPs, e a memória de cada uma (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). A criação e a edição de personas ficam na CLI e no MCP de administração. |
+| **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |
+| **Arquivos** | Navegação pelos `.md` da fábrica: specs, ADRs, notas, knowledgebase, memórias |
+| **Chat** | Clique numa persona para abrir o chat dela numa nova aba; a mensagem entra na sessão dela |
+
+Tudo atualiza em tempo real por Server-Sent Events.
+
+## Ferramentas das personas (MCP da fábrica)
+
+Cada sessão recebe o MCP da fábrica com um token próprio. As ferramentas respeitam a hierarquia: só o chefe
+delega, integra e devolve, e só o responsável pela tarefa reporta a conclusão.
+
+| Grupo | Ferramentas |
+|---|---|
+| Equipe | `ver_minha_equipe`, `mandar_mensagem`, `criar_persona`, `designar_habilidades` |
+| Specs e tarefas | `criar_spec`, `ver_spec`, `criar_tarefa`, `ver_tarefa`, `delegar_tarefa` |
+| Execução | `iniciar_tarefa`, `reportar_conclusao`, `bloquear_tarefa`, `desbloquear_tarefa`, `devolver_tarefa` |
+| Git | `integrar_tarefa`, `concluir_integracao` (depois de resolver um conflito) |
+| Revisão | `revisar_pr` |
+| Conhecimento | `registrar_aprendizado`, `escrever_nota`, `escrever_adr`, `registrar_handoff` |
+
+Quando uma regra impede uma ação, a persona recebe o motivo (por exemplo, "Diego não é seu subordinado
+direto") e corrige o rumo.
+
+## Administrar conversando (MCP de administração)
+
+Gerencie fábricas, personas, agentes e demandas conversando com o seu Claude Code:
+
+```bash
+dark-factory chat --admin       # abre o Claude Code já conectado ao MCP de administração
+```
+
+Ou registre o MCP uma vez e use-o em qualquer sessão:
+
+```bash
+dark-factory admin-token        # imprime o comando `claude mcp add --transport http dark-factory-admin ...`
+```
+
+Com o MCP registrado, basta pedir algo como: *"crie uma persona QA chamada Lia abaixo do Supervisor, no
+Haiku, com o agente tdd-specialist"*.
+
+Ferramentas disponíveis:
+
+- Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica`
+- Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
+- Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
+- Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`
+
+## Configuração da fábrica
+
+A configuração fica no frontmatter do `FACTORY.md`, na raiz da fábrica:
+
+```yaml
+nome: Alfa
+repo_alvo: git@github.com:voce/seu-app.git
+branch_base: main
+host: auto                 # auto | github | azure_devops | local
+supervisor: <uuid>
+revisor_pr: <uuid>
+catalogos_agentes:
+  - { provedor: claude, caminho: ~/.claude/agents }
+compactacao_pct: 80        # % da janela que dispara o handoff e a renovação
+paralelismo_max: 6         # sessões trabalhando ao mesmo tempo
+teto_gasto_usd: 20         # pausa ao atingir; null = sem teto
+precos_usd_por_mtok:       # opcional: US$ por milhão de tokens, para modelos sem preço embutido (valores ilustrativos)
+  composer-2.5: { entrada: 1.25, saida: 10, cache: 0.125 }
+mcps_disponiveis:          # catálogo que os chefes podem designar
+  context7: { type: http, url: https://mcp.context7.com/mcp }
+skills_disponiveis: [python, tdd, sql]   # vazio = livres
+```
+
+`DARK_FACTORY_HOME` (padrão `~/.dark_factory`) guarda o registro das fábricas desta máquina e o token do MCP
+de administração.
+
+## Estrutura de uma fábrica
+
+```
+alfa/
+├── FACTORY.md                               configuração
+├── personas/<uuid>-<nome>/
+│   ├── PERSONA.md                           quem é, função, provedor, modelo, chefe, skills, MCPs
+│   ├── MEMORIA.md                           aprendizados
+│   └── TAREFAS.md                           histórico do que já fez
+├── agentes/                                 agentes-base (.md)
+├── specs/spec-001-<titulo>/
+│   ├── SPEC.md
+│   └── tarefas/{todo,doing,block,done}/T-01-<titulo>.md
+├── adr/  notes/  knowledgebase/
+├── demandas/{entrada,aceitas}/
+│
+├── repo/                    clone bare do repositório alvo        ┐
+├── worktrees/<spec>/<persona>/  um worktree por persona e spec    │ fora do git
+└── .runtime/                caixas de mensagens, sessões, traces  │ da fábrica
+                             e PRs locais                          ┘
+```
+
+Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: iniciada por Diego`,
+`persona: contrata Caio`...), então a história inteira da equipe fica auditável com `git log`.
+
+## Provedores e hosts de PR
+
+**Provedores de sessão**
+
+| Provedor | Como roda | Contexto e custo |
+|---|---|---|
+| **Claude Code** | Processo vivo em modo headless (`stream-json` pelo stdin), retomável com `--resume` | Janela medida a cada turno; renovação automática por handoff; custo em US$ informado pelo próprio Claude Code |
+| **Cursor** | Um processo `agent -p` por turno, com `--resume` | O Cursor administra a própria janela; custo US$ 0 (assinatura) ou estimado por `precos_usd_por_mtok` |
+
+**Hosts de PR** (`host: auto` escolhe pelo remoto do alvo)
+
+| Host | Como |
+|---|---|
+| GitHub | `gh pr create` e `gh pr merge`. Como o GitHub não deixa aprovar o próprio PR, a revisão do agente vira comentário. |
+| Azure DevOps | `az repos pr`. Políticas de branch podem deixar a spec em `aguardando_politica`. |
+| Local | Sem remoto: o PR é um registro em `.runtime/prs/` e o merge é um fast-forward da branch base. |
+
+## Segurança
+
+- Tudo escuta só em `127.0.0.1`.
+- Cada sessão recebe um token próprio para o MCP da fábrica, revogado quando a sessão termina. O MCP de
+  administração usa um token separado, guardado com permissão `0600` e comparado em tempo constante.
+- As personas rodam com permissões amplas, sem pedir confirmação a cada comando, que é o que permite
+  trabalhar sem supervisão. **Use em repositórios e máquinas em que você confia** e defina um teto de gasto.
+- O conteúdo exibido na UI é sempre escapado, incluindo títulos e mensagens vindos dos agentes.
+
+## Limitações conhecidas
+
+- **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
+- **Skills** por persona são declarativas: entram no contexto dela, sem ativar skills reais do Claude Code.
+- **MCPs designados** valem a partir da próxima sessão do subordinado; a sessão em andamento não é reiniciada.
+- **Cursor:** as chamadas às ferramentas MCP não aparecem no chat da persona, porque o CLI não as emite no
+  stream.
 
 ## Desenvolvimento
 
 ```bash
 uv sync
-uv run pytest -q && uv run ruff check src tests && uv run mypy
+uv run pytest -q                 # unitários, integração e E2E
+uv run ruff check src tests
+uv run mypy                      # strict
 ```
 
-Os testes E2E usam um `FakeAdapter` roteirizado: da demanda até o PR mergeado, sem gastar tokens.
+Os testes E2E usam um `FakeAdapter` roteirizado que percorre o fluxo inteiro, da demanda ao PR mergeado,
+contra repositórios git reais em pastas temporárias, sem gastar tokens.
+
+```
+src/dark_factory/
+├── domain/        modelos e máquinas de estado
+├── store/         estado em .md + frontmatter, registro de fábricas
+├── git_svc/       clone bare, worktrees, integração com squash
+├── catalog/       agentes-base
+├── prompting/     composição do contexto de cada sessão
+├── providers/     adaptadores Claude, Cursor e Fake
+├── mcp_server/    MCP da fábrica (ferramentas das personas)
+├── orchestrator/  sessões, caixas de mensagens, agendador, freios, fluxo da spec
+├── host_svc/      GitHub, Azure DevOps e local
+├── telemetry/     traces, tokens e custo
+├── admin/         criação de fábricas, MCP de administração
+├── api/           REST + SSE
+├── ui/            interface web (HTML, CSS e JS, sem build)
+└── cli.py         comando dark-factory
+```
+
+Contribuições são bem-vindas: abra uma issue ou um PR.
+
+## Licença
+
+[MIT](LICENSE) © 2026 Diego Ferrarini. Use, modifique e redistribua à vontade.
