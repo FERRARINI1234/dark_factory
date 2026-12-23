@@ -63,6 +63,7 @@ class Orquestrador:
             eventos,
             lambda u: agendador_ref[0].ao_ficar_ociosa(u),
             mailbox.entregar,
+            lambda: freios.pausada or (freios.teto_usd is not None and telemetria.custo_total >= freios.teto_usd),
         )
         agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos)
         agendador_ref.append(agendador)

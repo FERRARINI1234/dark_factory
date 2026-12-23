@@ -137,3 +137,32 @@ async def test_persona_travada_continua_travada_depois_de_reiniciar(
     await cena.orq.parar()
     outro = montar_cena(store, {"Diego": responde_ok, "Sofia": responde_ok}).orq
     assert outro.supervisor.travada(DIEGO) and outro.telemetria.personas[DIEGO].status == "travada"
+
+
+async def test_fabrica_pausada_nao_reabre_a_sessao_que_caiu_e_retoma_ao_voltar(
+    store: FactoryStore, montar_cena: MontarCena
+) -> None:
+    """Reabrir sessão é gastar: com a fábrica pausada, a retomada espera. Ao retomar a fábrica, a persona
+    volta na mesma sessão, com o aviso de queda e a última entrada."""
+    caiu = {"sim": False}
+
+    async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
+        if not caiu["sim"]:
+            caiu["sim"] = True
+            orq.pausar()  # o dono pausa enquanto o turno roda; em seguida o provedor cai
+            return [cair(137)]
+        return [AdapterEvent("texto", {"texto": "voltei"})]
+
+    cena = montar_cena(store, {"Diego": diego, "Sofia": responde_ok})
+    orq, criados = cena.orq, cena.sessoes
+    _para_diego(orq, "trabalhe na T-01")
+    await cena.esperar_ocioso()
+    assert len(criados["Diego"]) == 1, "pausada, a fábrica não pode reabrir a sessão"
+    assert not orq.supervisor.travada(DIEGO)
+
+    orq.retomar()
+    await cena.esperar_quieto()
+    assert len(criados["Diego"]) == 2
+    segunda = criados["Diego"][1]
+    assert segunda.retomou_de == criados["Diego"][0].sessao_id
+    assert any(AVISO_QUEDA in m and "trabalhe na T-01" in m for m in segunda.recebidas)

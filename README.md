@@ -470,6 +470,9 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
 ## Limitações conhecidas
 
 - **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
+- **Sistemas:** feito e testado no Linux (inclusive WSL). No macOS deve funcionar, porque o encerramento de
+  processos usa grupos POSIX, mas a limpeza de sessões órfãs e a conferência de processos leem `/proc` e
+  não rodam lá. No Windows, use o WSL.
 - **Sandbox parcial:** a lista de comandos negados bloqueia o que está nela, mas as personas ainda rodam com
   as permissões do seu usuário (podem ler e escrever fora do worktree, e um comando pode ser escrito de
   outra forma). Isolamento real, com container por sessão, é um próximo passo.
@@ -489,7 +492,9 @@ uv run ruff check src tests
 uv run mypy                      # strict
 ```
 
-O mesmo trio roda no GitHub Actions a cada push e PR (`.github/workflows/ci.yml`).
+O mesmo trio roda no GitHub Actions a cada push e PR (`.github/workflows/ci.yml`). Cada camada roda
+sozinha com `uv run pytest -m unit`, `-m integration` ou `-m e2e`. O [`tests/README.md`](tests/README.md)
+explica a organização da suíte, os helpers e como escrever um teste novo.
 
 Os testes E2E usam um `FakeAdapter` roteirizado, que também simula turnos pendurados e provedores que caem,
 e percorrem o fluxo inteiro contra repositórios git reais em pastas temporárias, sem gastar tokens. O de

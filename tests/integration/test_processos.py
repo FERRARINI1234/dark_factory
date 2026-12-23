@@ -8,6 +8,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -61,7 +62,8 @@ class Processos:
 
     def serve_de_mentira(self) -> subprocess.Popen[str]:
         """Um processo vivo qualquer para fazer o papel do `serve` registrado em serve.json."""
-        return self.iniciar("sleep", "60")
+        # "serve" na linha de comando: o registro confere que o pid ainda é um serve
+        return self.iniciar(sys.executable, "-c", "import time; time.sleep(60)", "dark-factory", "serve")
 
     def sessao_solta(self, runtime: Path, persona: str, env_persona: str) -> tuple[subprocess.Popen[str], int]:
         """Uma "sessão" de provedor que sobreviveu ao serve: shell em grupo próprio com um filho.
@@ -166,3 +168,18 @@ def test_cli_stop_derruba_o_serve_no_ar(fabrica: FactoryStore, serve_no_ar: subp
 
 def test_cli_stop_sem_serve_avisa_que_nao_esta_no_ar(fabrica: FactoryStore) -> None:
     assert "não está no ar" in CliRunner().invoke(app, ["stop", "-f", str(fabrica.raiz)]).output
+
+
+@pytest.mark.linux
+def test_serve_json_com_pid_reaproveitado_por_outro_processo_nao_conta(tmp_path: Path, processos: Processos) -> None:
+    """O serve morreu com kill -9 e o pid passou a outro programa: stop não pode matar esse programa."""
+    alheio = processos.iniciar("sleep", "60")
+    (tmp_path / "serve.json").write_text(json.dumps({"pid": alheio.pid, "porta": 7999}))
+    assert RegistroServe(tmp_path).ativo() is None
+    assert not RegistroServe(tmp_path).parar(prazo_s=1)
+    assert alheio.poll() is None
+
+
+def test_remover_tolera_serve_json_corrompido(tmp_path: Path) -> None:
+    (tmp_path / "serve.json").write_text("{quebrado")
+    RegistroServe(tmp_path).remover()
