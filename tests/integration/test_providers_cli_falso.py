@@ -5,8 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from dark_factory.providers.cursor import CursorAdapter
 from tests.support.sessao import cli_falso, sessao_spec
+
+pytestmark = pytest.mark.posix
 
 FIX = Path(__file__).parent.parent / "fixtures" / "streams"
 

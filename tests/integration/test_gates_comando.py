@@ -5,8 +5,12 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import pytest
+
 from dark_factory.domain.models import Gate
 from dark_factory.quality.gates import LIMITE_FINAL, Gates
+
+pytestmark = pytest.mark.posix
 
 
 async def test_gate_que_passa_grava_o_log_na_pasta_da_spec(tmp_path: Path) -> None:

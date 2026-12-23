@@ -8,7 +8,6 @@ import json
 import os
 import signal
 import subprocess
-import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -22,6 +21,8 @@ from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_
 from dark_factory.providers.base import VARIAVEL_PERSONA, encerrar_processo, iniciar_processo
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.sessao import sessao_spec
+
+pytestmark = pytest.mark.posix
 
 PAI_COM_FILHO = "sleep 60 & echo $!; wait"
 
@@ -97,7 +98,7 @@ async def test_encerrar_processo_mata_o_grupo_inteiro_inclusive_os_filhos(tmp_pa
     assert _morreu(filho)
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="usa /proc")
+@pytest.mark.linux
 def test_sessoes_orfas_da_persona_sao_encerradas_e_processos_alheios_nao(tmp_path: Path, processos: Processos) -> None:
     """A sessão "alheia" tem pid registrado mas não tem a marca da persona no ambiente: o pid foi reaproveitado."""
     runtime = tmp_path / ".runtime"
