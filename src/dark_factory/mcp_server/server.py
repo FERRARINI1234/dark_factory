@@ -116,9 +116,11 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         return f.mandar_mensagem(quem(ctx), para, texto, urgente)
 
     @mcp.tool()
-    async def iniciar_tarefa(spec_id: str, tarefa_id: str, ctx: Context) -> str:
-        """Move sua tarefa para doing e prepara seu worktree a partir da integração atual."""
-        return await f.iniciar_tarefa(quem(ctx), spec_id, tarefa_id)
+    async def iniciar_tarefa(spec_id: str, tarefa_id: str, ctx: Context, trabalho_existente: str | None = None) -> str:
+        """Move sua tarefa para doing e prepara seu worktree a partir da integração atual. Chame ANTES de editar.
+        Se o worktree tiver trabalho não integrado, a chamada é recusada e lista o que há; repita com
+        trabalho_existente='manter' (usar esse trabalho) ou 'descartar' (recomeçar da integração)."""
+        return await f.iniciar_tarefa(quem(ctx), spec_id, tarefa_id, trabalho_existente)
 
     @mcp.tool()
     def reportar_conclusao(spec_id: str, tarefa_id: str, resumo: str, ctx: Context) -> str:

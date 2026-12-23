@@ -250,7 +250,11 @@ class FerramentasFabrica:
         self._enviar(ch, destino, TipoMensagem.MENSAGEM, texto, urgente=urgente)
         return f"Mensagem enviada a {destino.nome}."
 
-    async def iniciar_tarefa(self, ch: Persona, spec_id: str, tarefa_id: str) -> str:
+    async def iniciar_tarefa(
+        self, ch: Persona, spec_id: str, tarefa_id: str, trabalho_existente: str | None = None
+    ) -> str:
+        if trabalho_existente not in (None, "manter", "descartar"):
+            raise Recusa("trabalho_existente deve ser 'manter' ou 'descartar'.")
         t = self._tarefa(spec_id, tarefa_id)
         if t.responsavel != ch.uuid:
             raise Recusa(f"{tarefa_id} não é sua.")
@@ -261,13 +265,25 @@ class FerramentasFabrica:
         if await self.worktrees.rebase_em_andamento(spec_id):
             raise Recusa(f"A {spec_id} está sincronizando com a base; aguarde o Supervisor concluir.")
         retomando = t.status is StatusTarefa.DOING
+        if t.status is StatusTarefa.TODO and trabalho_existente is None:
+            pendente = await self.integracao.trabalho_pendente(spec_id, _nome_wt(ch))
+            if pendente:
+                pasta = self.worktrees.pasta(spec_id, _nome_wt(ch))
+                lista = "\n".join(f"- {x}" for x in pendente[:20])
+                raise Recusa(
+                    f"Seu worktree {pasta} tem trabalho que ainda não foi integrado:\n{lista}\n\n"
+                    f"Nada foi apagado. Chame iniciar_tarefa de novo com trabalho_existente='manter' para usar esse "
+                    "trabalho nesta tarefa, ou 'descartar' para recomeçar da integração atual. Da próxima vez, chame "
+                    "iniciar_tarefa antes de editar arquivos."
+                )
         if t.status is StatusTarefa.TODO:
             self._salvar_tarefa(replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}")
         elif not retomando:
             raise Recusa(f"{tarefa_id} está em {t.status.value}.")
         base = self.store.carregar_fabrica().branch_base
         # tarefa devolvida ou retomada: o trabalho já feito no worktree fica
-        pasta = await self.integracao.preparar_executor(spec_id, base, _nome_wt(ch), manter=retomando)
+        manter = retomando or trabalho_existente == "manter"
+        pasta = await self.integracao.preparar_executor(spec_id, base, _nome_wt(ch), manter=manter)
         await self.fluxo.apos_mudanca_de_tarefa(spec_id)
         branch = self.worktrees.branch(spec_id, _nome_wt(ch))
         return f"Tarefa {tarefa_id} em andamento. Trabalhe em: {pasta} (branch {branch})."
