@@ -632,7 +632,7 @@ Every state change becomes a commit in the factory's git (`SPEC-001/T-01: inicia
 ## Known limitations
 
 - **Alpha status:** the API, the file format and the CLI may still change.
-- **Systems:** Linux (including WSL) and macOS, both tested in CI. On Windows, use WSL.
+- **Systems:** Linux (including WSL) and macOS. CI runs Linux on every PR and macOS weekly. On Windows, use WSL.
 - **Isolation:** at the `regras` (rules) level (the default), file tools are confined to the persona's folder,
   but a shell command can still read outside it by another route. The `sandbox` level closes that with the
   operating system's sandbox; at that level, Cursor still stays at `regras`. The network is not isolated. Details in

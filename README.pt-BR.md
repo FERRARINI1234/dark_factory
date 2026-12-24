@@ -630,7 +630,7 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
 ## Limitações conhecidas
 
 - **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
-- **Sistemas:** Linux (inclusive WSL) e macOS, os dois testados no CI. No Windows, use o WSL.
+- **Sistemas:** Linux (inclusive WSL) e macOS. O CI roda o Linux em todo PR e o macOS toda semana. No Windows, use o WSL.
 - **Isolamento:** no nível `regras` (o padrão), as ferramentas de arquivo ficam presas à pasta da persona,
   mas um comando de shell ainda pode ler fora dela por outro caminho. O nível `sandbox` fecha isso com o
   sandbox do sistema; nele, o Cursor ainda fica em `regras`. A rede não é isolada. Detalhes em
