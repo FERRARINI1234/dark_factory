@@ -607,6 +607,11 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
 
 ## Desenvolvimento
 
+Para contribuir, veja o [`CONTRIBUTING.md`](CONTRIBUTING.md) (em inglês): setup, gates, convenções e smoke real.
+A arquitetura cabe numa página em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), e
+[`docs/NEW_PROVIDER.md`](docs/NEW_PROVIDER.md) mostra como acrescentar um provedor. Problemas de segurança vão
+pelo reporte privado descrito no [`SECURITY.md`](SECURITY.md).
+
 ```bash
 uv sync
 uv run pytest -q                 # unitários, integração e E2E
