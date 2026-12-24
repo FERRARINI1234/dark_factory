@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
+from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers import claude
 from dark_factory.providers.base import AdapterEvent
 from dark_factory.providers.claude import ClaudeAdapter
@@ -60,3 +62,11 @@ def test_comandos_negados_viram_regras_deny_do_bash_com_e_sem_argumentos(tmp_pat
 
 def test_sem_comandos_negados_nao_passa_settings(tmp_path: Path) -> None:
     assert "--settings" not in ClaudeAdapter().argumentos(sessao_spec(tmp_path), "mcp.json")
+
+
+def test_fronteira_ativa_vira_settings_com_leitura_presa_ao_worktree(tmp_path: Path) -> None:
+    limites = Fronteira(Nivel.REGRAS, tmp_path, tmp_path / "tmp", (tmp_path / "segredo",))
+    args = ClaudeAdapter().argumentos(replace(sessao_spec(tmp_path), fronteira=limites), "mcp.json")
+    settings = json.loads(args[args.index("--settings") + 1])
+    assert settings["permissions"]["blockReadsOutsideWorkingDirectories"] is True
+    assert f"Read(/{tmp_path / 'segredo'}/**)" in settings["permissions"]["deny"]

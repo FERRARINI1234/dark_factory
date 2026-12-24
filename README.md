@@ -454,8 +454,10 @@ gates:                     # opcional, mas recomendado
   timeout_s: 600
   integracao: true         # antes de cada commit de tarefa
   merge: true              # depois da sincronização com a base, antes do PR e do merge
+isolamento: regras         # nenhum | regras | sandbox (ver docs/ISOLATION.md)
 sandbox:
   negar: [dark-factory, sudo, git push, git rebase, git worktree]   # comandos de shell negados às personas
+  leitura_negada: [~/clientes]   # caminhos extras que nenhuma persona lê (além de ~/.ssh, ~/.aws, .env...)
 timeout_turno_s: 1800      # turno acima disso recebe pedido de status; o dobro sem resposta trava a persona
 retries_provedor: [10, 60, 300]   # espera (s) antes de cada retomada quando o provedor cai
 ```
@@ -484,7 +486,7 @@ alfa/
 ├── demandas/{entrada,aceitas}/
 │
 ├── repo/                    clone bare do repositório alvo        ┐
-├── worktrees/<spec>/<persona>/  um worktree por persona e spec    │ fora do git
+├── worktrees/<persona>/<spec>/  um worktree por persona e spec    │ fora do git
 └── .runtime/                caixas de mensagens, sessões (com o   │ da fábrica
                              estado.json de cada uma), traces,     │
                              logs dos gates e PRs locais           ┘
@@ -532,9 +534,10 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
 
 - **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
 - **Sistemas:** Linux (inclusive WSL) e macOS, os dois testados no CI. No Windows, use o WSL.
-- **Sandbox parcial:** a lista de comandos negados bloqueia o que está nela, mas as personas ainda rodam com
-  as permissões do seu usuário (podem ler e escrever fora do worktree, e um comando pode ser escrito de
-  outra forma). Isolamento real, com container por sessão, é um próximo passo.
+- **Isolamento:** no nível `regras` (o padrão), as ferramentas de arquivo ficam presas à pasta da persona,
+  mas um comando de shell ainda pode ler fora dela por outro caminho. O nível `sandbox` fecha isso com o
+  sandbox do sistema; nele, o Cursor ainda fica em `regras`. A rede não é isolada. Detalhes em
+  [docs/ISOLATION.md](docs/ISOLATION.md).
 - **Versões dos CLIs:** validado com Claude Code 2.1.x e Cursor CLI 2026.12.x. O `doctor` avisa quando a
   versão instalada é outra, porque o formato do stream pode mudar.
 - **Skills** por persona são declarativas: entram no contexto dela, sem ativar skills reais do Claude Code.

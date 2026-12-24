@@ -10,7 +10,8 @@ from typing import Any
 from uuid import uuid4
 
 from dark_factory.catalog.agents import Catalogo
-from dark_factory.domain.models import Mensagem, Persona, TipoMensagem
+from dark_factory.domain.models import Mensagem, Persona, TipoMensagem, nome_do_worktree
+from dark_factory.isolamento import Nivel, fronteira, nivel_efetivo, temporario_de
 from dark_factory.mcp_server.server import Tokens
 from dark_factory.orchestrator.context_guard import RETOMADA, GuardaContexto
 from dark_factory.orchestrator.events import EventBus
@@ -127,15 +128,33 @@ class SupervisorSessoes:
         )
         arq_contexto = dir_sessao / "contexto.md"
         arq_contexto.write_text(contexto, encoding="utf-8")
-        cwd = self.store.raiz / "worktrees"
-        cwd.mkdir(exist_ok=True)
+        cwd = self.store.raiz / "worktrees" / nome_do_worktree(persona)
+        cwd.mkdir(parents=True, exist_ok=True)
+        temporario = temporario_de(persona.uuid)
+        commitada = self.store.carregar_fabrica_commitada()
+        limites = fronteira(
+            nivel_efetivo(Nivel(commitada.isolamento), persona.provedor.value),
+            self.store.raiz,
+            cwd,
+            temporario,
+            commitada.sandbox.leitura_negada,
+        )
         token = self.tokens.emitir(persona.uuid)
         servidores: dict[str, dict[str, Any]] = {
             nome: fabrica.mcps_disponiveis[nome] for nome in persona.mcps if nome in fabrica.mcps_disponiveis
         }
         servidores["dark-factory"] = {"type": "http", "url": f"{self.url_mcp}/{token}"}
-        negar = self.store.carregar_fabrica_commitada().sandbox.negar
-        return SessaoSpec(persona.uuid, cwd, persona.modelo, arq_contexto, dir_sessao, servidores, retomar_id, negar)
+        return SessaoSpec(
+            persona.uuid,
+            cwd,
+            persona.modelo,
+            arq_contexto,
+            dir_sessao,
+            servidores,
+            retomar_id,
+            commitada.sandbox.negar,
+            limites,
+        )
 
     async def _iniciar(
         self, persona: Persona, mensagem: str, handoff: str | None = None, retomar_id: str | None = None

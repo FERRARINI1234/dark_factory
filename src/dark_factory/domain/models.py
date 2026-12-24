@@ -67,6 +67,11 @@ class Persona:
         return f"{self.uuid}-{slugify(self.nome)}"
 
 
+def nome_do_worktree(p: Persona) -> str:
+    """Nome da pasta de worktrees e das branches da persona: primeiro nome + prefixo do UUID (único e legível)."""
+    return f"{slugify(p.nome).split('-')[0]}-{p.uuid[:8]}"
+
+
 @dataclass(frozen=True, slots=True)
 class CatalogoAgentes:
     provedor: Provedor
@@ -88,9 +93,10 @@ NEGAR_PADRAO = ("dark-factory", "sudo", "git push", "git rebase", "git worktree"
 
 @dataclass(frozen=True, slots=True)
 class Sandbox:
-    """Comandos de shell que as sessões das personas não podem rodar (regras de permissão do próprio CLI)."""
+    """Comandos de shell negados às personas e caminhos extras que elas não leem (além dos de sempre)."""
 
     negar: tuple[str, ...] = NEGAR_PADRAO
+    leitura_negada: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +118,8 @@ class Fabrica:
     skills_disponiveis: tuple[str, ...] = ()
     gates: Gate | None = None
     sandbox: Sandbox = Sandbox()
+    isolamento: str = "regras"
+    """nenhum | regras | sandbox (ver docs/ISOLATION.md)."""
     timeout_turno_s: int = 1800
     retries_provedor: tuple[float, ...] = (10, 60, 300)
     limite_memoria_linhas: int = 200

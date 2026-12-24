@@ -155,7 +155,7 @@ const telas = {
     document.title = "Chat · " + p.nome;
     app.innerHTML = `<div class="chat" style="margin:-22px"><aside><h2>${esc(p.nome)}</h2><div class="mut">${esc(p.funcao)}</div>
       <div class="kv"><span>Provedor</span><span>${esc(p.provedor)} · ${esc(p.modelo)}</span><span>Agente-base</span><span>${esc(p.agente_base)}</span>
-      <span>Chefe</span><span>${esc(nomeDe(p.superior))}</span><span>Status</span><span id="ch-st">${esc(rotuloStatus(p.estado?.status))}</span></div>
+      <span>Chefe</span><span>${esc(nomeDe(p.superior))}</span><span>Status</span><span id="ch-st">${esc(rotuloStatus(p.estado?.status))}</span><span>Isolamento</span><span>${esc(p.isolamento || "")}</span></div>
       ${p.estado?.status === "travada" ? '<button class="btn danger" id="bt-retomar">Retomar persona</button>' : ""}
       <label class="check"><input type="checkbox" id="urg"> Urgente (interrompe o turno atual)</label></aside>
       <div><div class="msgs" id="msgs"></div><div class="compose"><input id="inp" placeholder="Fale com ${esc(p.nome)}: sua mensagem entra na sessão como intervenção">

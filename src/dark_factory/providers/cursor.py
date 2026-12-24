@@ -5,6 +5,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
+from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.base import (
     AdapterEvent,
     FilaDeEventos,
@@ -109,6 +110,8 @@ class CursorAdapter:
             "--add-dir",
             str(spec.cwd),
         ]
+        if spec.fronteira is not None and spec.fronteira.nivel is Nivel.SANDBOX:
+            args += ["--sandbox", "enabled"]
         if self._sessao_id:
             args += ["--resume", self._sessao_id]
         return [*args, mensagem]
@@ -119,8 +122,8 @@ class CursorAdapter:
         arq = pasta / "mcp.json"
         arq.write_text(json.dumps({"mcpServers": spec.mcp_servers}, indent=2), encoding="utf-8")
         arq.chmod(0o600)
-        negar = [f"Shell({c})" for c in spec.negar_comandos]
-        (pasta / "cli.json").write_text(json.dumps({"permissions": {"allow": [], "deny": negar}}, indent=2))
+        fronteira = spec.fronteira or Fronteira(Nivel.NENHUM, spec.cwd, spec.dir_runtime, ())
+        (pasta / "cli.json").write_text(json.dumps(fronteira.regras_cursor(spec.negar_comandos), indent=2))
 
     async def start(self, spec: SessaoSpec, primeira_mensagem: str) -> None:
         self._spec = spec

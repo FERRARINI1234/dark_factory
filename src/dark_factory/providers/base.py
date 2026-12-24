@@ -12,6 +12,8 @@ from typing import Any, Literal, Protocol
 
 import psutil
 
+from dark_factory.isolamento import Fronteira
+
 TipoEvento = Literal["sessao", "texto", "ferramenta", "uso", "fim_turno", "erro", "encerrada"]
 
 
@@ -36,6 +38,8 @@ class SessaoSpec:
     mcp_servers: dict[str, dict[str, Any]]
     retomar_id: str | None = None
     negar_comandos: tuple[str, ...] = ()
+    fronteira: Fronteira | None = None
+    """O que a sessão pode tocar; None = sem isolamento (só os comandos negados)."""
 
 
 VARIAVEL_PERSONA = "DARK_FACTORY_PERSONA"

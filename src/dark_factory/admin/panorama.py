@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from dark_factory.domain.models import Spec, StatusSpec, StatusTarefa
+from dark_factory.isolamento import Nivel, nivel_efetivo
 from dark_factory.orchestrator.ociosidade import tem_tarefa_aberta
 from dark_factory.orchestrator.session_state import EstadoSessoes
 from dark_factory.store.factory_store import FactoryStore
@@ -42,6 +43,7 @@ def panorama(store: FactoryStore, ao_vivo: AoVivo | None = None, todas_as_specs:
                 fazendo[t.responsavel] = f"{s.id}/{t.id} {t.titulo}"
 
     travadas = EstadoSessoes(store.runtime).travadas()
+    nivel = Nivel(store.carregar_fabrica_commitada().isolamento)
     linhas.append("\n## Equipe")
     nomes = {p.uuid: p.nome for p in store.listar_personas()}
     for p in store.listar_personas():
@@ -56,7 +58,7 @@ def panorama(store: FactoryStore, ao_vivo: AoVivo | None = None, todas_as_specs:
         chefe = f" · chefe {nomes.get(p.superior, '—')}" if p.superior else ""
         linhas.append(
             f"- {p.nome} ({p.funcao}{chefe}) · {p.provedor.value}/{p.modelo} · {estado}"
-            f" · {fazendo.get(p.uuid, 'sem tarefa')}"
+            f" · {fazendo.get(p.uuid, 'sem tarefa')} · isolamento {nivel_efetivo(nivel, p.provedor.value).value}"
         )
 
     visiveis = [s for s in specs if todas_as_specs or s.status not in ENCERRADAS]

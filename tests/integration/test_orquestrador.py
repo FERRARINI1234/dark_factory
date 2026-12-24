@@ -140,3 +140,15 @@ async def test_memoria_acima_do_limite_vem_com_pedido_de_consolidar_no_handoff(
     await cena.esperar_quieto()
     assert "consolide-a" in pedidos[0] and "reescrever_memoria" in pedidos[0]
     assert "tudo resumido numa linha" in store.ler_memoria(SOFIA) and "aprendizado 3" not in store.ler_memoria(SOFIA)
+
+
+async def test_sessao_roda_na_pasta_da_persona_com_a_fronteira_da_fabrica(
+    fabrica: FactoryStore, montar_cena: MontarCena
+) -> None:
+    cena = montar_cena(fabrica, padrao=calado)
+    demanda(cena.orq, "Demanda: x")
+    await cena.esperar_quieto()
+    spec = cena.especificacao("Sofia")
+    assert spec.cwd == fabrica.raiz / "worktrees" / "sofia-aaaaaaaa"
+    assert spec.fronteira is not None and spec.fronteira.nivel.value == "regras"
+    assert fabrica.raiz / ".runtime" in spec.fronteira.negados

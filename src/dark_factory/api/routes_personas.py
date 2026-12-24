@@ -10,6 +10,7 @@ from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.api.deps import orquestrador
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
+from dark_factory.isolamento import Nivel, nivel_efetivo
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store.codec import persona_para_meta
 from dark_factory.store.factory_store import NaoEncontrado, agora
@@ -51,7 +52,13 @@ class MensagemChat(BaseModel):
 def _persona_api(orq: Orquestrador, uuid_persona: str) -> dict[str, Any]:
     p = orq.store.obter_persona(uuid_persona)
     estado = orq.telemetria.foto().get(p.uuid, {})
-    return {**persona_para_meta(p), "quem_sou": p.quem_sou, "personalidade": p.personalidade, "estado": estado}
+    return {
+        **persona_para_meta(p),
+        "quem_sou": p.quem_sou,
+        "personalidade": p.personalidade,
+        "isolamento": nivel_efetivo(Nivel(orq.store.carregar_fabrica_commitada().isolamento), p.provedor.value).value,
+        "estado": estado,
+    }
 
 
 @router.get("/personas")

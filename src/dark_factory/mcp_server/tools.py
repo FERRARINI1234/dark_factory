@@ -11,14 +11,23 @@ from mcp.server.mcpserver.exceptions import ToolError
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.brain.ferramentas import FerramentasCerebro
 from dark_factory.catalog.agents import AgenteNaoEncontrado
-from dark_factory.domain.models import Mensagem, Persona, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem, slugify
+from dark_factory.domain.models import (
+    Mensagem,
+    Persona,
+    Spec,
+    StatusSpec,
+    StatusTarefa,
+    Tarefa,
+    TipoMensagem,
+    nome_do_worktree,
+)
 from dark_factory.domain.states import TransicaoInvalida
 from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao, Verificador
 from dark_factory.git_svc.worktrees import GitErro, Worktrees
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.orchestrator.ociosidade import protegidas, tem_tarefa_aberta
 from dark_factory.prompting.compose import habilidades_embutidas
-from dark_factory.quality.gates import Gates, ResultadoGate
+from dark_factory.quality.gates import Gates, ResultadoGate, isolamento_de
 from dark_factory.store.factory_store import SECOES_MEMORIA, FactoryStore, NaoEncontrado, agora
 
 SINCRONIZACAO = "sincronizacao"
@@ -66,7 +75,7 @@ class FerramentasFabrica:
         self.correio = correio
         self.fluxo = fluxo
         self.eventos = eventos
-        self.gates = gates or Gates(store.runtime, eventos)
+        self.gates = gates or Gates(store.runtime, eventos, isolamento_de(store))
         self.admin = AdminService(store)
         self.cerebro = FerramentasCerebro(store, eventos)
 
@@ -650,5 +659,4 @@ class FerramentasFabrica:
 
 
 def _nome_wt(p: Persona) -> str:
-    """Nome do worktree/branch da persona: primeiro nome + prefixo do UUID (único e legível)."""
-    return f"{slugify(p.nome).split('-')[0]}-{p.uuid[:8]}"
+    return nome_do_worktree(p)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
+from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.cursor import CursorAdapter, traduzir
 from tests.support.sessao import sessao_spec
 
@@ -47,3 +49,14 @@ def test_comandos_negados_vao_para_o_cli_json_da_sessao(tmp_path: Path) -> None:
     CursorAdapter()._escrever_mcp(sessao_spec(tmp_path, negar_comandos=("git push",)))
     cli = json.loads((tmp_path / "rt" / ".cursor" / "cli.json").read_text())
     assert cli["permissions"]["deny"] == ["Shell(git push)"]
+
+
+def test_fronteira_vai_para_o_cli_json_e_o_sandbox_so_no_nivel_sandbox(tmp_path: Path) -> None:
+    regras = replace(sessao_spec(tmp_path), fronteira=Fronteira(Nivel.REGRAS, tmp_path, tmp_path, (tmp_path / "x",)))
+    CursorAdapter()._escrever_mcp(regras)
+    deny = json.loads((tmp_path / "rt" / ".cursor" / "cli.json").read_text())["permissions"]["deny"]
+    assert f"Read({tmp_path / 'x'}/**)" in deny and f"Write({tmp_path / 'x'}/**)" in deny
+    assert "--sandbox" not in CursorAdapter().argumentos(regras, "oi")
+    sandbox = replace(regras, fronteira=Fronteira(Nivel.SANDBOX, tmp_path, tmp_path, ()))
+    args = CursorAdapter().argumentos(sandbox, "oi")
+    assert args[args.index("--sandbox") + 1] == "enabled"

@@ -82,7 +82,8 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "precos_usd_por_mtok": f.precos_usd_por_mtok,
         "mcps_disponiveis": f.mcps_disponiveis,
         "skills_disponiveis": list(f.skills_disponiveis),
-        "sandbox": {"negar": list(f.sandbox.negar)},
+        "sandbox": {"negar": list(f.sandbox.negar), "leitura_negada": list(f.sandbox.leitura_negada)},
+        "isolamento": f.isolamento,
         "timeout_turno_s": f.timeout_turno_s,
         "retries_provedor": list(f.retries_provedor),
         "limite_memoria_linhas": f.limite_memoria_linhas,
@@ -110,9 +111,13 @@ def _gate(bruto: Any) -> Gate | None:
 
 
 def _sandbox(bruto: Any) -> Sandbox:
-    if not isinstance(bruto, dict) or "negar" not in bruto:
+    if not isinstance(bruto, dict):
         return Sandbox()
-    return Sandbox(negar=tuple(str(c).strip() for c in bruto["negar"] or () if str(c).strip()))
+    negar = (
+        tuple(str(c).strip() for c in bruto["negar"] or () if str(c).strip()) if "negar" in bruto else Sandbox().negar
+    )
+    leitura = tuple(str(c).strip() for c in bruto.get("leitura_negada") or () if str(c).strip())
+    return Sandbox(negar=negar, leitura_negada=leitura)
 
 
 def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fabrica:
@@ -136,6 +141,7 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         skills_disponiveis=tuple(meta.get("skills_disponiveis") or ()),
         gates=_gate(meta.get("gates")),
         sandbox=_sandbox(meta.get("sandbox")),
+        isolamento=_isolamento(meta.get("isolamento", "regras")),
         timeout_turno_s=int(meta.get("timeout_turno_s", 1800)),
         retries_provedor=tuple(float(x) for x in meta.get("retries_provedor", (10, 60, 300))),
         limite_memoria_linhas=int(meta.get("limite_memoria_linhas", 200)),
@@ -262,3 +268,10 @@ def demanda_de_meta(arquivo: str, meta: dict[str, Any], texto: str) -> Demanda:
 
 def _opcional_float(valor: Any) -> float | None:
     return None if valor is None else float(valor)
+
+
+def _isolamento(valor: Any) -> str:
+    nivel = str(valor or "regras").strip().lower()
+    if nivel not in ("nenhum", "regras", "sandbox"):
+        raise ValueError(f"isolamento '{valor}' inválido: use nenhum, regras ou sandbox")
+    return nivel

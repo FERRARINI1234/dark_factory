@@ -15,7 +15,7 @@ from dark_factory.git_svc.worktrees import GitErro, Worktrees, git
 from dark_factory.host_svc.base import HostErro, HostPR, PedidoPR
 from dark_factory.mcp_server.tools import GATE_MERGE, SINCRONIZACAO, Correio
 from dark_factory.orchestrator.events import EventBus
-from dark_factory.quality.gates import Gates
+from dark_factory.quality.gates import Gates, isolamento_de
 from dark_factory.store.factory_store import FactoryStore, agora
 
 REMETENTE = "dark_factory"
@@ -37,7 +37,7 @@ class FluxoDeSpec:
         self.store = store
         self.worktrees = worktrees
         self.integracao = integracao or Integracao(worktrees)
-        self.gates = gates or Gates(store.runtime, eventos)
+        self.gates = gates or Gates(store.runtime, eventos, isolamento_de(store))
         self.host = host
         self.correio = correio
         self.eventos = eventos

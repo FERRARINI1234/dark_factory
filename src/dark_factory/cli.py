@@ -18,6 +18,14 @@ from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.cli_cerebro import cerebro_app
 from dark_factory.domain.models import CatalogoAgentes, Provedor
+from dark_factory.git_svc.worktrees import Worktrees
+from dark_factory.isolamento import (
+    IsolamentoIndisponivel,
+    Nivel,
+    exigir,
+    nivel_efetivo,
+    verificar_sandbox_disponivel,
+)
 from dark_factory.providers.base import VARIAVEL_PERSONA
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado
@@ -154,6 +162,13 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
         raise typer.Exit(1)
     if orfas := encerrar_sessoes_orfas(store.runtime):
         typer.echo(f"Encerradas {len(orfas)} sessões que sobraram de um serve anterior.")
+    try:
+        exigir(Nivel(store.carregar_fabrica_commitada().isolamento))
+    except IsolamentoIndisponivel as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1) from exc
+    if (store.raiz / "repo" / "HEAD").exists() and (movidos := asyncio.run(Worktrees(store.raiz).migrar_layout())):
+        typer.echo(f"{movidos} worktree(s) movidos para o layout por persona (worktrees/<persona>/<spec>).")
     orq = Orquestrador.montar(
         store,
         f"http://127.0.0.1:{porta}/mcp",
@@ -257,6 +272,8 @@ def doctor(fabrica: OpcFabrica = None) -> None:
         if aviso:
             typer.echo(aviso)
     typer.echo(f"{'✓' if caminho_token_admin().exists() else '✗'} token de administração ({caminho_token_admin()})")
+    sandbox = verificar_sandbox_disponivel()
+    typer.echo(f"{'✓' if sandbox is None else '·'} sandbox do sistema: {sandbox or 'disponível'}")
     lojas = [_fabrica(fabrica)] if fabrica else [FactoryStore(p) for p in registry.carregar().fabricas]
     for store in lojas:
         if not (store.raiz / "FACTORY.md").exists():
@@ -276,6 +293,17 @@ def doctor(fabrica: OpcFabrica = None) -> None:
         typer.echo(f"{'✓' if not problemas else '✗'} {f.nome}: {', '.join(problemas) or 'ok'}")
         if f.gates is None:
             typer.echo(f"· {f.nome}: sem gate; integrações e merges não são verificados (gates no FACTORY.md)")
+        nivel = Nivel(f.isolamento)
+        typer.echo(f"{'✓' if nivel is not Nivel.NENHUM else '!'} {f.nome}: isolamento {nivel.value}")
+        if nivel is Nivel.SANDBOX and sandbox:
+            typer.echo(f"✗ {f.nome}: isolamento 'sandbox' sem sandbox do sistema; a fábrica não sobe ({sandbox})")
+            problemas.append("sandbox indisponível")
+        for p in store.listar_personas():
+            efetivo = nivel_efetivo(nivel, p.provedor.value)
+            if p.ativo and efetivo is not nivel:
+                typer.echo(
+                    f"· {f.nome}: {p.nome} ({p.provedor.value}) fica em '{efetivo.value}' (ver docs/ISOLATION.md)"
+                )
         if store.fabrica_alterada_fora():
             typer.echo(f"! {f.nome}: FACTORY.md tem mudança não commitada; a fábrica usa a versão commitada")
         ok = ok and not problemas
