@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
-from dark_factory.api.app import criar_app
+from dark_factory.admin.fabricas import token_admin
+from dark_factory.admin.mcp_admin import criar_mcp_admin
+from dark_factory.api.app import com_mcp, criar_app
+from dark_factory.cli import app
 from dark_factory.domain.models import StatusSpec
+from dark_factory.mcp_server.server import criar_servidor_mcp
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo
 from tests.support.bancada import Bancada
 from tests.support.git import git
 from tests.support.orquestracao import MontarCena, eco
+from tests.support.servidor import chamar_ferramenta, servidor_no_ar
 
 
 @pytest.fixture
@@ -63,3 +70,26 @@ async def test_tres_tarefas_mergeadas_batem_com_o_git_log_da_main(b: Bancada, ap
 
 async def test_spec_que_nao_existe_da_404(api: httpx.AsyncClient) -> None:
     assert (await api.get("/api/specs/SPEC-999/lineage")).status_code == 404
+
+
+# ---------- CLI e MCP de administração ----------
+
+
+def test_cli_spec_lineage(b: Bancada) -> None:
+    runner = CliRunner()
+    r = runner.invoke(app, ["spec", "lineage", "spec-001", "-f", str(b.store.raiz)])
+    assert r.exit_code == 0, r.output
+    assert "Commits: 3 (+6 -0), 0 substituído(s)" in r.output and "T-02 Rota" in r.output
+    r = runner.invoke(app, ["spec", "lineage", "SPEC-001", "-f", str(b.store.raiz), "--json"])
+    assert json.loads(r.output)["numeros"]["commits"]["vigentes"] == 3
+    r = runner.invoke(app, ["spec", "lineage", "SPEC-999", "-f", str(b.store.raiz)])
+    assert r.exit_code == 1
+
+
+async def test_mcp_admin_lineage_spec(orq: Orquestrador) -> None:
+    asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
+    async with servidor_no_ar(asgi) as raiz:
+        erro, texto = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_lineage_spec", spec_id="spec-001")
+        assert not erro and "Tarefas: 3 de trabalho" in texto and "Commits:" in texto
+        erro, texto = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_lineage_spec", spec_id="SPEC-9")
+        assert erro

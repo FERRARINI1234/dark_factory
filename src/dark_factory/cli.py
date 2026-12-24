@@ -452,6 +452,27 @@ def spec_liberar(
     typer.echo(f"{spec}: teto agora US$ {teto:.2f}; {situacao}.")
 
 
+@spec_app.command("lineage")
+def spec_lineage(
+    spec: Annotated[str, typer.Argument(help="Id da spec, ex.: SPEC-012.")],
+    fabrica: OpcFabrica = None,
+    como_json: Annotated[
+        bool, typer.Option("--json", help="Sai em JSON (a mesma forma de GET /api/specs/X/lineage).")
+    ] = False,
+) -> None:
+    """Tudo o que aconteceu na spec: números, etapas, tarefas e commits (os vigentes e os substituídos, com o
+    motivo). Lê os arquivos da fábrica; funciona com ela fora do ar e depois do merge."""
+    from dark_factory.admin.lineage import ler_lineage, texto_do_lineage
+
+    store = _fabrica(fabrica)
+    try:
+        dados = ler_lineage(store, spec.upper(), agora())
+    except NaoEncontrado:
+        typer.secho(f"A spec {spec} não existe.", fg="red", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(dados, ensure_ascii=False, indent=2) if como_json else texto_do_lineage(dados))
+
+
 @app.command()
 def painel(porta: Annotated[int, typer.Option(help="Porta local do painel.")] = 7799) -> None:
     """Painel só de leitura com todas as fábricas desta máquina: situação, specs, o que espera o dono e o gasto."""

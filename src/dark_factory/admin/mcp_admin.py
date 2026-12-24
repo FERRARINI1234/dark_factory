@@ -8,6 +8,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 
 from dark_factory.admin.fabricas import criar_fabrica
+from dark_factory.admin.lineage import ler_lineage, texto_do_lineage
 from dark_factory.admin.modelos import aplicar_modelo
 from dark_factory.admin.panorama import detalhe_spec, linha_do_tempo, panorama
 from dark_factory.admin.quadro import ler_quadro, texto_do_quadro
@@ -323,6 +324,18 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         autorizar(ctx)
         try:
             return detalhe_spec(orq.store, spec_id.upper()) + "\n\n" + linha_do_tempo(orq.store, spec_id.upper())
+        except NaoEncontrado as exc:
+            raise Recusa(f"A spec {spec_id} não existe.") from exc
+
+    @mcp.tool()
+    def admin_lineage_spec(spec_id: str, ctx: Context) -> str:
+        """Lineage de uma spec (ex.: SPEC-012), da demanda ao merge: números (tarefas, commits com linhas + e -,
+        devoluções, gates, revisões, duração e custo com a tarefa que mais gastou), o caminho em etapas, cada tarefa
+        com o que aconteceu nela e os commits, inclusive os substituídos (tentativa devolvida, reescrito na
+        sincronização). Útil para escrever o histórico de uma entrega."""
+        autorizar(ctx)
+        try:
+            return texto_do_lineage(ler_lineage(orq.store, spec_id.upper(), agora()))
         except NaoEncontrado as exc:
             raise Recusa(f"A spec {spec_id} não existe.") from exc
 
