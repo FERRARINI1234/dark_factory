@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -230,3 +231,62 @@ def test_merge_na_fronteira_conta_so_no_periodo_atual() -> None:
     inicio = AGORA - timedelta(days=7)
     r = montar_relatorio([entregue("SPEC-001", inicio)], periodo(7), AGORA)
     assert (r["numeros"]["entregues"], r["anterior"]["numeros"]["entregues"]) == (1, 0)
+
+
+# ---------- ciclos do PR ----------
+
+PR_A, PR_B = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"
+
+
+def _prs(eventos: list[dict[str, Any]]) -> Any:
+    e = entrada("SPEC-001", dia(20), eventos, pr_status="mergeado")
+    return montar_relatorio([e], periodo(30), AGORA)["numeros"]["prs"]
+
+
+def test_voltar_a_revisao_com_o_mesmo_pr_nao_e_abertura_nova() -> None:
+    eventos = [
+        ev(dia(10), "SPEC-001", status="pr_aberto", pr=PR_A),
+        ev(dia(9), "SPEC-001", status="mudancas_pedidas", pr=PR_A),
+        ev(dia(8), "SPEC-001", status="pr_aberto", pr=PR_A),
+        ev(dia(7), "SPEC-001", status="mergeada", pr=PR_A),
+        ev(dia(7), "SPEC-001", status="arquivada", pr=PR_A),
+    ]
+    assert (_prs(eventos)["abertos"], _prs(eventos)["fechados"]) == (1, 0)
+
+
+def test_pr_fechado_e_reaberto_conta_duas_aberturas_e_um_fechamento() -> None:
+    eventos = [
+        ev(dia(10), "SPEC-001", status="pr_aberto", pr=PR_A),
+        ev(dia(9), "SPEC-001", status="arquivada", pr=PR_A),
+        ev(dia(8), "SPEC-001", status="pr_aberto", pr=PR_A),
+        ev(dia(7), "SPEC-001", status="mergeada", pr=PR_A),
+    ]
+    assert (_prs(eventos)["abertos"], _prs(eventos)["fechados"]) == (2, 1)
+
+
+def test_pr_substituido_por_outro_conta_as_duas_aberturas() -> None:
+    eventos = [
+        ev(dia(10), "SPEC-001", status="pr_aberto", pr=PR_A),
+        ev(dia(8), "SPEC-001", status="pr_aberto", pr=PR_B),
+        ev(dia(7), "SPEC-001", status="mergeada", pr=PR_B),
+    ]
+    assert _prs(eventos)["abertos"] == 2
+
+
+# ---------- fuso de quem pede ----------
+
+
+def test_data_sem_hora_usa_o_fuso_de_quem_pede() -> None:
+    sp = ZoneInfo("America/Sao_Paulo")
+    p = periodo_de("2026-12-01", "2026-12-10", AGORA, sp)
+    assert p.desde == datetime(2026, 12, 1, tzinfo=sp) and p.desde.astimezone(UTC).hour == 3
+    assert p.ate == datetime(2026, 12, 10, 23, 59, 59, 999999, tzinfo=sp)
+
+
+def test_semanas_no_fuso_de_quem_pede() -> None:
+    # domingo 27/12 às 01:00 UTC ainda é sábado 26/12 em São Paulo: fica na semana de 21/12
+    merge = datetime(2026, 12, 27, 1, 0, tzinfo=UTC)
+    agora = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
+    p = periodo_de("30d", None, agora, ZoneInfo("America/Sao_Paulo"))
+    semanas = montar_relatorio([entregue("SPEC-001", merge)], p, agora)["semanas"]
+    assert [s["inicio"] for s in semanas if s["mergeados"]] == ["2026-12-21"]

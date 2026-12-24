@@ -11,6 +11,12 @@ All notable changes to this project are documented here. The format follows
   `anterior` field in `GET /api/relatorio` and a line in the Markdown export). "Tudo" has no previous period.
 
 ### Changed
+- Delivery report counts every pull request opening (a new PR, or the same one reopened after being closed) and
+  every close without merge; going back to review with the same PR open is not a new opening.
+- Delivery report takes the requester's time zone (`fuso`, an IANA name; the UI sends the browser's) for
+  date-only bounds and for weeks, instead of the server's.
+- Exporting the report checks the response first: an error is shown on the page instead of being saved as the
+  file.
 - The brain's history note of a merged spec (`historico/<spec>.md`) lists the commit of each task, the PR and
   the merge commit, so a persona can find where something was done.
 - `dark_factory.isolamento` moved to `dark_factory.providers.isolamento`; the old path still imports, with a
