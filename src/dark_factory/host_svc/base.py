@@ -93,3 +93,10 @@ def numero_do_pr(url: str | None) -> str:
     if not achado:
         raise HostErro(f"não reconheço o número do PR em {url!r}")
     return achado.group(1)
+
+
+def url_do_commit(url_do_pr: str | None, sha: str) -> str | None:
+    """O commit no host, derivado da URL do PR: GitHub (`…/pull/N`) e Azure DevOps (`…/_git/repo/pullrequest/N`).
+    Host local, ou URL que não reconheço: None."""
+    achado = re.match(r"(https?://.+?)/(?:pull|pullrequest)/\d+/?$", url_do_pr or "")
+    return f"{achado.group(1)}/commit/{sha}" if achado else None

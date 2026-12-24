@@ -6,10 +6,13 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from dark_factory.orchestrator.events import Evento
+from dark_factory.git_svc.integration import CommitInfo
+from dark_factory.orchestrator.events import EventBus, Evento
 from dark_factory.store import jsonl_io
 
-TIPOS_DO_FLUXO = frozenset({"spec", "tarefa", "gate", "revisao", "qa", "aprovacao", "orcamento", "travamento"})
+TIPOS_DO_FLUXO = frozenset(
+    {"spec", "tarefa", "gate", "gate_abortado", "commit", "revisao", "qa", "aprovacao", "orcamento", "travamento"}
+)
 """O que entra na linha do tempo. Mensagens, traces e status de persona ficam de fora: são ruído aqui."""
 
 
@@ -34,6 +37,13 @@ class LinhaDoTempo:
             yield from jsonl_io.ler(arq)
 
 
+def publicar_commits(eventos: EventBus, spec_id: str, acao: str, commits: list[CommitInfo], **extras: object) -> None:
+    """Evento `commit` da linha do tempo. `acao`: tentativa (o executor reportou), integrado (squash na integração),
+    sincronizado (rebase na base, retrato de todos) ou mergeado (retrato final, com `merge_sha`). O lineage guarda
+    o git assim porque, depois do merge, worktrees e branches da spec são apagados."""
+    eventos.publicar("commit", spec=spec_id, acao=acao, commits=[c.como_dict() for c in commits], **extras)
+
+
 def descrever(ev: dict[str, Any], nomes: dict[str, str]) -> str:
     quem = nomes.get(ev.get("responsavel") or ev.get("persona") or "", "")
     tipo, acao = ev["tipo"], ev.get("acao")
@@ -52,16 +62,21 @@ def descrever(ev: dict[str, Any], nomes: dict[str, str]) -> str:
     if tipo == "qa":
         motivos = f": {'; '.join(ev['motivos'])}" if ev.get("motivos") else ""
         return f"QA: {ev['decisao']}{motivos}"
+    if tipo == "commit":
+        shas = ", ".join(str(c["sha"])[:8] for c in ev.get("commits", []))
+        alvo = f" {ev['tarefa']}" if ev.get("tarefa") else ""
+        return f"commit {acao}{alvo}: {shas or '—'}"
+    if tipo == "gate_abortado":
+        return f"gate {ev['rotulo']} interrompido: {ev.get('erro', '')}"
     if tipo == "travamento":
         return f"{quem or 'persona'} travou em {ev['tarefa']}: {ev['motivo']}"
     return f"{tipo} {acao or ''}".strip()
 
 
-def linha_com_custo(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
-    """Os eventos da spec em ordem, cada um com o custo acumulado da spec até ali (dos spans com `spec`)."""
-    eventos = sorted(LinhaDoTempo(runtime).da_spec(spec_id), key=lambda e: e["em"])
+def spans_da_spec(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
+    """Os spans de custo (traces) com esta spec, em ordem de tempo."""
     pasta = runtime / "traces"
-    spans = sorted(
+    return sorted(
         (
             s
             for arq in (sorted(pasta.glob("*.jsonl")) if pasta.exists() else [])
@@ -70,6 +85,12 @@ def linha_com_custo(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
         ),
         key=lambda s: s["em"],
     )
+
+
+def linha_com_custo(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
+    """Os eventos da spec em ordem, cada um com o custo acumulado da spec até ali (dos spans com `spec`)."""
+    eventos = sorted(LinhaDoTempo(runtime).da_spec(spec_id), key=lambda e: e["em"])
+    spans = spans_da_spec(runtime, spec_id)
     total, i = 0.0, 0
     for ev in eventos:
         while i < len(spans) and spans[i]["em"] <= ev["em"]:

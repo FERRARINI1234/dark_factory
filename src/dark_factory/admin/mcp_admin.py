@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import secrets
 import uuid
 from pathlib import Path
@@ -8,6 +9,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 
 from dark_factory.admin.fabricas import criar_fabrica
+from dark_factory.admin.lineage import ler_lineage, texto_do_lineage
 from dark_factory.admin.modelos import aplicar_modelo
 from dark_factory.admin.panorama import detalhe_spec, linha_do_tempo, panorama
 from dark_factory.admin.quadro import ler_quadro, texto_do_quadro
@@ -273,12 +275,13 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         return panorama(orq.store, orq.ao_vivo(), todas_as_specs)
 
     @mcp.tool()
-    def admin_quadro(ctx: Context, so_andamento: bool = False) -> str:
+    async def admin_quadro(ctx: Context, so_andamento: bool = False) -> str:
         """Quadro de tarefas de todas as specs abertas, por coluna (A fazer, Em andamento, Bloqueada, Feita): quem
         está com cada tarefa, há quanto tempo, gate rodando, bloqueios e o que está parado (sem mudança além do
         limite da fábrica ou com o responsável travado)."""
         autorizar(ctx)
-        return texto_do_quadro(ler_quadro(orq.store, orq.gates_em_curso.agora(), agora()).como_dict(), so_andamento)
+        quadro = await asyncio.to_thread(ler_quadro, orq.store, orq.gates_em_curso.agora(), agora())
+        return texto_do_quadro(quadro.como_dict(), so_andamento)
 
     @mcp.tool()
     def admin_metricas(ctx: Context, desde: str | None = None) -> str:
@@ -323,6 +326,18 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         autorizar(ctx)
         try:
             return detalhe_spec(orq.store, spec_id.upper()) + "\n\n" + linha_do_tempo(orq.store, spec_id.upper())
+        except NaoEncontrado as exc:
+            raise Recusa(f"A spec {spec_id} não existe.") from exc
+
+    @mcp.tool()
+    async def admin_lineage_spec(spec_id: str, ctx: Context) -> str:
+        """Lineage de uma spec (ex.: SPEC-012), da demanda ao merge: números (tarefas, commits com linhas + e -,
+        devoluções, gates, revisões, duração e custo com a tarefa que mais gastou), o caminho em etapas, cada tarefa
+        com o que aconteceu nela e os commits, inclusive os substituídos (tentativa devolvida, reescrito na
+        sincronização). Útil para escrever o histórico de uma entrega."""
+        autorizar(ctx)
+        try:
+            return texto_do_lineage(await asyncio.to_thread(ler_lineage, orq.store, spec_id.upper(), agora()))
         except NaoEncontrado as exc:
             raise Recusa(f"A spec {spec_id} não existe.") from exc
 

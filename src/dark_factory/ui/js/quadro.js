@@ -87,6 +87,7 @@ async function abrirTarefa({ api, esc, abrirLinhaDoTempo }, spec, tarefa) {
     <div class="toolbar">
       ${r ? `<button class="btn pri" id="q-chat">Conversar com ${esc(r.nome)}</button>` : ""}
       <button class="btn" id="q-linha">Linha do tempo da spec</button>
+      <a class="btn" href="#/specs/${encodeURIComponent(t.spec)}/lineage">Lineage da spec</a>
     </div>
     <div class="kv"><span>Status</span><span>${esc(ROTULO_STATUS[t.status] || t.status)}${t.desde ? ` · ${esc(ha(t.desde, new Date()))}` : ""}</span>
       <span>Responsável</span><span>${r ? `${esc(r.nome)} · ${esc(r.provedor)} · ${esc(r.modelo)}` : "—"}</span>

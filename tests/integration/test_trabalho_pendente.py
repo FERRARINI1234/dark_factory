@@ -49,7 +49,7 @@ async def test_manter_aproveita_o_trabalho_pendente_na_nova_tarefa(bancada: Banc
     s, t2, pasta = await _segunda_tarefa_com_sobra(b)
     await b.f.iniciar_tarefa(b.diego, s, t2, trabalho_existente="manter")
     assert (pasta / "dois.py").exists()
-    b.f.reportar_conclusao(b.diego, s, t2, "dois")
+    await b.f.reportar_conclusao(b.diego, s, t2, "dois")
     assert "integrada" in await b.f.integrar_tarefa(b.sofia, s, t2)
     assert await b.integracao.commits_da_spec(s, "main") == [f"{t2}: Dois", "T-01: Um"]
 

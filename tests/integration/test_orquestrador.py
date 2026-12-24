@@ -31,7 +31,7 @@ async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
     if "Faça a T-01" in msg:
         pasta = pasta_de_trabalho(await f.iniciar_tarefa(eu, "SPEC-001", "T-01"))
         commitar(pasta, "parser.py", "def ler():\n    return {}\n")
-        f.reportar_conclusao(eu, "SPEC-001", "T-01", "parser pronto")
+        await f.reportar_conclusao(eu, "SPEC-001", "T-01", "parser pronto")
     return [AdapterEvent("uso", tokens_in=10, tokens_out=5, contexto=1000)]
 
 

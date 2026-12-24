@@ -47,9 +47,9 @@ async def test_devolucao_e_aprovacao_dao_os_numeros_exatos(bancada: Bancada) -> 
             "duracao_s": 120.0,
         }
     )
-    b.f.reportar_conclusao(b.diego, s, t, "feito")
+    await b.f.reportar_conclusao(b.diego, s, t, "feito")
     b.f.devolver_tarefa(b.sofia, s, t, "faltou teste")
-    b.f.reportar_conclusao(b.diego, s, t, "agora com teste")
+    await b.f.reportar_conclusao(b.diego, s, t, "agora com teste")
     telemetria.registrar_span(
         {
             "persona": DIEGO,
@@ -141,7 +141,7 @@ async def test_linha_do_tempo_na_api_no_mcp_e_na_cli(bancada: Bancada, montar_ce
     t = b.tarefa(s, "A")
     commitar(await b.iniciar(s, t), "a.py", "a = 1\n")
     Telemetria.carregar(b.store.runtime).registrar_span({"persona": DIEGO, "spec": s, "tarefa": t, "custo_usd": 0.5})
-    b.f.reportar_conclusao(b.diego, s, t, "feito")
+    await b.f.reportar_conclusao(b.diego, s, t, "feito")
     b.f.devolver_tarefa(b.sofia, s, t, "faltou teste")
 
     orq = montar_cena(b.store, padrao=eco).orq

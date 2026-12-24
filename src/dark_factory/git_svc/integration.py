@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from dark_factory.git_svc.worktrees import GitErro, Worktrees, git
+from dark_factory.git_svc.worktrees import GitErro, Worktrees, git, git_ok
 from dark_factory.quality.gates import ResultadoGate
 
 Verificador = Callable[[Path], Awaitable["ResultadoGate | None"]]
@@ -31,10 +31,55 @@ class ResultadoIntegracao:
 class ResultadoSincronizacao:
     conflitos: tuple[str, ...] = ()
     head: str | None = None
+    reescreveu: bool = False
+    """O rebase trocou os commits da spec (a base tinha andado): os SHAs antigos deixaram de existir."""
 
     @property
     def ok(self) -> bool:
         return not self.conflitos
+
+
+@dataclass(frozen=True, slots=True)
+class CommitInfo:
+    """Um commit como o lineage guarda: o bastante para mostrá-lo depois que worktrees e branches sumirem."""
+
+    sha: str
+    tarefa: str | None
+    mensagem: str
+    autor: str
+    adicionadas: int
+    removidas: int
+    arquivos: tuple[str, ...]
+
+    def como_dict(self) -> dict[str, object]:
+        return {**asdict(self), "arquivos": list(self.arquivos)}
+
+
+SEPARADOR = "\x1e"
+CAMPO = "\x1f"
+FORMATO = f"{SEPARADOR}%H{CAMPO}%an{CAMPO}%s{CAMPO}%(trailers:key=Factory-Task,valueonly,separator=%x2C)"
+SEM_ASPAS = ("-c", "core.quotePath=false")
+"""Caminhos com acento saem como estão, não entre aspas com octal."""
+
+
+def ler_log(saida: str) -> list[CommitInfo]:
+    """Lê `git log --numstat --format=FORMATO`: cabeçalho por commit e, abaixo, `+ - arquivo` por arquivo."""
+    commits = []
+    for bloco in saida.split(SEPARADOR)[1:]:
+        cabecalho, _, numstat = bloco.partition("\n")
+        sha, autor, mensagem, tarefa = (cabecalho.split(CAMPO) + [""] * 4)[:4]
+        mais = menos = 0
+        arquivos = []
+        for linha in numstat.splitlines():
+            partes = linha.split("\t")
+            if len(partes) != 3:
+                continue
+            mais += int(partes[0]) if partes[0].isdigit() else 0  # binário vem como "-"
+            menos += int(partes[1]) if partes[1].isdigit() else 0
+            arquivos.append(partes[2])
+        primeira = tarefa.split(",")[0].strip()  # commit com mais de um Factory-Task: vale o primeiro
+        commits.append(CommitInfo(sha, primeira or None, mensagem, autor, mais, menos, tuple(arquivos)))
+    return commits
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,10 +178,13 @@ class Integracao:
         """Rebase da integração na base (já atualizada). Com conflito, o rebase fica parado para ser resolvido."""
         async with self._locks[spec_id]:
             pasta = self.worktrees.pasta(spec_id, "integracao")
-            if not await self.worktrees.rebase_em_andamento(spec_id):
-                await self._limpar(pasta)
-                await git(pasta, *await self._identidade(pasta), "rebase", "-q", branch_base, checar=False)
-            return await self._estado_sincronizacao(spec_id)
+            if await self.worktrees.rebase_em_andamento(spec_id):
+                return replace(await self._estado_sincronizacao(spec_id), reescreveu=True)
+            antes = (await git(pasta, "rev-parse", "HEAD")).strip()
+            await self._limpar(pasta)
+            await git(pasta, *await self._identidade(pasta), "rebase", "-q", branch_base, checar=False)
+            r = await self._estado_sincronizacao(spec_id)
+            return replace(r, reescreveu=r.head != antes)
 
     async def continuar_sincronizacao(self, spec_id: str) -> ResultadoSincronizacao:
         """Depois que os conflitos foram resolvidos e adicionados (git add), segue o rebase."""
@@ -183,6 +231,47 @@ class Integracao:
         """Commita o que já está no índice (o gate pode ter criado arquivos que não devem entrar)."""
         pasta = self.worktrees.pasta(spec_id, "integracao")
         identidade = await self._identidade(pasta)
-        mensagem = f"{tarefa_id}: {titulo}\n\nFactory-Task: {tarefa_id}"
+        mensagem = f"{tarefa_id}: {titulo}\n\nFactory-Task: {tarefa_id}\nFactory-Spec: {spec_id.upper()}"
         await git(pasta, *identidade, "commit", "-q", f"--author={autor.nome} <{autor.email}>", "-m", mensagem)
         return (await git(pasta, "rev-parse", "HEAD")).strip()
+
+    # ---------- lineage: o que gravar na linha do tempo enquanto o git ainda existe ----------
+    async def descrever(self, spec_id: str, sha: str) -> CommitInfo:
+        pasta = self.worktrees.pasta(spec_id, "integracao")
+        return ler_log(await git(pasta, *SEM_ASPAS, "show", "--no-renames", "--numstat", f"--format={FORMATO}", sha))[0]
+
+    async def registrados(self, spec_id: str) -> list[CommitInfo]:
+        """Os commits da spec na integração, do mais antigo ao mais novo, achados pelo trailer `Factory-Spec`:
+        não depende de onde a base está (depois do merge, `base..HEAD` viria vazio)."""
+        pasta = self.worktrees.pasta(spec_id, "integracao")
+        filtro = f"^Factory-Spec: {spec_id.upper()}$"
+        saida = await git(
+            pasta, *SEM_ASPAS, "log", "--reverse", "--no-renames", "--numstat", f"--format={FORMATO}", "--grep", filtro
+        )
+        return ler_log(saida)
+
+    async def merge_da_base(self, spec_id: str, branch_base: str) -> str | None:
+        """O commit da base que trouxe a spec: o primeiro merge commit que contém o HEAD da integração ou, sem
+        merge commit (fast-forward), o próprio HEAD. None se a base ainda não contém a spec."""
+        pasta = self.worktrees.pasta(spec_id, "integracao")
+        head = (await git(pasta, "rev-parse", "HEAD")).strip()
+        if not await git_ok(pasta, "merge-base", "--is-ancestor", head, branch_base):
+            return None
+        merges = (
+            await git(pasta, "rev-list", "--topo-order", "--merges", "--ancestry-path", f"{head}..{branch_base}")
+        ).split()
+        return merges[-1] if merges else head
+
+    async def tentativa(self, spec_id: str, nome: str) -> CommitInfo | None:
+        """O que o executor entrega ao reportar a conclusão: o HEAD da branch dele e o diff contra a integração.
+        None se não há commit novo (o HEAD seria um commit já integrado) ou se o git falhar: é só registro."""
+        pasta = self.worktrees.pasta(spec_id, nome)
+        integracao = self.worktrees.branch(spec_id, "integracao")
+        try:
+            if not pasta.exists() or not int((await git(pasta, "rev-list", "--count", f"{integracao}..HEAD")).strip()):
+                return None
+            cabecalho = await git(pasta, *SEM_ASPAS, "log", "-1", f"--format={FORMATO}", "HEAD")
+            numstat = await git(pasta, *SEM_ASPAS, "diff", "--no-renames", "--numstat", f"{integracao}...HEAD")
+        except (GitErro, OSError, ValueError):
+            return None
+        return ler_log(cabecalho.rstrip("\n") + "\n" + numstat)[0]

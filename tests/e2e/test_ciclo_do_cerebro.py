@@ -48,7 +48,7 @@ class Equipe:
                 "Pedidos acima de R$ 300 não pagam frete.",
                 fontes=["repo:frete.py#L1", "spec:SPEC-001"],
             )
-            f.reportar_conclusao(eu, "SPEC-001", "T-01", "frete.py pronto")
+            await f.reportar_conclusao(eu, "SPEC-001", "T-01", "frete.py pronto")
         return USO
 
     async def otto(self, orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:

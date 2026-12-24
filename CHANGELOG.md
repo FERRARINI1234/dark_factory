@@ -11,6 +11,11 @@ All notable changes to this project are documented here. The format follows
   column, running gates and what is stalled (derived from the turn timeout and `ociosidade_max_h`, or a stuck
   owner), filters, swimlanes and a task drawer with its history and a chat button. Also `GET /api/quadro`,
   `dark-factory quadro` and the admin MCP tool `admin_quadro`.
+- Spec lineage: a page per spec (`#/specs/SPEC-012/lineage`) with its numbers, its path from demand to merge,
+  each task over time and the commits, including the replaced ones and why. Commits are recorded in the spec
+  timeline as they happen (attempt, integration, rebase, merge), so the lineage survives the cleanup after the
+  merge. Also `GET /api/specs/{id}/lineage`, `dark-factory spec lineage` and `admin_lineage_spec`.
+- New commits carry a `Factory-Spec` trailer next to `Factory-Task`.
 - Gates publish a `gate_inicio` event when they start; a gate that breaks or is cancelled publishes
   `gate_abortado` (not counted as a failure) and a cancelled gate's process is killed instead of left running.
 

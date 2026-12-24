@@ -259,6 +259,9 @@ dark-factory stop --fabrica ~/fabricas/alfa    # para o serve e encerra as sess�
 demands), even when the factory is down; `--spec SPEC-001 --linha` shows the spec's tasks and timeline.
 `dark-factory quadro` shows the task board of all open specs (to do, in progress, blocked, done), with the time
 each task has been in its column and what is stalled; `--so-andamento` keeps only the tasks in progress.
+`dark-factory spec lineage SPEC-001` shows everything that happened in a spec, open or merged: its numbers, its
+stages, each task and the commits, including the replaced ones (an attempt sent back, a commit rewritten by a
+rebase on the base branch).
 `dark-factory metricas --desde 7d` shows, per persona, model and
 provider, the completed tasks, the tasks sent back, the approval rate of reviewers, the cost and time per
 task and the tokens.
@@ -389,7 +392,7 @@ The address is `http://127.0.0.1:7800`, served by `dark-factory serve` itself:
 | View | What it shows |
 |---|---|
 | **Fábrica** (Factory) | Overview: total cost and specs in progress. Pause and resume sit at the top of every screen. |
-| **Specs** | Kanban of the tasks (todo, doing, block, done) of each spec, with the PR status. **Linha do tempo** (timeline) opens the panel with each event of the spec (tasks, gates, tasks sent back, QA, PR, review, merge and stalls) and the accumulated cost |
+| **Specs** | Kanban of the tasks (todo, doing, block, done) of each spec, with the PR status. **Linha do tempo** (timeline) opens the panel with each event of the spec (tasks, gates, tasks sent back, QA, PR, review, merge and stalls) and the accumulated cost. **Lineage** opens the spec's page: numbers (tasks, commits with lines added and removed, returns, gates, reviews, duration, cost and the task that spent most), the path from demand to merge, each task over time with what happened in it, and the commits, with a link to each one on GitHub or Azure DevOps. Commits are recorded as they happen, so the lineage survives the removal of worktrees and branches after the merge |
 | **Quadro** (Board) | All tasks of all open specs in four columns (to do, in progress, blocked, done), live. Each card shows the spec, the owner and provider, the time in the column, a running gate and why it is stalled (no change for longer than 4× the turn timeout in progress, or than `ociosidade_max_h` blocked, or a stuck owner). Filters by spec and owner, swimlanes by spec, WIP per persona. Read-only: clicking a card opens its history and a button to chat with the owner |
 | **Execução** (Execution) | The live hierarchical tree: who is working, on which task, for how long, tokens, cost and context usage |
 | **Equipe** (Team) | The hierarchy as a tree, with **+ Nova persona** and, on each row, **Editar** and **Desativar/Reativar** (edit, disable/re-enable). The form suggests models based on the provider and offers the skills and MCPs from the factory catalog. Clicking a persona shows its memory (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
@@ -507,7 +510,7 @@ Available tools:
 - Factories: `admin_listar_fabricas`, `admin_criar_fabrica` (with `modelo`), `admin_aplicar_modelo`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Base agents: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
-- Monitoring: `admin_status`, `admin_quadro`, `admin_ver_spec`, `admin_metricas`, `admin_falar_com_persona`
+- Monitoring: `admin_status`, `admin_quadro`, `admin_ver_spec`, `admin_lineage_spec`, `admin_metricas`, `admin_falar_com_persona`
 - Operations: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`, `admin_aprovar_spec`
 - Brain: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
 

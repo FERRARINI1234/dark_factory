@@ -81,7 +81,7 @@ class Bancada:
     async def executar(self, spec_id: str, tarefa_id: str, arquivo: str, conteudo: str) -> str:
         """Diego inicia, commita `arquivo` no worktree e reporta; Sofia integra. Devolve a resposta da integração."""
         commitar(await self.iniciar(spec_id, tarefa_id), arquivo, conteudo)
-        self.f.reportar_conclusao(self.diego, spec_id, tarefa_id, "feito")
+        await self.f.reportar_conclusao(self.diego, spec_id, tarefa_id, "feito")
         return await self.f.integrar_tarefa(self.sofia, spec_id, tarefa_id)
 
     def worktree_do_diego(self, spec_id: str) -> Path:
