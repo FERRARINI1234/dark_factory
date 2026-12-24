@@ -11,7 +11,15 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from mcp.server import MCPServer
 
-from dark_factory.api import events, routes_cerebro, routes_fabrica, routes_lineage, routes_personas, routes_quadro
+from dark_factory.api import (
+    events,
+    routes_cerebro,
+    routes_fabrica,
+    routes_lineage,
+    routes_personas,
+    routes_quadro,
+    routes_relatorio,
+)
 from dark_factory.mcp_server.server import ASGIApp, Escopo, app_mcp
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.orchestrator.watchdog import vigiar_host, vigiar_turnos
@@ -55,6 +63,7 @@ def criar_app(orq: Orquestrador, mcps: tuple[MCPServer, ...] = (), intervalo_dem
     app.include_router(routes_cerebro.router)
     app.include_router(routes_quadro.router)
     app.include_router(routes_lineage.router)
+    app.include_router(routes_relatorio.router)
     app.include_router(events.router)
     ui = _pasta_ui()
     if ui.is_dir():

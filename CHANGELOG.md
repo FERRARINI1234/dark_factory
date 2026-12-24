@@ -15,6 +15,12 @@ All notable changes to this project are documented here. The format follows
   each task over time and the commits, including the replaced ones and why. Commits are recorded in the spec
   timeline as they happen (attempt, integration, rebase, merge), so the lineage survives the cleanup after the
   merge. Also `GET /api/specs/{id}/lineage`, `dark-factory spec lineage` and `admin_lineage_spec`.
+- Delivery report: a **Relatório** tab with how much the factory delivered in a period (7, 30, 90 days or all
+  time): specs delivered (by merge date) and opened, pull requests opened, merged and closed without merge,
+  approval on the first review, median demand → merge, cost, pull requests per week, where the time of the specs
+  goes and the delivered specs, each linked to its lineage. Exports to CSV and Markdown. Also
+  `GET /api/relatorio` (`.csv`, `.md`), `dark-factory relatorio` and `admin_relatorio`.
+- The header stays on one line on desktop and wraps on narrow screens instead of overflowing.
 - New commits carry a `Factory-Spec` trailer next to `Factory-Task`.
 - Gates publish a `gate_inicio` event when they start; a gate that breaks or is cancelled publishes
   `gate_abortado` (not counted as a failure) and a cancelled gate's process is killed instead of left running.

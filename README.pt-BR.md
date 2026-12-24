@@ -259,7 +259,10 @@ da spec. `dark-factory quadro` mostra o quadro de tarefas de todas as specs aber
 bloqueada, feita), com o tempo de cada tarefa na coluna e o que está parado; `--so-andamento` deixa só as tarefas
 em andamento. `dark-factory spec lineage SPEC-001` mostra tudo o que aconteceu numa spec, aberta ou mergeada:
 números, etapas, cada tarefa e os commits, inclusive os substituídos (tentativa devolvida, commit reescrito pelo
-rebase na base). `dark-factory metricas --desde 7d` mostra, por persona, modelo e
+rebase na base). `dark-factory relatorio --periodo 30d` imprime o relatório de entregas do período em Markdown
+(`--csv` para uma linha por spec entregue, `--json` para a forma da API): specs entregues (pela data do merge) e
+abertas, pull requests abertos, mergeados e fechados sem merge, aprovação na 1ª revisão, mediana demanda → merge,
+custo, onde o tempo das specs vai e a tabela das specs entregues. `dark-factory metricas --desde 7d` mostra, por persona, modelo e
 provedor, as tarefas concluídas, as devoluções, a taxa de aprovação de quem revisa, o custo e o tempo por
 tarefa e os tokens.
 
@@ -395,6 +398,7 @@ O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serv
 | **Equipe** | A hierarquia em árvore, com **+ Nova persona** e, em cada linha, **Editar** e **Desativar/Reativar**. O formulário sugere modelos conforme o provedor e oferece as skills e os MCPs do catálogo da fábrica. Clicar na persona mostra a memória dela (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
 | **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |
 | **Métricas** | Tabela ordenável por persona, modelo ou provedor (concluídas, devoluções, aprovação do revisor, custo e tempo por tarefa, tokens), com janela de tempo e o custo por tarefa de cada modelo |
+| **Relatório** | Quanto a fábrica entregou em 7, 30 ou 90 dias ou em tudo: specs entregues e abertas, pull requests abertos, mergeados e fechados, aprovação na 1ª revisão, mediana demanda → merge, custo, PRs por semana, onde o tempo das specs vai (tarefas, sincronização e PR, QA, revisão do PR, espera pelo dono) e as specs entregues, cada uma com link para o seu lineage. Exporta em CSV e Markdown |
 | **Cérebro** | O grafo navegável do cérebro: busca, filtro por região, leitura da nota com as relações clicáveis e o resumo das lacunas de curadoria |
 | **Arquivos** | Navegação pelos `.md` da fábrica: specs, cérebro, memórias |
 | **Chat** | Clique numa persona para abrir o chat dela numa nova aba; a mensagem entra na sessão dela. Persona travada mostra o botão **Retomar persona** |
@@ -507,7 +511,7 @@ Ferramentas disponíveis:
 - Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica` (com `modelo`), `admin_aplicar_modelo`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
-- Acompanhamento: `admin_status`, `admin_quadro`, `admin_ver_spec`, `admin_lineage_spec`, `admin_metricas`, `admin_falar_com_persona`
+- Acompanhamento: `admin_status`, `admin_quadro`, `admin_ver_spec`, `admin_lineage_spec`, `admin_metricas`, `admin_relatorio`, `admin_falar_com_persona`
 - Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`, `admin_aprovar_spec`
 - Cérebro: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
 

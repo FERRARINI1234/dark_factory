@@ -3,6 +3,7 @@ import { telaCerebro } from "./cerebro.js";
 import { telaMetricas } from "./metricas.js";
 import { telaLineage } from "./lineage.js";
 import { telaQuadro } from "./quadro.js";
+import { telaRelatorio } from "./relatorio.js";
 
 const $ = (sel) => document.querySelector(sel);
 const app = $("#app");
@@ -37,6 +38,9 @@ async function recarregar() {
 const telas = {
   async metricas(arg) {
     await telaMetricas({ app, api, esc, arg });
+  },
+  async relatorio() {
+    await telaRelatorio({ app, api, esc });
   },
 
   async cerebro(arg) {
