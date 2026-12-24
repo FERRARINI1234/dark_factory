@@ -298,11 +298,20 @@ def status(
     todas: Annotated[bool, typer.Option("--todas", help="Inclui specs já mergeadas.")] = False,
     spec: Annotated[str | None, typer.Option(help="Mostra as tarefas de uma spec (ex.: SPEC-003).")] = None,
     linha: Annotated[bool, typer.Option("--linha", help="Com --spec, mostra também a linha do tempo.")] = False,
+    fabricas: Annotated[
+        bool, typer.Option("--fabricas", help="Uma linha por fábrica desta máquina, com o total somado.")
+    ] = False,
 ) -> None:
-    """Panorama da fábrica: situação, equipe, specs em aberto e demandas. Funciona com a fábrica fora do ar."""
+    """Panorama da fábrica: situação, equipe, specs em aberto e demandas. Funciona com a fábrica fora do ar.
+    Sem -f e com várias fábricas registradas, mostra a tabela do conjunto (como --fabricas)."""
+    from dark_factory.admin.painel import resumo_do_conjunto, tabela
     from dark_factory.admin.panorama import AoVivo, detalhe_spec, linha_do_tempo, panorama
+    from dark_factory.admin.roteamento import registradas
     from dark_factory.orchestrator.processos import RegistroServe
 
+    if fabricas or (fabrica is None and not spec and len(registradas()) > 1):
+        typer.echo(tabela(resumo_do_conjunto()))
+        return
     store = _fabrica(fabrica)
     if spec:
         try:
@@ -404,6 +413,17 @@ def spec_liberar(
         bloqueada = store.obter_spec(spec).bloqueada_orcamento
     situacao = "continua bloqueada (o gasto ainda passa do teto)" if bloqueada else "liberada"
     typer.echo(f"{spec}: teto agora US$ {teto:.2f}; {situacao}.")
+
+
+@app.command()
+def painel(porta: Annotated[int, typer.Option(help="Porta local do painel.")] = 7799) -> None:
+    """Painel só de leitura com todas as fábricas desta máquina: situação, specs, o que espera o dono e o gasto."""
+    import uvicorn
+
+    from dark_factory.admin.painel import criar_app_painel
+
+    typer.echo(f"Painel em http://127.0.0.1:{porta} (Ctrl+C para sair)")
+    uvicorn.run(criar_app_painel(), host="127.0.0.1", port=porta, log_level="warning")
 
 
 @app.command("notificar-teste")

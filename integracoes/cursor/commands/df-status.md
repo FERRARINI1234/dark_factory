@@ -2,6 +2,8 @@
 
 Use a skill `dark-factory-operar`.
 
+Com várias fábricas nesta máquina e nenhuma definida (sem id de spec e sem nome de fábrica no pedido), mostre o conjunto com `dark-factory status --fabricas`: uma linha por fábrica e o total, destacando o que aguarda o dono e quem está travado. Para acompanhar no navegador, `dark-factory painel` abre o painel de todas em http://127.0.0.1:7799.
+
 Se o texto que o usuário escreveu depois do comando trouxer um id de spec (ex.: SPEC-003), mostre as tarefas dela com `admin_ver_spec`. Senão, chame `admin_status`. Sem o MCP, use `dark-factory status` (com `--spec <id>` no primeiro caso).
 
 Resuma em poucas linhas, nesta ordem:

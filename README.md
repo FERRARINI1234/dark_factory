@@ -373,6 +373,11 @@ persona consolida no handoff: o que vale para todos sobe para o cérebro e a mem
 
 ## A interface no navegador
 
+**Várias fábricas.** `dark-factory painel` abre em http://127.0.0.1:7799 um painel leve, só de leitura, com todas
+as fábricas desta máquina: situação, specs abertas, o que aguarda o dono, personas travadas e o gasto de cada
+uma, com o total somado e um link para a UI de cada fábrica no ar. No terminal, `dark-factory status --fabricas`
+mostra o mesmo em texto (e é o que o `status` sem `-f` mostra quando há mais de uma fábrica).
+
 O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serve`:
 
 | Visão | O que mostra |
