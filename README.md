@@ -433,7 +433,7 @@ cerebro/
   and a context pack with a token limit.
 - **Life cycle:** on the first demand with an empty brain, the Supervisor is instructed to build it; the PR
   reviewer checks that a new rule became a note; the merge writes `historico/<spec>.md` and links to it, with `mudou_em`,
-  every node whose sources the spec touched.
+  every node whose sources the spec touched. The note lists the commit of each task, the PR and the merge commit.
 - **Curation:** the Librarian (built-in base agent `bibliotecaria`, with the `cerebro-curar` and
   `cerebro-mapear-codigo` abilities) builds and maintains the brain; without her, curation falls to the Supervisor.
 - **Graphify (optional):** with [Graphify](https://github.com/graphify-labs/graphify) installed

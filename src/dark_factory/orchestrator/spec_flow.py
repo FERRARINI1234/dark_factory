@@ -395,7 +395,7 @@ class FluxoDeSpec:
         await self._concluir_merge(spec, entrega)
 
     async def _concluir_merge(self, spec: Spec, entrega: Entrega) -> None:
-        await self._registrar_commits_do_merge(spec)
+        entrega = replace(entrega, merge_sha=await self._registrar_commits_do_merge(spec))
         spec = self._mudar(replace(spec, pr=replace(spec.pr, status="mergeado")), StatusSpec.MERGEADA)
         await self.worktrees.remover_spec(spec.id)
         spec = self._mudar(spec, StatusSpec.ARQUIVADA)
@@ -404,9 +404,9 @@ class FluxoDeSpec:
             spec.supervisor, spec, f"{spec.id} mergeada e arquivada. Worktrees e branches removidos.{sobre_cerebro}"
         )
 
-    async def _registrar_commits_do_merge(self, spec: Spec) -> None:
+    async def _registrar_commits_do_merge(self, spec: Spec) -> str | None:
         """Retrato final dos commits, gravado antes de os worktrees sumirem, com o commit de merge da base quando dá
-        para achá-lo. Nada aqui impede o merge: é registro."""
+        para achá-lo (e o devolve). Nada aqui impede o merge: é registro."""
         base = self.store.carregar_fabrica().branch_base
         merge_sha = None
         try:
@@ -415,6 +415,7 @@ class FluxoDeSpec:
         except Exception:
             log.warning("lineage: não achei o commit de merge da %s", spec.id, exc_info=True)
         await self._publicar_retrato(spec.id, "mergeado", merge_sha=merge_sha)
+        return merge_sha
 
     async def _publicar_retrato(self, spec_id: str, acao: str, **extras: object) -> None:
         """Os commits da spec na integração, na linha do tempo. Falha não interrompe o fluxo: é registro."""
@@ -431,7 +432,29 @@ class FluxoDeSpec:
         tarefas = [f"{t.id} {t.titulo}" for t in self.store.listar_tarefas(spec.id) if not t.sistema]
         nomes = {p.uuid: p.nome for p in self.store.listar_personas()}
         marcos = marcos_da_spec(self.store.runtime, spec.id, nomes)
-        return Entrega(spec.id, spec.titulo, objetivo_da_spec(spec.corpo), tarefas, arquivos, spec.pr.url, marcos)
+        return Entrega(
+            spec.id,
+            spec.titulo,
+            objetivo_da_spec(spec.corpo),
+            tarefas,
+            arquivos,
+            spec.pr.url,
+            marcos,
+            await self._commits_por_tarefa(spec.id),
+        )
+
+    async def _commits_por_tarefa(self, spec_id: str) -> dict[str, list[str]]:
+        """O rastro para a nota do cérebro: tarefa → shas na integração. Falha não impede o merge: é registro."""
+        try:
+            commits = await self.integracao.registrados(spec_id)
+        except Exception:
+            log.warning("cérebro: não li os commits da %s", spec_id, exc_info=True)
+            return {}
+        por_tarefa: dict[str, list[str]] = {}
+        for c in commits:
+            if c.tarefa:
+                por_tarefa.setdefault(c.tarefa, []).append(c.sha)
+        return por_tarefa
 
     def _registrar_no_cerebro(self, spec: Spec, entrega: Entrega) -> str:
         """Nota de histórico da spec e pedido de curadoria. Devolve o que dizer ao Supervisor."""

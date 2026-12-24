@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- The brain's history note of a merged spec (`historico/<spec>.md`) lists the commit of each task, the PR and
+  the merge commit, so a persona can find where something was done.
 - `dark_factory.isolamento` moved to `dark_factory.providers.isolamento`; the old path still imports, with a
   `DeprecationWarning`, until 0.8.0.
 - Lineage opens with a **Rastro** (trace): the spec, its pull request and, for each task, the commit that
