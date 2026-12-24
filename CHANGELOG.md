@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
 ### Added
 - Task board: a **Quadro** tab with all tasks of all open specs in four columns, live, with the time in the
   column, running gates and what is stalled (derived from the turn timeout and `ociosidade_max_h`, or a stuck
@@ -114,7 +116,8 @@ All notable changes to this project are documented here. The format follows
   flow up to the merge with local, GitHub and Azure DevOps hosts, REST + SSE API, the browser UI, the CLI and
   the admin MCP.
 
-[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/FERRARINI1234/dark_factory/releases/tag/v0.3.0
