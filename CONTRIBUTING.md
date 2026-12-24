@@ -19,7 +19,7 @@ worktrees, gates, the HTTP server and the MCP servers are the real ones, in temp
 
 ## The gates
 
-Every change must pass the same four checks the CI runs, on Linux and macOS:
+Every change must pass the same four checks the CI runs (Linux on every PR, macOS weekly):
 
 ```bash
 uv run ruff check src tests
