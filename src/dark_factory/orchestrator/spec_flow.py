@@ -51,8 +51,12 @@ class FluxoDeSpec:
         self.eventos = eventos
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
+    def _lock(self, spec_id: str) -> asyncio.Lock:
+        """Um lock por spec, qualquer que seja a caixa do id (o host e os eventos podem trazer minúsculas)."""
+        return self._locks[spec_id.upper()]
+
     async def apos_mudanca_de_tarefa(self, spec_id: str) -> None:
-        async with self._locks[spec_id]:
+        async with self._lock(spec_id):
             spec = self.store.obter_spec(spec_id)
             novo = status_derivado_da_spec(spec.status, self.store.listar_tarefas(spec_id))
             if novo is not spec.status:
@@ -61,7 +65,7 @@ class FluxoDeSpec:
                 await self._preparar_pr(spec)
 
     async def apos_revisao_de_pr(self, spec_id: str, aprovado: bool, comentarios: str) -> None:
-        async with self._locks[spec_id]:
+        async with self._lock(spec_id):
             spec = self._no_status(spec_id, StatusSpec.EM_REVISAO)
             await self.host.registrar_revisao(spec.pr, aprovado, comentarios)
             if aprovado:
@@ -89,7 +93,7 @@ class FluxoDeSpec:
     async def apos_decisao_do_dono(self, spec_id: str, aprovado: bool, motivos: list[str]) -> list[str]:
         """Modo `dono`: aprovado, mergeia; reprovado, cada motivo vira uma tarefa e a spec volta a em_andamento."""
         motivos = [m.strip() for m in motivos if m.strip()]
-        async with self._locks[spec_id]:
+        async with self._lock(spec_id):
             spec = self.store.obter_spec(spec_id)
             if self.store.carregar_fabrica_commitada().aprovacao != "dono":
                 raise DecisaoInvalida("a fábrica não está no modo de aprovação 'dono'")
@@ -120,7 +124,7 @@ class FluxoDeSpec:
         erro do git ou do host (tenta de novo enquanto não houver tarefa de sistema aberta)."""
         modo = self.store.carregar_fabrica_commitada().aprovacao
         for resumo in self.store.listar_specs():
-            async with self._locks[resumo.id]:
+            async with self._lock(resumo.id):
                 spec = self.store.obter_spec(resumo.id)  # relido dentro do lock
                 if spec.status is StatusSpec.APROVADA and modo == "automatica" and not self._sistema_aberto(spec):
                     await self._mergear(spec)
@@ -288,7 +292,7 @@ class FluxoDeSpec:
     async def apos_qa(self, spec_id: str, aprovado: bool, motivos: list[str], qa: str) -> list[str]:
         """Aprovado: abre o PR. Reprovado: cada motivo vira uma tarefa e a spec volta a em_andamento. Devolve os ids
         das tarefas criadas."""
-        async with self._locks[spec_id]:
+        async with self._lock(spec_id):
             spec = self._no_status(spec_id, StatusSpec.EM_QA)
             if aprovado:
                 await self._abrir_pr(spec)

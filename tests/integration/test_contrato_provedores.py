@@ -46,4 +46,5 @@ async def test_sem_session_id_nao_ha_como_retomar_e_isso_e_acusado(tmp_path: Pat
     init = {k: v for k, v in INIT.items() if k != "session_id"}
     binario = cli_falso(tmp_path, [init, _texto("text"), sem_sessao])
     v = await verificar(Provedor.CURSOR, tmp_path / "v", binario=binario)
+    assert not v.ok
     assert any("sem sessao_id" in p and "session_id" in p for p in v.problemas)

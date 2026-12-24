@@ -108,8 +108,8 @@ def test_intervalo_aceita_dias_horas_e_minutos() -> None:
         intervalo("7x")
 
 
-async def test_metricas_pela_api_pelo_mcp_admin_e_pela_cli(bancada: Bancada, montar_cena: MontarCena) -> None:
-    Telemetria.carregar(bancada.store.runtime).registrar_span(
+def _span_do_diego(b: Bancada) -> None:
+    Telemetria.carregar(b.store.runtime).registrar_span(
         {
             "persona": DIEGO,
             "modelo": "claude-haiku-5-5",
@@ -120,22 +120,34 @@ async def test_metricas_pela_api_pelo_mcp_admin_e_pela_cli(bancada: Bancada, mon
             "duracao_s": 3.0,
         }
     )
+
+
+async def test_metricas_pela_api(bancada: Bancada, montar_cena: MontarCena) -> None:
+    _span_do_diego(bancada)
     orq = montar_cena(bancada.store, padrao=eco).orq
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=criar_app(orq)), base_url="http://t") as c:
         r = await c.get("/api/metricas", params={"desde": "7d"})
         assert r.status_code == 200 and _por("Diego", r.json()["persona"])["custo_usd"] == pytest.approx(0.02)
         assert (await c.get("/api/metricas", params={"desde": "ontem"})).status_code == 422
+
+
+async def test_metricas_pelo_mcp_admin(bancada: Bancada, montar_cena: MontarCena) -> None:
+    _span_do_diego(bancada)
+    orq = montar_cena(bancada.store, padrao=eco).orq
     asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
     async with servidor_no_ar(asgi) as raiz:
         erro, texto = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_metricas", desde="24h")
-        assert not erro and "## Por modelo" in texto and "claude-haiku-5-5" in texto
-    r2 = CliRunner().invoke(app, ["metricas", "-f", str(bancada.store.raiz), "--desde", "7d"])
-    assert r2.exit_code == 0 and "Diego" in r2.output and "0.0200" in r2.output
+    assert not erro and "## Por modelo" in texto and "claude-haiku-5-5" in texto
+
+
+def test_metricas_pela_cli(bancada: Bancada) -> None:
+    _span_do_diego(bancada)
+    r = CliRunner().invoke(app, ["metricas", "-f", str(bancada.store.raiz), "--desde", "7d"])
+    assert r.exit_code == 0 and "Diego" in r.output and "0.0200" in r.output
     assert CliRunner().invoke(app, ["metricas", "-f", str(bancada.store.raiz), "--desde", "x"]).exit_code == 2
 
 
-async def test_linha_do_tempo_na_api_no_mcp_e_na_cli(bancada: Bancada, montar_cena: MontarCena) -> None:
-    b = bancada
+async def _spec_com_devolucao(b: Bancada) -> str:
     b.f.eventos.ouvir(LinhaDoTempo(b.store.runtime).gravar)
     s = b.spec("Linha")
     t = b.tarefa(s, "A")
@@ -143,8 +155,12 @@ async def test_linha_do_tempo_na_api_no_mcp_e_na_cli(bancada: Bancada, montar_ce
     Telemetria.carregar(b.store.runtime).registrar_span({"persona": DIEGO, "spec": s, "tarefa": t, "custo_usd": 0.5})
     await b.f.reportar_conclusao(b.diego, s, t, "feito")
     b.f.devolver_tarefa(b.sofia, s, t, "faltou teste")
+    return s
 
-    orq = montar_cena(b.store, padrao=eco).orq
+
+async def test_linha_do_tempo_na_api(bancada: Bancada, montar_cena: MontarCena) -> None:
+    s = await _spec_com_devolucao(bancada)
+    orq = montar_cena(bancada.store, padrao=eco).orq
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=criar_app(orq)), base_url="http://t") as c:
         eventos = (await c.get(f"/api/specs/{s.lower()}/linha-do-tempo")).json()
         assert [e.get("acao") for e in eventos if e["tipo"] == "tarefa"] == [
@@ -155,9 +171,18 @@ async def test_linha_do_tempo_na_api_no_mcp_e_na_cli(bancada: Bancada, montar_ce
         ]
         assert eventos[-1]["custo_acumulado_usd"] == pytest.approx(0.5)
         assert (await c.get("/api/specs/SPEC-404/linha-do-tempo")).status_code == 404
+
+
+async def test_linha_do_tempo_no_mcp_admin(bancada: Bancada, montar_cena: MontarCena) -> None:
+    s = await _spec_com_devolucao(bancada)
+    orq = montar_cena(bancada.store, padrao=eco).orq
     asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
     async with servidor_no_ar(asgi) as raiz:
         erro, texto = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_ver_spec", spec_id=s)
-        assert not erro and "Linha do tempo" in texto and "devolvida por Sofia: faltou teste" in texto
-    r = CliRunner().invoke(app, ["status", "-f", str(b.store.raiz), "--spec", s, "--linha"])
+    assert not erro and "Linha do tempo" in texto and "devolvida por Sofia: faltou teste" in texto
+
+
+async def test_linha_do_tempo_na_cli(bancada: Bancada) -> None:
+    s = await _spec_com_devolucao(bancada)
+    r = CliRunner().invoke(app, ["status", "-f", str(bancada.store.raiz), "--spec", s, "--linha"])
     assert r.exit_code == 0 and "US$ 0.5000" in r.output and "T-01 devolvida" in r.output

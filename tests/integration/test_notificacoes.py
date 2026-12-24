@@ -88,31 +88,50 @@ async def test_destino_com_falha_so_gera_log(monkeypatch: pytest.MonkeyPatch, ca
     assert "HTTP 500" in caplog.text and "DF_SEM_URL não definida" in caplog.text
 
 
-def test_eventos_que_viram_aviso_e_o_filtro_do_destino() -> None:
-    n, eventos, custo = _notificador((), teto=10.0)
-    no_navegador: list[Evento] = []
-    eventos.ouvir(lambda ev: no_navegador.append(ev) if ev.tipo == "notificacao" else None)
+def _avisos(teto: float | None = None) -> tuple[Any, list[float], EventBus]:
+    """`aviso(tipo, **dados)`: o nome do aviso que o evento gera, ou None."""
+    n, eventos, custo = _notificador((), teto=teto)
 
     def aviso(tipo: str, **dados: Any) -> str | None:
         a = n.classificar(Evento(tipo, dados))
         return a.evento if a else None
 
+    return aviso, custo, eventos
+
+
+def test_persona_travada_vira_aviso() -> None:
+    aviso, _, _ = _avisos()
     assert aviso("persona", persona="u1", status="travada", motivo="sem resposta") == "persona_travada"
+
+
+def test_gate_avisa_so_na_terceira_falha_seguida() -> None:
+    aviso, _, _ = _avisos()
     gate = {"spec": "S", "tarefa": "T-01", "log": "l"}
     assert [aviso("gate", ok=False, **gate) for _ in range(2)] == [None, None]
-    assert aviso("gate", ok=True, **gate) is None
+    assert aviso("gate", ok=True, **gate) is None  # um gate verde zera a contagem
     assert [aviso("gate", ok=False, **gate) for _ in range(3)] == [None, None, "gate_falhou_3x"]
+
+
+def test_teto_avisa_uma_vez_aos_80_e_uma_vez_aos_100() -> None:
+    aviso, custo, _ = _avisos(teto=10.0)
     custo[0] = 7.0
     assert aviso("persona", persona="u1", custo_usd=0.1) is None
     custo[0] = 8.5
-    assert aviso("persona", persona="u1", custo_usd=0.1) == "teto_80"
-    assert aviso("persona", persona="u1", custo_usd=0.1) is None
+    assert [aviso("persona", persona="u1", custo_usd=0.1) for _ in range(2)] == ["teto_80", None]
     custo[0] = 10.0
-    assert aviso("persona", persona="u1", custo_usd=0.1) == "teto_100"
-    assert aviso("persona", persona="u1", custo_usd=0.1) is None
+    assert [aviso("persona", persona="u1", custo_usd=0.1) for _ in range(2)] == ["teto_100", None]
+
+
+def test_so_spec_aguardando_o_dono_vira_aviso() -> None:
+    aviso, _, _ = _avisos()
     assert aviso("spec", spec="S", status="aguardando_dono") == "spec_aguardando_dono"
     assert aviso("spec", spec="S", status="em_revisao") is None
 
+
+def test_aviso_chega_ao_navegador_com_o_nome_da_persona() -> None:
+    _, _, eventos = _avisos()
+    no_navegador: list[Evento] = []
+    eventos.ouvir(lambda ev: no_navegador.append(ev) if ev.tipo == "notificacao" else None)
     eventos.publicar("persona", persona="u1", status="travada", motivo="x")
     assert no_navegador[-1].dados["titulo"] == "Diego travou"
 
