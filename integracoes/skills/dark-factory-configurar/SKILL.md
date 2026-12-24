@@ -21,6 +21,22 @@ O `conectar` faz duas coisas:
 Para uma fábrica servida em outra porta, use `--porta`. Depois de conectar, reinicie o Claude Code ou o
 Cursor.
 
+## Primeira fábrica pelo chat
+
+Quando o usuário quer começar e ainda não tem fábrica (ou pede o `/df-iniciar`):
+
+1. `dark-factory quickstart --detectar --json` mostra, sem criar nada, os comandos de teste detectados, as CLIs
+   instaladas, os modelos de equipe com a descrição de cada um, os modelos de LLM sugeridos, se o sandbox do
+   sistema está disponível, as fábricas que já existem e os padrões recomendados.
+2. Pergunte uma coisa por vez (repositório, nome e pasta, modelo de equipe, comando de testes, teto,
+   isolamento, demanda de exemplo), sempre com o padrão detectado como recomendação.
+3. Mostre o resumo, peça o ok e rode o modo não interativo, com uma opção para cada resposta:
+   `dark-factory quickstart --repo R --nome N --pasta P --modelo feature --gate "..." --teto 20
+   --isolamento regras --conectar nenhum --demanda-exemplo`. O que faltar usa o padrão detectado.
+4. Suba com `dark-factory serve -f <pasta>` e confirme com o `/df-status`.
+
+No terminal, `dark-factory quickstart` faz as mesmas perguntas; com `--sim`, aceita os padrões.
+
 ## Criar uma fábrica
 
 ```bash

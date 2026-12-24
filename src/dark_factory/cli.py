@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -8,7 +9,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx
 import typer
@@ -131,6 +132,95 @@ def fabrica_nova(
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
     typer.echo(f"Fábrica '{nome}' criada em {store.raiz}\nInicie com: dark-factory serve --fabrica {store.raiz}")
+
+
+@app.command()
+def quickstart(
+    repo: Annotated[str | None, typer.Option(help="URL ou caminho do repositório alvo.")] = None,
+    nome: Annotated[str | None, typer.Option(help="Nome da fábrica.")] = None,
+    pasta: Annotated[Path | None, typer.Option(help="Onde criar a fábrica.")] = None,
+    modelo: Annotated[str | None, typer.Option(help="Modelo de equipe: feature, bugfix ou refatoracao.")] = None,
+    gate: Annotated[str | None, typer.Option(help="Comando de testes que precisa passar.")] = None,
+    teto: Annotated[float | None, typer.Option(help="Teto de gasto em US$.")] = None,
+    isolamento: Annotated[str | None, typer.Option(help="nenhum, regras ou sandbox.")] = None,
+    conectar_a: Annotated[
+        str | None, typer.Option("--conectar", help="claude, cursor ou nenhum: onde instalar skills e o MCP.")
+    ] = None,
+    demanda_exemplo: Annotated[
+        bool | None, typer.Option("--demanda-exemplo/--sem-demanda-exemplo", help="Registra uma demanda de exemplo.")
+    ] = None,
+    sim: Annotated[bool, typer.Option("--sim", help="Aceita o padrão de tudo o que não veio por opção.")] = False,
+    detectar: Annotated[bool, typer.Option("--detectar", help="Só mostra o que foi detectado; não cria nada.")] = False,
+    como_json: Annotated[bool, typer.Option("--json", help="Com --detectar, a saída em JSON.")] = False,
+) -> None:
+    """Primeira execução guiada: pergunta o mínimo, detecta o gate e cria a fábrica pronta para demandas."""
+    from dark_factory.admin import quickstart as qs
+
+    if detectar:
+        dados = qs.detectar(repo)
+        if como_json:
+            typer.echo(json.dumps(dados, ensure_ascii=False, indent=2))
+        else:
+            for chave, valor in dados.items():
+                typer.echo(f"{chave}: {valor}")
+        return
+
+    def escolher(dado: Any, pergunta: str, padrao: Any, **kw: Any) -> Any:
+        if dado is not None:
+            return dado
+        if sim:
+            return padrao
+        return typer.prompt(pergunta, default=padrao, **kw)
+
+    padrao_repo = str(Path.cwd()) if (Path.cwd() / ".git").exists() else None
+    repo = escolher(repo, "Repositório alvo (URL ou caminho)", padrao_repo)
+    if not repo:
+        typer.secho("Informe o repositório alvo com --repo.", fg="red", err=True)
+        raise typer.Exit(1)
+    detectado = qs.detectar(repo)
+    gates = detectado["gates"]
+    if gates and gate is None and not sim:
+        typer.echo(f"Comandos de teste detectados: {', '.join(gates)}")
+    nome = escolher(nome, "Nome da fábrica", qs.nome_do_repo(repo))
+    plano = qs.Plano(
+        repo=repo,
+        nome=nome,
+        pasta=Path(escolher(pasta, "Pasta da fábrica", str(qs.pasta_padrao(nome)))).expanduser(),
+        modelo=escolher(
+            modelo,
+            "Modelo de equipe (feature, bugfix, refatoracao)",
+            qs.MODELO_PADRAO,
+        ),
+        gate=escolher(gate, "Comando de testes (vazio: sem gate)", gates[0] if gates else "") or None,
+        teto=escolher(teto, "Teto de gasto em US$", qs.TETO_PADRAO, type=float) or None,
+        isolamento=escolher(isolamento, "Isolamento (nenhum, regras, sandbox)", "regras"),
+        conectar=escolher(
+            conectar_a, "Conectar a qual ferramenta (claude, cursor, nenhum)", detectado["padroes"]["conectar"]
+        ),
+        demanda_exemplo=bool(escolher(demanda_exemplo, "Registrar uma demanda de exemplo?", True, type=bool)),
+    )
+    if plano.conectar not in ("claude", "cursor", "nenhum"):
+        typer.secho("--conectar aceita claude, cursor ou nenhum.", fg="red", err=True)
+        raise typer.Exit(1)
+    typer.echo(
+        f"\nCriando '{plano.nome}' em {plano.pasta}\n  alvo: {plano.repo}\n  equipe: {plano.modelo}"
+        f"\n  gate: {plano.gate or 'detectar no clone'}\n  teto: "
+        f"{'sem teto' if plano.teto is None else f'US$ {plano.teto:g}'}\n  isolamento: {plano.isolamento}"
+    )
+    try:
+        store = asyncio.run(qs.executar(plano))
+    except (FileExistsError, OSError, RuntimeError, ValueError, GestaoInvalida) as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1) from exc
+    f = store.carregar_fabrica()
+    typer.echo(f"✓ fábrica criada; gate: {f.gates.comando if f.gates else 'nenhum (configure gates no FACTORY.md)'}")
+    if plano.conectar != "nenhum":
+        conectar(plano.conectar, projeto=None, porta=None, sem_mcp=False)
+    with contextlib.suppress(typer.Exit):
+        doctor(fabrica=str(store.raiz))
+    if plano.demanda_exemplo:
+        typer.echo("✓ demanda de exemplo registrada; o Supervisor a recebe quando a fábrica subir")
+    typer.echo(f"\nSuba a fábrica com: dark-factory serve -f {store.raiz}")
 
 
 @fabrica_app.command("modelos")

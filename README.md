@@ -187,6 +187,19 @@ Se preferir não instalar, rode `uv sync` e use `uv run dark-factory ...`.
 
 ## Primeiros passos
 
+**O caminho mais curto** é o `quickstart`, que pergunta o mínimo (repositório, nome, modelo de equipe, comando de
+testes, teto, isolamento) e detecta o comando de testes pela linguagem do repositório:
+
+```bash
+dark-factory quickstart                         # interativo; --sim aceita todos os padrões
+dark-factory quickstart --repo git@github.com:voce/seu-app.git --modelo feature --teto 20 --sim
+```
+
+Pela IDE, o `/df-iniciar` faz a mesma conversa no chat do Claude Code ou do Cursor e cria a fábrica sem você
+abrir o terminal (ele usa `dark-factory quickstart --detectar --json` e o modo não interativo).
+
+O passo a passo manual, para quem quer controlar cada opção:
+
 **1. Crie uma fábrica apontando para o repositório em que os agentes vão trabalhar**
 
 ```bash
@@ -415,8 +428,8 @@ fábrica conversando:
   - `dark-factory-equipe`: personas e agentes-base;
   - `dark-factory-configurar`: instalar, criar fábrica, gate, sandbox e teto;
   - `dark-factory-diagnosticar`: persona travada, gate falhando, conflitos.
-- **7 commands:** `/df-status`, `/df-demanda`, `/df-equipe`, `/df-falar`, `/df-pausar`, `/df-retomar` e
-  `/df-diagnostico`. Há uma versão para cada cliente: com frontmatter e `$ARGUMENTS` no Claude Code, e em
+- **8 commands:** `/df-iniciar`, `/df-status`, `/df-demanda`, `/df-equipe`, `/df-falar`, `/df-pausar`,
+  `/df-retomar` e `/df-diagnostico`. Há uma versão para cada cliente: com frontmatter e `$ARGUMENTS` no Claude Code, e em
   Markdown puro no Cursor.
 
 Um comando instala tudo e registra o MCP de administração:
