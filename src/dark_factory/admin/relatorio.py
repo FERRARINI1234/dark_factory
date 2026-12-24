@@ -108,6 +108,29 @@ class _Marcos:
 
 
 def montar_relatorio(entradas: Sequence[EntradaLineage], periodo: Periodo, agora: datetime) -> dict[str, Any]:
+    """O relatório do período e, se ele tem começo, os números do período anterior de mesmo tamanho."""
+    d = _montar(entradas, periodo, agora)
+    anterior = periodo_anterior(periodo)
+    d["anterior"] = (
+        None
+        if anterior is None
+        else {
+            "desde": anterior.desde.isoformat() if anterior.desde else None,
+            "ate": anterior.ate.isoformat(),
+            "numeros": _montar(entradas, anterior, agora)["numeros"],
+        }
+    )
+    return d
+
+
+def periodo_anterior(periodo: Periodo) -> Periodo | None:
+    """O período de mesmo tamanho que termina logo antes deste começar. "Tudo" não tem anterior."""
+    if periodo.desde is None:
+        return None
+    return Periodo(periodo.desde - (periodo.ate - periodo.desde), periodo.desde - timedelta(microseconds=1), "")
+
+
+def _montar(entradas: Sequence[EntradaLineage], periodo: Periodo, agora: datetime) -> dict[str, Any]:
     entregues: list[tuple[EntradaLineage, datetime]] = []
     tempos: list[dict[str, float]] = []
     abertos: list[datetime] = []
@@ -325,6 +348,8 @@ def markdown_do_relatorio(d: dict[str, Any], fabrica: str = "") -> str:
         f"- Custo das entregues: {_usd(n['custo_usd'])}"
         + (f" ({_usd(n['custo_por_spec_usd'])} por spec)" if n["custo_por_spec_usd"] is not None else ""),
     ]
+    if d.get("anterior"):
+        linhas += ["", _linha_do_anterior(d["anterior"])]
     if d["etapas"]:
         linhas += ["", "## Onde o tempo das specs vai", "", "Média por spec entregue, da demanda ao merge.", ""]
         linhas += [f"- {e['nome']}: {duracao(e['media_s'])} ({round(e['fracao'] * 100)}%)" for e in d["etapas"]]
@@ -357,6 +382,20 @@ def _pr_em_markdown(pr: dict[str, Any]) -> str:
     if url.startswith(("http://", "https://")) and not re.search(r"[\s()<>]", url):
         return f"[{rotulo}](<{url}>)"
     return rotulo if pr["numero"] else "—"
+
+
+def _linha_do_anterior(a: dict[str, Any]) -> str:
+    n, rev = a["numeros"], a["numeros"]["primeira_revisao"]
+    datas = f"{datetime.fromisoformat(a['desde']):%d/%m/%Y} a {datetime.fromisoformat(a['ate']):%d/%m/%Y}"
+    partes = [
+        f"{n['entregues']} spec(s) entregue(s)",
+        f"{n['prs']['abertos']} PR(s) aberto(s)",
+        f"{n['prs']['mergeados']} mergeado(s)",
+        f"1ª revisão {round(rev['fracao'] * 100)}%" if rev["com_revisao"] else "sem revisão",
+        f"mediana {duracao(n['mediana_s'])}" if n["mediana_s"] is not None else "sem mediana",
+        f"custo {_usd(n['custo_usd'])}",
+    ]
+    return f"Período anterior ({datas}): " + ", ".join(partes) + "."
 
 
 def _rotulo_do_periodo(d: dict[str, Any]) -> str:
