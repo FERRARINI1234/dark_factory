@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Added
 - Process handling through `psutil` (Linux and macOS), retries for pending deliveries and a clear error for
   unknown recipients; CI runs on macOS too.
@@ -29,6 +31,32 @@ All notable changes to this project are documented here. The format follows
 - Contribution docs in English: `CONTRIBUTING.md`, `docs/ARCHITECTURE.md`, `docs/NEW_PROVIDER.md`,
   `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and PR templates.
 - Release workflow with Trusted Publishing to TestPyPI and PyPI.
+- OpenCode as a third provider (`opencode run --format json`), on a shared per-turn adapter base also used by
+  Cursor; demoted to `regras` at the `sandbox` level, like Cursor.
+- Demands from anywhere: `dark-factory demanda "<free text>"` picks the factory named in the text, the one of
+  the current folder or the only one, and asks otherwise; `--novo-projeto` creates the repository (local,
+  GitHub or Azure DevOps) and the factory first; a cited issue (`#12`, GitHub or Azure DevOps URL) goes into
+  the demand, the PR closes it and the factory comments on it.
+- `dark-factory painel`: a read-only page with every factory on the machine, what waits for the owner and the
+  summed cost; `status --fabricas` shows the same in text.
+- README in English, with the Portuguese version in `README.pt-BR.md`.
+
+### Security
+- Gates no longer inherit the factory's environment: they get an allowlist (PATH, HOME, locale, tool paths) plus
+  the names in `gates.ambiente`, so a test cannot print tokens into the log that goes back to a persona.
+- Issue numbers are validated as digits before they reach the PR body, `gh` or `az`.
+- The turn message goes after `--` for Cursor and OpenCode.
+- `serve` warns when a persona runs below the factory's isolation level (Cursor and OpenCode at `sandbox`).
+
+### Fixed
+- Azure DevOps: reading a PR's state ignored the JSON output, so `aprovacao: host` never saw a merge.
+- A merge that fails on a git or host error is retried by the watchdog instead of leaving the spec stuck in
+  `aprovada`; a spec held by a host policy finishes when the PR is merged on the host.
+- PR review and QA decisions recheck the spec's status inside the lock, so a repeated call cannot create
+  duplicate tasks or a second vote.
+- The per-turn adapter reads stderr while the turn runs (a noisy CLI could hang it) and turns any failure into
+  an error that ends the session, instead of leaving the persona marked busy.
+- A message held by the budget no longer counts as urgent.
 
 ## [0.4.0] - 2026-12-24
 
@@ -67,7 +95,8 @@ All notable changes to this project are documented here. The format follows
   flow up to the merge with local, GitHub and Azure DevOps hosts, REST + SSE API, the browser UI, the CLI and
   the admin MCP.
 
-[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/FERRARINI1234/dark_factory/releases/tag/v0.3.0
 [0.2.0]: https://github.com/FERRARINI1234/dark_factory/tree/7476fd5
