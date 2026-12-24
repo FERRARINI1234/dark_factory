@@ -63,15 +63,16 @@ def montar_lineage(e: EntradaLineage, agora: datetime) -> dict[str, Any]:
 def ler_lineage(store: FactoryStore, spec_id: str, agora: datetime) -> dict[str, Any]:
     """Lê spec, tarefas, linha do tempo e traces. `NaoEncontrado` se a spec não existe."""
     spec = store.obter_spec(spec_id)
+    nomes = {p.uuid: p.nome for p in store.listar_personas()}
+    return montar_lineage(entrada_da_spec(store, spec, spans_da_spec(store.runtime, spec.id), nomes), agora)
+
+
+def entrada_da_spec(
+    store: FactoryStore, spec: Spec, spans: Sequence[dict[str, Any]], nomes: Mapping[str, str]
+) -> EntradaLineage:
+    """Tarefas e linha do tempo (em ordem de tempo) da spec, com os spans e os nomes que o chamador já leu."""
     eventos = sorted(LinhaDoTempo(store.runtime).da_spec(spec.id), key=lambda ev: datetime.fromisoformat(ev["em"]))
-    entrada = EntradaLineage(
-        spec=spec,
-        tarefas=store.listar_tarefas(spec.id),
-        eventos=eventos,
-        spans=spans_da_spec(store.runtime, spec.id),
-        nomes={p.uuid: p.nome for p in store.listar_personas()},
-    )
-    return montar_lineage(entrada, agora)
+    return EntradaLineage(spec, store.listar_tarefas(spec.id), eventos, spans, nomes)
 
 
 # ---------- commits ----------
@@ -270,9 +271,15 @@ def _issue(issue: str | None) -> str:
     return f"issue #{issue}" if issue and issue.isdigit() else (f"issue {issue}" if issue else "")
 
 
-def _nome_do_pr(url: str | None) -> str:
+def numero_do_pr(url: str | None) -> str | None:
+    """O número no fim da URL do PR (GitHub, Azure DevOps e host local); None se não houver."""
     numero = (url or "").rstrip("/").rsplit("/", 1)[-1]
-    return f"PR #{numero}" if numero.isdigit() else "PR"
+    return numero if numero.isdigit() else None
+
+
+def _nome_do_pr(url: str | None) -> str:
+    numero = numero_do_pr(url)
+    return f"PR #{numero}" if numero else "PR"
 
 
 # ---------- tarefas ao longo do tempo ----------

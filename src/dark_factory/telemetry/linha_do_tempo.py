@@ -73,6 +73,18 @@ def descrever(ev: dict[str, Any], nomes: dict[str, str]) -> str:
     return f"{tipo} {acao or ''}".strip()
 
 
+def spans_por_spec(runtime: Path) -> dict[str, list[dict[str, Any]]]:
+    """Todos os spans de custo com spec, agrupados por spec (id em maiúsculas), cada grupo em ordem de tempo.
+    Para quem precisa de várias specs: lê os traces uma vez só."""
+    pasta = runtime / "traces"
+    grupos: dict[str, list[dict[str, Any]]] = {}
+    for arq in sorted(pasta.glob("*.jsonl")) if pasta.exists() else []:
+        for s in jsonl_io.ler(arq):
+            if s.get("spec"):
+                grupos.setdefault(str(s["spec"]).upper(), []).append(s)
+    return {k: sorted(v, key=lambda s: s["em"]) for k, v in grupos.items()}
+
+
 def spans_da_spec(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
     """Os spans de custo (traces) com esta spec, em ordem de tempo."""
     pasta = runtime / "traces"
