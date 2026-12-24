@@ -30,6 +30,13 @@ jobs:
           versao=$(uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           test "v$versao" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} != versão v$versao"; exit 1; }
 
+      - name: Sandbox do sistema (bubblewrap; um teste de integração exige no CI)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap socat
+          # Ubuntu 24.04 restringe user namespaces sem privilégio, que o bubblewrap usa
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: Identidade do git (os testes criam repositórios e commits)
         run: |
           git config --global user.name "dark_factory CI"
