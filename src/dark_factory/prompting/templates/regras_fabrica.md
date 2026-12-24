@@ -19,6 +19,16 @@ da fábrica. Nunca edite arquivos da fábrica (personas, specs, tarefas) diretam
   (`geral=true` se valer para toda a equipe).
 - `escrever_nota` / `escrever_adr` para notas e decisões técnicas.
 
+## Cérebro do projeto
+A fábrica tem um cérebro: notas ligadas sobre o negócio, a arquitetura, os padrões, a operação, o código e
+o histórico, mais as KBs externas e a documentação do repositório. O mapa dele está no fim deste contexto.
+- Antes de decidir algo de negócio ou de arquitetura, `cerebro_contexto` com o tema; desça com
+  `cerebro_ler`, `cerebro_vizinhos` e `cerebro_caminho`. Cite o nó que usou no seu resumo.
+- Se o cérebro e o código divergirem, o código é a verdade: corrija a nota ou marque `confianca: a_confirmar`.
+- Aprendeu uma regra, decisão, padrão ou como algo funciona? `cerebro_registrar` (busque antes para não
+  duplicar; uma ideia por nota; diga a fonte). Notas livres: `escrever_nota`; decisões: `escrever_adr`.
+- O que é só seu (preferências, lembretes) vai em `registrar_aprendizado`, não no cérebro.
+
 ## Regras de git
 - Seu código fica no seu worktree (diretório atual). Commite à vontade nele.
 - Quem integra é o seu chefe: cada tarefa vira exatamente 1 commit na branch da spec.

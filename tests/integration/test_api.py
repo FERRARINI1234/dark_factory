@@ -84,8 +84,9 @@ async def test_retomar_persona_inexistente_e_404(api: httpx.AsyncClient) -> None
 
 
 async def test_lista_agentes_com_as_personas_que_usam_cada_um(api: httpx.AsyncClient) -> None:
-    lista = (await api.get("/api/agentes")).json()
-    assert lista[0]["nome"] == "python-developer" and set(lista[0]["usado_por"]) == {"Sofia", "Diego", "Otto"}
+    por_nome = {a["nome"]: a for a in (await api.get("/api/agentes")).json()}
+    assert set(por_nome["python-developer"]["usado_por"]) == {"Sofia", "Diego", "Otto"}
+    assert por_nome["bibliotecaria"]["usado_por"] == []
 
 
 async def test_editar_o_texto_do_agente_persiste(api: httpx.AsyncClient) -> None:

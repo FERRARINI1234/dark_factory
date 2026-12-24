@@ -219,6 +219,11 @@ class FactoryStore:
             gravar_md(caminho, meta, f"# {titulo}\n\n- {texto.strip()}\n")
         return caminho
 
+    def ler_mapa(self) -> str:
+        """Corpo do cerebro/MAPA.md (sem o frontmatter), ou vazio."""
+        caminho = self.raiz / "cerebro" / "MAPA.md"
+        return ler_md(caminho)[1] if caminho.exists() else ""
+
     def migrar_para_cerebro(self) -> list[str]:
         """Fábrica de antes do cérebro: move adr/, notes/ e knowledgebase/ para dentro de cerebro/ (com o tipo
         no frontmatter) e cria o MAPA.md. Idempotente. Devolve o que foi movido (vazio se nada)."""

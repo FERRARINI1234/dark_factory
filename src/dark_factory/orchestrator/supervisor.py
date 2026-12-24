@@ -117,6 +117,7 @@ class SupervisorSessoes:
                 chefe=self.store.obter_persona(persona.superior) if persona.superior else None,
                 subordinados=tuple(p for p in self.store.listar_personas() if p.superior == persona.uuid and p.ativo),
                 handoff=handoff,
+                mapa=self.store.ler_mapa(),
             )
         )
         arq_contexto = dir_sessao / "contexto.md"

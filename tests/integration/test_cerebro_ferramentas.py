@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 
 import pytest
 
 from dark_factory.git_svc.integration import Integracao
 from dark_factory.git_svc.worktrees import Worktrees
 from dark_factory.mcp_server.server import Tokens, app_mcp, criar_servidor_mcp
-from dark_factory.mcp_server.tools import FerramentasFabrica
+from dark_factory.mcp_server.tools import FerramentasFabrica, Recusa
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.store.frontmatter_io import ler_md
+from tests.support.cerebro import nota
 from tests.support.dubles import CorreioMemoria, FluxoNulo
-from tests.support.equipe import DIEGO
+from tests.support.equipe import DIEGO, SOFIA
 from tests.support.git import git
-from tests.support.orquestracao import MontarCena, eco
+from tests.support.orquestracao import MontarCena, demanda, eco
 from tests.support.servidor import chamar_ferramenta, servidor_no_ar
 
 
@@ -88,3 +90,26 @@ async def test_fabrica_antiga_migra_adr_notes_e_knowledgebase_ao_subir(
     assert meta["tipo"] == "decisao" and meta["numero"] == 1
     assert (raiz / "cerebro" / "notas" / "testes.md").exists() and (raiz / "cerebro" / "MAPA.md").exists()
     assert "cerebro: migra" in git(raiz, "log", "--format=%s", "-1")
+
+
+async def test_chefe_designa_habilidade_embutida_mesmo_com_catalogo_de_skills_fechado(
+    fabrica: FactoryStore, montar_cena: MontarCena
+) -> None:
+    fabrica.salvar_fabrica(replace(fabrica.carregar_fabrica(), skills_disponiveis=("python",)))
+    fabrica.commit("catálogo de skills fechado")
+    orq = montar_cena(fabrica, padrao=eco).orq
+    sofia = fabrica.obter_persona(SOFIA)
+    orq.ferramentas.designar_habilidades(sofia, "Diego", skills=["cerebro-curar"])
+    assert fabrica.obter_persona(DIEGO).skills == ("cerebro-curar",)
+    with pytest.raises(Recusa, match="jardinagem"):
+        orq.ferramentas.designar_habilidades(sofia, "Diego", skills=["jardinagem"])
+
+
+async def test_sessao_da_persona_leva_o_mapa_do_cerebro(fabrica: FactoryStore, montar_cena: MontarCena) -> None:
+    nota(fabrica.raiz, "MAPA", "# Mapa\n\nVendas com frete grátis acima de 300.", tipo="mapa")
+    fabrica.commit("mapa")
+    cena = montar_cena(fabrica, padrao=eco)
+    demanda(cena.orq, "Demanda: x")
+    await cena.esperar_quieto()
+    contexto = cena.especificacao("Sofia").contexto_md.read_text()
+    assert "# Mapa do cérebro" in contexto and "frete grátis acima de 300" in contexto

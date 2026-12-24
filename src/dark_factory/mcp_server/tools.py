@@ -15,6 +15,7 @@ from dark_factory.domain.states import TransicaoInvalida
 from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao, Verificador
 from dark_factory.git_svc.worktrees import GitErro, Worktrees
 from dark_factory.orchestrator.events import EventBus
+from dark_factory.prompting.compose import habilidades_embutidas
 from dark_factory.quality.gates import Gates, ResultadoGate
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 
@@ -535,7 +536,8 @@ class FerramentasFabrica:
                     f"Disponíveis: {', '.join(sorted(fabrica.mcps_disponiveis))}."
                 )
         if fabrica.skills_disponiveis and modo != "remover":
-            desconhecidas = [k for k in pedidas_skill if k not in fabrica.skills_disponiveis]
+            embutidas = habilidades_embutidas()
+            desconhecidas = [k for k in pedidas_skill if k not in fabrica.skills_disponiveis and k not in embutidas]
             if desconhecidas:
                 raise Recusa(
                     f"Skills fora do catálogo da fábrica: {', '.join(desconhecidas)}. "
