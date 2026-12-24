@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-15-intel]  # macOS Intel: a fila do macOS ARM gratuito vive sem vaga
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
