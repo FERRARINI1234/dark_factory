@@ -30,8 +30,9 @@ class Nivel(StrEnum):
     SANDBOX = "sandbox"
 
 
-PROVEDORES_SO_REGRAS = ("cursor",)
-"""CLIs cujo sandbox não restringiu a leitura no spike (docs/ISOLATION.md): no nível `sandbox`, ficam em `regras`."""
+PROVEDORES_SO_REGRAS = ("cursor", "opencode")
+"""CLIs sem sandbox próprio que restrinja a leitura (spikes em docs/ISOLATION.md): no nível `sandbox`, ficam em
+`regras`."""
 
 
 def nivel_efetivo(nivel: Nivel, provedor: str) -> Nivel:
@@ -78,6 +79,24 @@ class Fronteira:
                 },
             }
         return settings
+
+    def permissoes_opencode(self, negar_comandos: tuple[str, ...], raiz_projeto: Path) -> dict[str, Any]:
+        """`permission` do OpenCode (spike 1.17.7, docs/ISOLATION.md). Os padrões de leitura e edição são relativos
+        à raiz do projeto, que para o OpenCode é a raiz do git acima da pasta da sessão (a fábrica); o que fica
+        fora dela é negado por `external_directory`. `*` cobre subpastas."""
+        bash: dict[str, str] = {"*": "allow"}
+        for c in negar_comandos:
+            bash[c] = bash[f"{c} *"] = "deny"
+        permissoes: dict[str, Any] = {"bash": bash}
+        if not self.ativa:
+            return permissoes
+        caminhos: dict[str, str] = {"*": "allow", ".env*": "deny", "*/.env*": "deny"}
+        for p in self.negados:
+            if p.is_relative_to(raiz_projeto):
+                relativo = p.relative_to(raiz_projeto).as_posix()
+                caminhos[relativo] = caminhos[f"{relativo}/*"] = "deny"
+        permissoes.update(read=caminhos, edit=dict(caminhos), external_directory="deny")
+        return permissoes
 
     def regras_cursor(self, negar_comandos: tuple[str, ...]) -> dict[str, Any]:
         """`.cursor/cli.json`, lido da pasta onde o processo do Cursor roda (a pasta da sessão)."""

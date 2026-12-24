@@ -168,6 +168,8 @@ repete até a aprovação.
 - [Claude Code](https://code.claude.com) autenticado (`claude`)
 - Opcionais:
   - [Cursor CLI](https://cursor.com/cli) (`agent`, já logado com `agent login`) para personas no Cursor
+  - [OpenCode](https://opencode.ai) (`opencode`, com as credenciais do provedor de LLM configuradas) para personas
+    no OpenCode
   - `gh` autenticado para PRs no GitHub
   - `az` com a extensão `azure-devops` para PRs no Azure DevOps
 
@@ -187,7 +189,7 @@ git clone https://github.com/FERRARINI1234/dark_factory.git
 cd dark_factory
 uv tool install .        # instala o comando dark-factory
 dark-factory init        # prepara ~/.dark_factory
-dark-factory doctor      # confere git, claude, cursor, gh e az
+dark-factory doctor      # confere git, claude, cursor, opencode, gh e az
 dark-factory verificar-provedores   # turno real mínimo em cada CLI: confere o stream (alguns centavos)
 dark-factory conectar claude   # opcional: skills, commands /df-* e MCP no seu Claude Code (ou: cursor)
 ```
@@ -570,6 +572,7 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
 |---|---|---|
 | **Claude Code** | Processo vivo em modo headless (`stream-json` pelo stdin), retomável com `--resume` | Janela medida a cada turno; renovação automática por handoff; custo em US$ informado pelo próprio Claude Code |
 | **Cursor** | Um processo `agent -p` por turno, com `--resume` | O Cursor administra a própria janela; custo US$ 0 (assinatura) ou estimado por `precos_usd_por_mtok` |
+| **OpenCode** | Um processo `opencode run --format json` por turno, com `--session`; modelo no formato `provedor/modelo` | Janela medida a cada passo; custo em US$ informado pelo OpenCode |
 
 **Hosts de PR** (`host: auto` escolhe pelo remoto do alvo)
 

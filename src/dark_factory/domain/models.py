@@ -12,6 +12,7 @@ from typing import Any
 class Provedor(StrEnum):
     CLAUDE = "claude"
     CURSOR = "cursor"
+    OPENCODE = "opencode"
 
 
 class StatusTarefa(StrEnum):

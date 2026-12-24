@@ -77,7 +77,7 @@ def test_detectar_em_json_nao_cria_nada(tmp_path: Path, home: Path) -> None:
     assert r.exit_code == 0, r.output
     dados = json.loads(r.output)
     assert dados["gates"] == ["npm test", "pnpm test"]
-    assert dados["clis"] == {"claude": None, "cursor": None, "gh": None}
+    assert dados["clis"] == {"claude": None, "cursor": None, "opencode": None, "gh": None}
     assert {m["nome"] for m in dados["modelos_de_equipe"]} == {"feature", "bugfix", "refatoracao"}
     assert dados["padroes"]["conectar"] == "nenhum" and dados["padroes"]["gate"] == "npm test"
     assert not (home / "fabricas").exists()

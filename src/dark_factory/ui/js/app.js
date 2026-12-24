@@ -293,7 +293,7 @@ async function abrirEditor(p = null) {
   m.innerHTML = `<div class="form"><h2>${p ? "Editar " + esc(p.nome) : "Nova persona"}</h2>
     <div class="f2"><div><label>Nome</label><input type="text" id="e-nome" value="${esc(v.nome || "")}" placeholder="ex.: Lia"></div>
     <div><label>Função</label><input type="text" id="e-funcao" value="${esc(v.funcao || "")}" placeholder="ex.: QA"></div></div>
-    <div class="f2"><div><label>Provedor</label><select id="e-prov"><option value="claude">Claude Code</option><option value="cursor">Cursor</option></select></div>
+    <div class="f2"><div><label>Provedor</label><select id="e-prov"><option value="claude">Claude Code</option><option value="cursor">Cursor</option><option value="opencode">OpenCode</option></select></div>
     <div><label>Modelo</label><input type="text" id="e-modelo" list="e-modelos" value="${esc(v.modelo)}"><datalist id="e-modelos"></datalist></div></div>
     <div class="f2"><div><label>Agente-base</label><select id="e-agente">${agentes.map((a) => `<option ${a.nome === v.agente_base ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</select></div>
     <div><label>Chefe</label><select id="e-chefe"><option value="">— (topo)</option>${estado.personas.filter((x) => x.uuid !== v.uuid && x.ativo).map((x) => `<option value="${esc(x.uuid)}" ${x.uuid === v.superior ? "selected" : ""}>${esc(x.nome)} · ${esc(x.funcao)}</option>`).join("")}</select></div></div>

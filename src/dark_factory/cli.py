@@ -441,8 +441,8 @@ def stop(fabrica: OpcFabrica = None) -> None:
     typer.echo("Fábrica parada." + (f" {len(orfas)} sessões órfãs encerradas." if orfas else ""))
 
 
-PROVEDOR_DO_CLI = {"claude": "claude", "cursor (agent)": "cursor"}
-VERSOES_DO_CODIGO = {"claude": "2.1", "cursor": "2026.12"}
+PROVEDOR_DO_CLI = {"claude": "claude", "cursor (agent)": "cursor", "opencode": "opencode"}
+VERSOES_DO_CODIGO = {"claude": "2.1", "cursor": "2026.12", "opencode": "1.17"}
 """Versões com que os adaptadores foram escritos; valem enquanto `verificar-provedores` não rodou na máquina."""
 
 
@@ -473,7 +473,9 @@ def aviso_de_versao(nome: str, saida: str) -> str | None:
 
 @app.command("verificar-provedores")
 def verificar_provedores(
-    provedor: Annotated[str | None, typer.Option(help="claude ou cursor; sem ele, todos os instalados.")] = None,
+    provedor: Annotated[
+        str | None, typer.Option(help="claude, cursor ou opencode; sem ele, todos os instalados.")
+    ] = None,
 ) -> None:
     """Roda um turno real mínimo em cada CLI de provedor instalado, retoma a sessão e confere o stream e o custo.
     Gasta alguns centavos por provedor. A versão que passa fica gravada e é a que o doctor passa a comparar."""
@@ -509,6 +511,7 @@ def doctor(fabrica: OpcFabrica = None) -> None:
         ("git", ["git", "--version"], True),
         ("claude", ["claude", "--version"], True),
         ("cursor (agent)", ["agent", "--version"], False),
+        ("opencode", ["opencode", "--version"], False),
         ("gh", ["gh", "--version"], False),
         ("az", ["az", "version", "--output", "tsv"], False),
     ):
@@ -599,7 +602,7 @@ def persona_criar(
     funcao: Annotated[str, typer.Option()],
     agente: Annotated[str, typer.Option(help="Agente-base: nome do catálogo ou caminho de um .md.")],
     modelo: Annotated[str, typer.Option()] = "claude-haiku-5-5",
-    provedor: Annotated[str, typer.Option(help="claude ou cursor.")] = "claude",
+    provedor: Annotated[str, typer.Option(help="claude, cursor ou opencode.")] = "claude",
     chefe: Annotated[str | None, typer.Option(help="Nome ou UUID do chefe.")] = None,
     skill: Annotated[list[str] | None, typer.Option()] = None,
     mcp: Annotated[list[str] | None, typer.Option()] = None,

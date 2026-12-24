@@ -98,10 +98,18 @@ async def ler_ndjson(stream: asyncio.StreamReader) -> AsyncIterator[dict[str, An
             yield {"type": "_nao_json", "texto": texto}
 
 
-async def iniciar_processo(spec: SessaoSpec, *args: str, cwd: Path, **kw: Any) -> asyncio.subprocess.Process:
-    """Processo do provedor num grupo próprio (para matar também os filhos) e com o pid registrado."""
+async def iniciar_processo(
+    spec: SessaoSpec, *args: str, cwd: Path, ambiente: dict[str, str] | None = None, **kw: Any
+) -> asyncio.subprocess.Process:
+    """Processo do provedor num grupo próprio (para matar também os filhos) e com o pid registrado.
+    `ambiente` acrescenta variáveis às da sessão (ex.: o arquivo de configuração de uma CLI)."""
     proc = await asyncio.create_subprocess_exec(
-        *args, cwd=cwd, env=ambiente_da_sessao(spec), start_new_session=True, limit=16 * 1024 * 1024, **kw
+        *args,
+        cwd=cwd,
+        env={**ambiente_da_sessao(spec), **(ambiente or {})},
+        start_new_session=True,
+        limit=16 * 1024 * 1024,
+        **kw,
     )
     spec.dir_runtime.mkdir(parents=True, exist_ok=True)
     (spec.dir_runtime / "pid").write_text(identidade_do_processo(proc.pid), encoding="utf-8")

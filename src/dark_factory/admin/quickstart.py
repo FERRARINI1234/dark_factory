@@ -29,7 +29,12 @@ GATES_POR_ARQUIVO = (
     ("Cargo.toml", ("cargo test",)),
     ("Makefile", ("make test",)),
 )
-CLIS = (("claude", ("claude", "--version")), ("cursor", ("agent", "--version")), ("gh", ("gh", "--version")))
+CLIS = (
+    ("claude", ("claude", "--version")),
+    ("cursor", ("agent", "--version")),
+    ("opencode", ("opencode", "--version")),
+    ("gh", ("gh", "--version")),
+)
 TETO_PADRAO = 20.0
 MODELO_PADRAO = "feature"
 DEMANDA_EXEMPLO = (

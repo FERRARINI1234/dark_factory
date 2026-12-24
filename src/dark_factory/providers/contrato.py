@@ -19,14 +19,19 @@ from dark_factory.domain.models import Provedor
 from dark_factory.providers.base import AdapterEvent, ProviderAdapter, SessaoSpec
 from dark_factory.providers.claude import ClaudeAdapter
 from dark_factory.providers.cursor import CursorAdapter
+from dark_factory.providers.opencode import OpenCodeAdapter
 from dark_factory.store import registry
 from dark_factory.telemetry import pricing
 
 PROMPT = "Responda só com a palavra: pronto"
 CUSTO_MAXIMO_USD = 0.05
 PRAZO_TURNO_S = 180.0
-MODELO_PADRAO = {Provedor.CLAUDE: "claude-haiku-5-5", Provedor.CURSOR: "composer-2.5"}
-BINARIO_PADRAO = {Provedor.CLAUDE: "claude", Provedor.CURSOR: "agent"}
+MODELO_PADRAO = {
+    Provedor.CLAUDE: "claude-haiku-5-5",
+    Provedor.CURSOR: "composer-2.5",
+    Provedor.OPENCODE: "anthropic/claude-haiku-5-5",
+}
+BINARIO_PADRAO = {Provedor.CLAUDE: "claude", Provedor.CURSOR: "agent", Provedor.OPENCODE: "opencode"}
 ARQUIVO = "provedores.json"
 
 
@@ -51,8 +56,15 @@ class Verificacao:
         return not self.problemas
 
 
+ADAPTADORES: dict[Provedor, type[ClaudeAdapter] | type[CursorAdapter] | type[OpenCodeAdapter]] = {
+    Provedor.CLAUDE: ClaudeAdapter,
+    Provedor.CURSOR: CursorAdapter,
+    Provedor.OPENCODE: OpenCodeAdapter,
+}
+
+
 def _adaptador(provedor: Provedor, binario: str) -> ProviderAdapter:
-    return ClaudeAdapter(binario) if provedor is Provedor.CLAUDE else CursorAdapter(binario)
+    return ADAPTADORES[provedor](binario)
 
 
 def versao_instalada(binario: str) -> str:

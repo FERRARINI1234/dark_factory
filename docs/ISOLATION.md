@@ -33,6 +33,10 @@ As personas leem o cérebro, as specs e a equipe pelas ferramentas do MCP da fá
     `allowUnsandboxedCommands: false`.
 - **Cursor** (`.cursor/cli.json`, lido da pasta da sessão, onde o processo roda): regras `Read(...)` e
   `Write(...)` de negação. O worktree entra com `--add-dir`.
+- **OpenCode** (`opencode.json` próprio da sessão, apontado por `OPENCODE_CONFIG`): `permission.bash` com os
+  comandos negados, `permission.read`/`edit` com as pastas negadas e `external_directory: deny`. Os padrões de
+  caminho são relativos à raiz do git acima da pasta da sessão (a fábrica), e `*` cobre subpastas; o que fica
+  fora da fábrica (os segredos do home) é negado pelo `external_directory`.
 - **Gate:** no nível `sandbox`, roda sob o sandbox do sistema.
   - **Linux** (`bwrap`): o sistema fica só leitura. Escrevem só o worktree, o temporário e os caches
     (`~/.cache`). Os caminhos negados ficam escondidos com tmpfs.
@@ -61,6 +65,29 @@ Consequências:
   `regras`**, e o `doctor` mostra isso. O spike será refeito com o bubblewrap instalado.
 - O `.cursor/cli.json` só vale na pasta onde o processo do Cursor roda, não na `--workspace`. O adaptador já
   roda o Cursor na pasta da sessão.
+
+### OpenCode (2026-12-24)
+
+Feito com o OpenCode 1.17.7 e o modelo `anthropic/claude-haiku-5-5`, com a pasta da sessão dentro de um git.
+
+| Teste | OpenCode (`--dangerously-skip-permissions`) |
+|---|---|
+| Comando negado (`cat *`) pelo bash | **bloqueado**, com a mensagem da regra |
+| Ferramenta de leitura ou escrita numa pasta negada (padrão relativo) | **bloqueada** |
+| Ferramenta de leitura ou escrita fora da raiz do projeto | **bloqueada** (`external_directory: deny`) |
+| Padrão de caminho absoluto em `read`/`edit` | não vale (por isso os padrões são relativos) |
+| Comando permitido no bash lendo fora da pasta (`head`) | lê |
+| Retomada com `--session` | mantém a conversa |
+
+Consequências:
+
+- O OpenCode sustenta o nível `regras` como o Cursor: ferramentas de arquivo presas, comandos negados pelo
+  bash, mas um comando permitido ainda lê fora da pasta. Sem sandbox próprio, **no nível `sandbox` ele fica em
+  `regras`**, e o `doctor` mostra isso.
+- Com o stdin aberto, o `opencode run` espera entrada e trava; os adaptadores por turno rodam com o stdin
+  fechado.
+- O `opencode.json` da sessão se soma à configuração global do usuário (`~/.config/opencode`): MCPs que você
+  tenha configurado lá também aparecem para a persona.
 
 ## Sandbox no Linux e no WSL
 
