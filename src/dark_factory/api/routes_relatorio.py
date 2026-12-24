@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
-from dark_factory.admin.relatorio import Periodo, ler_relatorio, periodo_de
+from dark_factory.admin.relatorio import Periodo, csv_do_relatorio, ler_relatorio, markdown_do_relatorio, periodo_de
 from dark_factory.api.deps import orquestrador
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store.factory_store import agora
@@ -27,3 +27,21 @@ def _periodo(desde: str | None, ate: str | None) -> Periodo:
 async def relatorio(orq: Orq, desde: str | None = None, ate: str | None = None) -> dict[str, Any]:
     """`desde`: 7d, 30d, 90d ou data ISO (vazio: tudo); `ate`: data ISO (vazio: agora)."""
     return await asyncio.to_thread(ler_relatorio, orq.store, _periodo(desde, ate), agora())
+
+
+@router.get("/relatorio.csv")
+async def relatorio_csv(orq: Orq, desde: str | None = None, ate: str | None = None) -> Response:
+    d = await asyncio.to_thread(ler_relatorio, orq.store, _periodo(desde, ate), agora())
+    return _anexo(csv_do_relatorio(d), "text/csv", "relatorio.csv")
+
+
+@router.get("/relatorio.md")
+async def relatorio_md(orq: Orq, desde: str | None = None, ate: str | None = None) -> Response:
+    d = await asyncio.to_thread(ler_relatorio, orq.store, _periodo(desde, ate), agora())
+    return _anexo(markdown_do_relatorio(d, orq.store.carregar_fabrica().nome), "text/markdown", "relatorio.md")
+
+
+def _anexo(texto: str, tipo: str, nome: str) -> Response:
+    return Response(
+        texto, media_type=f"{tipo}; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{nome}"'}
+    )

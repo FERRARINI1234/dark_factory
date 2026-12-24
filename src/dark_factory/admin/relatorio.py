@@ -8,6 +8,8 @@ mostram o mesmo número.
 
 from __future__ import annotations
 
+import csv
+import io
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -245,3 +247,100 @@ def tempo_por_etapa(e: EntradaLineage, fim: datetime) -> dict[str, float]:
     if status in etapa_do and fim > desde:
         tempos[etapa_do[status]] += (fim - desde).total_seconds()
     return tempos
+
+
+# ---------- exportação ----------
+
+
+def csv_do_relatorio(d: dict[str, Any]) -> str:
+    """Uma linha por spec entregue, com as colunas da tabela da tela."""
+    saida = io.StringIO()
+    escritor = csv.writer(saida, lineterminator="\n")
+    escritor.writerow(COLUNAS_CSV)
+    for s in d["specs"]:
+        escritor.writerow(
+            [
+                s["id"],
+                s["titulo"],
+                s["entregue_em"],
+                s["tarefas"],
+                s["commits"],
+                s["devolucoes"],
+                s["revisoes"],
+                round(s["duracao_s"] / 3600, 2),
+                f"{s['custo_usd']:.4f}",
+                s["pr"]["url"] or "",
+            ]
+        )
+    return saida.getvalue()
+
+
+def markdown_do_relatorio(d: dict[str, Any], fabrica: str = "") -> str:
+    """O relatório inteiro em Markdown: período, números, onde o tempo vai e a tabela de specs entregues."""
+    n, prs, rev = d["numeros"], d["numeros"]["prs"], d["numeros"]["primeira_revisao"]
+    titulo = f"# Relatório de entregas{f' · {fabrica}' if fabrica else ''}"
+    linhas = [titulo, "", f"Período: {_rotulo_do_periodo(d)}.", ""]
+    if not d["specs"]:
+        linhas.append("Nenhuma spec entregue no período.")
+    primeira = (
+        f"{round(rev['fracao'] * 100)}% ({rev['aprovadas']} de {rev['com_revisao']})" if rev["com_revisao"] else "—"
+    )
+    linhas += [
+        "## Números",
+        "",
+        f"- Specs entregues: {n['entregues']} (abertas no período: {n['abertas']})",
+        f"- PRs: {prs['abertos']} abertos, {prs['mergeados']} mergeados, {prs['fechados']} fechados sem merge"
+        f" ({prs['ainda_abertos']} ainda aberto(s))",
+        f"- Aprovados na 1ª revisão: {primeira}",
+        f"- Demanda → merge (mediana): {duracao(n['mediana_s']) if n['mediana_s'] is not None else '—'}",
+        f"- Custo das entregues: {_usd(n['custo_usd'])}"
+        + (f" ({_usd(n['custo_por_spec_usd'])} por spec)" if n["custo_por_spec_usd"] is not None else ""),
+    ]
+    if d["etapas"]:
+        linhas += ["", "## Onde o tempo das specs vai", "", "Média por spec entregue, da demanda ao merge.", ""]
+        linhas += [f"- {e['nome']}: {duracao(e['media_s'])} ({round(e['fracao'] * 100)}%)" for e in d["etapas"]]
+    if d["specs"]:
+        linhas += [
+            "",
+            "## Specs entregues",
+            "",
+            "| Spec | Tarefas | Commits | Devoluções | Revisões do PR | Demanda → merge | Custo | PR |",
+            "|---|---:|---:|---:|---:|---:|---:|---|",
+        ]
+        for s in d["specs"]:
+            pr = _pr_em_markdown(s["pr"])
+            titulo_seguro = s["titulo"].replace("|", "\\|")
+            linhas.append(
+                f"| {s['id']} {titulo_seguro} | {s['tarefas']} | {s['commits']} | {s['devolucoes']} | {s['revisoes']}"
+                f" | {duracao(s['duracao_s'])} | {_usd(s['custo_usd'])} | {pr} |"
+            )
+    return "\n".join(linhas) + "\n"
+
+
+def _usd(valor: float) -> str:
+    return f"US$ {valor:.2f}".replace(".", ",")
+
+
+def _pr_em_markdown(pr: dict[str, Any]) -> str:
+    """Link só para URL http(s); PR do host local (local://) fica como texto."""
+    rotulo = f"#{pr['numero']}" if pr["numero"] else "PR"
+    url = pr["url"] or ""
+    if url.startswith(("http://", "https://")):
+        return f"[{rotulo}]({url})"
+    return rotulo if pr["numero"] else "—"
+
+
+def _rotulo_do_periodo(d: dict[str, Any]) -> str:
+    p = d["periodo"]
+    ate = datetime.fromisoformat(p["ate"])
+    if p["desde"] is None:
+        return f"tudo, até {ate:%d/%m/%Y}"
+    return f"{p['rotulo']} ({datetime.fromisoformat(p['desde']):%d/%m/%Y} a {ate:%d/%m/%Y})"
+
+
+def duracao(segundos: float) -> str:
+    minutos = round(segundos / 60)
+    horas = minutos // 60
+    if horas >= 24:
+        return f"{horas // 24} d {horas % 24} h"
+    return f"{horas} h {minutos % 60:02d}" if horas else f"{minutos} min"

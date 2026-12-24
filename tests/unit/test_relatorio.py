@@ -8,7 +8,15 @@ from typing import Any
 import pytest
 
 from dark_factory.admin.lineage import EntradaLineage
-from dark_factory.admin.relatorio import Periodo, montar_relatorio, periodo_de, tempo_por_etapa
+from dark_factory.admin.relatorio import (
+    COLUNAS_CSV,
+    Periodo,
+    csv_do_relatorio,
+    markdown_do_relatorio,
+    montar_relatorio,
+    periodo_de,
+    tempo_por_etapa,
+)
 from dark_factory.domain.models import PullRequest, Spec, StatusSpec, StatusTarefa, Tarefa
 from tests.support.equipe import DIEGO
 
@@ -144,3 +152,18 @@ def test_periodo_de() -> None:
         periodo_de("ontem", None, AGORA)
     with pytest.raises(ValueError, match="depois do fim"):
         periodo_de("2026-12-10", "2026-12-01", AGORA)
+
+
+def test_csv_e_markdown() -> None:
+    specs = [
+        entregue("SPEC-001", dia(1), horas=2),
+        entregue("SPEC-002", dia(2), revisoes=("pedir_mudancas", "aprovar")),
+    ]
+    r = montar_relatorio(specs, periodo(7), AGORA)
+    linhas = csv_do_relatorio(r).splitlines()
+    assert linhas[0].split(",") == list(COLUNAS_CSV) and len(linhas) == 3
+    assert linhas[1].startswith("SPEC-001,Spec SPEC-001,") and linhas[1].endswith(",https://github.com/o/r/pull/1")
+    md = markdown_do_relatorio(r, "loja")
+    assert md.startswith("# Relatório de entregas · loja") and "- Specs entregues: 2" in md
+    assert "Aprovados na 1ª revisão: 50% (1 de 2)" in md and "[#1](https://github.com/o/r/pull/1)" in md
+    assert "Nenhuma spec entregue" in markdown_do_relatorio(montar_relatorio([], periodo(7), AGORA))

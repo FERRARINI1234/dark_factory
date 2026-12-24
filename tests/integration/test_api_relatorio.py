@@ -64,3 +64,11 @@ async def test_periodo_invalido_e_futuro(api: httpx.AsyncClient) -> None:
     assert (await api.get("/api/relatorio", params={"desde": "ontem"})).status_code == 422
     r = (await api.get("/api/relatorio", params={"desde": "2020-01-01", "ate": "2020-01-31"})).json()
     assert r["numeros"]["entregues"] == 0 and r["specs"] == []
+
+
+async def test_downloads_csv_e_markdown(api: httpx.AsyncClient) -> None:
+    r = await api.get("/api/relatorio.csv", params={"desde": "7d"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert 'filename="relatorio.csv"' in r.headers["content-disposition"] and len(r.text.splitlines()) == 3
+    r = await api.get("/api/relatorio.md")
+    assert r.headers["content-type"].startswith("text/markdown") and "## Specs entregues" in r.text
