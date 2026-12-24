@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 from dark_factory.domain.models import PullRequest
-from dark_factory.host_svc.base import HostErro, PedidoPR, numero_do_pr, rodar
+from dark_factory.host_svc.base import HostErro, Issue, PedidoPR, numero_do_pr, rodar
 
 
 def repo_github(url: str) -> str:
@@ -38,7 +39,7 @@ class GitHubHost:
             "--title",
             pedido.titulo,
             "--body",
-            pedido.corpo,
+            f"{pedido.corpo}\n\nCloses #{pedido.issue}" if pedido.issue else pedido.corpo,
         )
         if codigo != 0:
             raise HostErro(f"gh pr create: {err or out}")
@@ -59,6 +60,28 @@ class GitHubHost:
         )
         if codigo != 0:
             raise HostErro(f"gh pr comment: {err or out}")
+
+    async def ler_issue(self, numero: str) -> Issue:
+        codigo, out, err = await rodar(
+            self.cwd, "gh", "issue", "view", numero, "--repo", self.repo, "--json", "title,body,url"
+        )
+        if codigo != 0:
+            raise HostErro(f"gh issue view: {err or out}")
+        dados = json.loads(out)
+        return Issue(numero, dados.get("title", ""), dados.get("body") or "", dados.get("url", ""))
+
+    async def comentar_issue(self, numero: str, texto: str) -> None:
+        codigo, out, err = await rodar(self.cwd, "gh", "issue", "comment", numero, "--repo", self.repo, "--body", texto)
+        if codigo != 0:
+            raise HostErro(f"gh issue comment: {err or out}")
+
+    async def estado(self, pr: PullRequest) -> str:
+        codigo, out, err = await rodar(
+            self.cwd, "gh", "pr", "view", numero_do_pr(pr.url), "--repo", self.repo, "--json", "state", "-q", ".state"
+        )
+        if codigo != 0:
+            raise HostErro(f"gh pr view: {err or out}")
+        return {"MERGED": "mergeado", "CLOSED": "fechado"}.get(out.strip(), "aberto")
 
     async def merge(self, pr: PullRequest) -> bool:
         codigo, _, _ = await rodar(self.cwd, "gh", "pr", "merge", numero_do_pr(pr.url), "--repo", self.repo, "--merge")

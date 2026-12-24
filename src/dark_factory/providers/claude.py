@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any
 
+from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.base import (
     AdapterEvent,
     FilaDeEventos,
@@ -96,9 +97,11 @@ class ClaudeAdapter:
             "--permission-mode",
             "bypassPermissions",
         ]
-        if spec.negar_comandos:
-            negar = [regra for c in spec.negar_comandos for regra in (f"Bash({c})", f"Bash({c}:*)")]
-            args += ["--settings", json.dumps({"permissions": {"deny": negar}})]
+        settings = (spec.fronteira or Fronteira(Nivel.NENHUM, spec.cwd, spec.dir_runtime, ())).settings_claude(
+            spec.negar_comandos
+        )
+        if settings != {"permissions": {"deny": []}}:
+            args += ["--settings", json.dumps(settings)]
         if spec.retomar_id:
             args += ["--resume", spec.retomar_id]
         else:

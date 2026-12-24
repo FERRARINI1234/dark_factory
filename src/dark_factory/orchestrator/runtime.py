@@ -9,15 +9,19 @@ from dark_factory.git_svc.integration import Integracao
 from dark_factory.git_svc.worktrees import Worktrees
 from dark_factory.mcp_server.server import Tokens
 from dark_factory.mcp_server.tools import FerramentasFabrica, FluxoSpec
+from dark_factory.notify.notificador import Notificador
 from dark_factory.orchestrator.brakes import Freios
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.orchestrator.intake import Intake
 from dark_factory.orchestrator.mailbox import Mailbox
+from dark_factory.orchestrator.ociosidade import Ociosidade
+from dark_factory.orchestrator.orcamento import Orcamento
 from dark_factory.orchestrator.scheduler import Agendador
 from dark_factory.orchestrator.supervisor import SupervisorSessoes
 from dark_factory.providers.base import ProviderAdapter
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.index import Telemetria
+from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo
 
 
 @dataclass
@@ -36,6 +40,10 @@ class Orquestrador:
     agendador: Agendador
     ferramentas: FerramentasFabrica = field(init=False)
     intake: Intake = field(init=False)
+    ociosidade: Ociosidade = field(init=False)
+    notificador: Notificador = field(init=False)
+    fluxo: FluxoSpec = field(init=False)
+    orcamento: Orcamento = field(init=False)
 
     @classmethod
     def montar(
@@ -49,12 +57,14 @@ class Orquestrador:
             store.commit("cerebro: migra adr/, notes/ e knowledgebase/ para o cérebro")
         fabrica = store.carregar_fabrica()
         eventos = EventBus()
+        eventos.ouvir(LinhaDoTempo(store.runtime).gravar)
         telemetria = Telemetria.carregar(store.runtime)
         tokens = Tokens()
         worktrees = Worktrees(store.raiz)
         integracao = Integracao(worktrees)
-        mailbox = Mailbox(store.runtime)
+        mailbox = Mailbox(store.runtime, existe=store.persona_existe)
         freios = Freios(teto_usd=fabrica.teto_gasto_usd)
+        ociosidade = Ociosidade(store, mailbox, eventos)
         agendador_ref: list[Agendador] = []
         supervisor = SupervisorSessoes(
             store,
@@ -66,13 +76,29 @@ class Orquestrador:
             lambda u: agendador_ref[0].ao_ficar_ociosa(u),
             mailbox.entregar,
             lambda: freios.pausada or (freios.teto_usd is not None and telemetria.custo_total >= freios.teto_usd),
+            ociosidade.rotulo,
         )
-        agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos)
+        eventos.ouvir(supervisor.anotar_tarefa)
+        orcamento = Orcamento(store, telemetria, mailbox, eventos)
+        eventos.ouvir(orcamento.ouvir)
+        agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos, orcamento)
         agendador_ref.append(agendador)
         mailbox.ao_entregar = agendador.ao_entregar
         orq = cls(store, eventos, telemetria, tokens, worktrees, integracao, mailbox, freios, supervisor, agendador)
         orq.intake = Intake(store, mailbox)
-        orq.ferramentas = FerramentasFabrica(store, worktrees, integracao, mailbox, fluxo(orq), eventos)
+        orq.ociosidade = ociosidade
+        orq.orcamento = orcamento
+        orq.notificador = Notificador(
+            store.carregar_fabrica_commitada,
+            eventos,
+            lambda: telemetria.custo_total,
+            lambda: {p.uuid: p.nome for p in store.listar_personas()},
+        )
+        eventos.ouvir(orq.notificador.ouvir)
+        orq.fluxo = fluxo(orq)
+        orq.ferramentas = FerramentasFabrica(
+            store, worktrees, integracao, mailbox, orq.fluxo, eventos, encerrar_sessao=supervisor.encerrar
+        )
         return orq
 
     def ao_vivo(self) -> AoVivo:

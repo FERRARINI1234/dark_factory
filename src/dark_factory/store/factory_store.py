@@ -91,6 +91,9 @@ class FactoryStore:
             raise NaoEncontrado(f"persona {uuid}")
         return achadas[0]
 
+    def persona_existe(self, uuid: str) -> bool:
+        return any((self.raiz / "personas").glob(f"{uuid}-*"))
+
     def listar_personas(self) -> list[Persona]:
         personas = []
         for arq in sorted((self.raiz / "personas").glob("*/PERSONA.md")):

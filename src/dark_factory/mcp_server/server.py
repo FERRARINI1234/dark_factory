@@ -87,9 +87,12 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         return f.ver_tarefa(quem(ctx), spec_id, tarefa_id)
 
     @mcp.tool()
-    def criar_spec(titulo: str, demanda: str, objetivo: str, definicao_de_pronto: str, ctx: Context) -> str:
-        """Abre uma spec (1 spec = 1 PR) a partir de uma demanda."""
-        return f.criar_spec(quem(ctx), titulo, demanda, objetivo, definicao_de_pronto)
+    def criar_spec(
+        titulo: str, demanda: str, objetivo: str, definicao_de_pronto: str, ctx: Context, issue: str | None = None
+    ) -> str:
+        """Abre uma spec (1 spec = 1 PR) a partir de uma demanda. Se a demanda veio de uma issue, passe o número
+        em `issue`: o PR da spec fecha a issue."""
+        return f.criar_spec(quem(ctx), titulo, demanda, objetivo, definicao_de_pronto, issue)
 
     @mcp.tool()
     def criar_tarefa(
@@ -203,6 +206,12 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         return f.reescrever_memoria(quem(ctx), texto)
 
     @mcp.tool()
+    async def dispensar_persona(persona: str, motivo: str, ctx: Context) -> str:
+        """Chefe: dispensa alguém abaixo de você que está sem tarefa (aguardando ordens). A persona é desativada;
+        a memória e os arquivos ficam. Recusado para quem tem tarefa aberta, o Supervisor e o revisor de PR."""
+        return await f.dispensar_persona(quem(ctx), persona, motivo)
+
+    @mcp.tool()
     def ajustar_personalidade(persona: str, personalidade: str, ctx: Context) -> str:
         """Chefe: ajusta tom, valores, estilo de trabalho e colaboração de alguém abaixo de você."""
         return f.ajustar_personalidade(quem(ctx), persona, personalidade)
@@ -306,6 +315,16 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
     async def revisar_pr(spec_id: str, decisao: str, comentarios: str, ctx: Context) -> str:
         """Revisor de PR: decisao = 'aprovar' ou 'pedir_mudancas'."""
         return await f.revisar_pr(quem(ctx), spec_id, decisao, comentarios)
+
+    @mcp.tool()
+    async def qa_aprovar(spec_id: str, ctx: Context, observacao: str = "") -> str:
+        """QA: a spec em QA cumpre os critérios de pronto; o PR é aberto."""
+        return await f.qa_aprovar(quem(ctx), spec_id, observacao)
+
+    @mcp.tool()
+    async def qa_reprovar(spec_id: str, motivos: list[str], ctx: Context) -> str:
+        """QA: reprova a spec em QA. Um motivo por problema; cada um vira uma tarefa de correção."""
+        return await f.qa_reprovar(quem(ctx), spec_id, motivos)
 
     return mcp
 

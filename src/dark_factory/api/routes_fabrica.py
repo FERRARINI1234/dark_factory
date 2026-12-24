@@ -8,8 +8,13 @@ from pydantic import BaseModel
 
 from dark_factory.admin.service import AdminService
 from dark_factory.api.deps import orquestrador
+from dark_factory.orchestrator.orcamento import OrcamentoInvalido
 from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.orchestrator.spec_flow import DecisaoInvalida
 from dark_factory.store.codec import spec_para_meta, tarefa_para_meta
+from dark_factory.store.factory_store import NaoEncontrado
+from dark_factory.telemetry.linha_do_tempo import linha_com_custo
+from dark_factory.telemetry.metricas import Metricas, intervalo
 from dark_factory.telemetry.pricing import modelos_sugeridos
 
 router = APIRouter(prefix="/api")
@@ -33,6 +38,9 @@ async def fabrica(orq: Orq) -> dict[str, Any]:
         "branch_base": f.branch_base,
         "supervisor": f.supervisor,
         "revisor_pr": f.revisor_pr,
+        "aprovacao": f.aprovacao,
+        "qa": f.qa,
+        "comando_qa": f.comando_qa,
         "paralelismo_max": f.paralelismo_max,
         "teto_gasto_usd": orq.freios.teto_usd,
         "pausada": orq.freios.pausada,
@@ -42,6 +50,61 @@ async def fabrica(orq: Orq) -> dict[str, Any]:
         "mcps_disponiveis": sorted(f.mcps_disponiveis),
         "modelos_sugeridos": modelos_sugeridos(f.precos_usd_por_mtok),
     }
+
+
+@router.get("/specs/{spec_id}/linha-do-tempo")
+async def linha_do_tempo(orq: Orq, spec_id: str) -> list[dict[str, Any]]:
+    """Eventos da spec em ordem, com o custo acumulado até cada um."""
+    try:
+        orq.store.obter_spec(spec_id.upper())
+    except NaoEncontrado as exc:
+        raise HTTPException(404, f"spec {spec_id} não existe") from exc
+    return linha_com_custo(orq.store.runtime, spec_id.upper())
+
+
+class DecisaoDono(BaseModel):
+    aprovar: bool
+    motivos: list[str] = []
+
+
+@router.post("/specs/{spec_id}/aprovacao")
+async def aprovacao(orq: Orq, spec_id: str, d: DecisaoDono) -> dict[str, Any]:
+    """Modo de aprovação `dono`: aprova (merge) ou reprova (cada motivo vira uma tarefa)."""
+    try:
+        orq.store.obter_spec(spec_id.upper())
+        criadas = await orq.fluxo.apos_decisao_do_dono(spec_id.upper(), d.aprovar, d.motivos)
+    except NaoEncontrado as exc:
+        raise HTTPException(404, f"spec {spec_id} não existe") from exc
+    except DecisaoInvalida as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"status": orq.store.obter_spec(spec_id.upper()).status.value, "tarefas": criadas}
+
+
+class Liberacao(BaseModel):
+    mais_usd: float
+
+
+@router.post("/specs/{spec_id}/liberar")
+async def liberar(orq: Orq, spec_id: str, d: Liberacao) -> dict[str, Any]:
+    """Soma ao teto de gasto da spec; abaixo do novo teto, ela volta a andar."""
+    try:
+        teto = orq.orcamento.liberar(spec_id.upper(), d.mais_usd)
+    except NaoEncontrado as exc:
+        raise HTTPException(404, f"spec {spec_id} não existe") from exc
+    except OrcamentoInvalido as exc:
+        raise HTTPException(409, str(exc)) from exc
+    spec = orq.store.obter_spec(spec_id.upper())
+    return {"teto_usd": teto, "bloqueada_orcamento": spec.bloqueada_orcamento}
+
+
+@router.get("/metricas")
+async def metricas(orq: Orq, desde: str | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Por persona, modelo e provedor; `desde` como 7d, 24h ou 30m."""
+    try:
+        corte = intervalo(desde)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Metricas(orq.store.runtime, orq.store.listar_personas()).calcular(corte)
 
 
 @router.post("/pausar")

@@ -138,3 +138,11 @@ td.acoes .btn { padding: 4px 10px; }
 .cb-corpo{white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--panel2);padding:10px;border-radius:8px}
 .cb-rel{padding-left:16px;margin:4px 0}
 .cb-link{color:var(--blue)}
+.filtros{display:flex;gap:8px;align-items:center;margin:10px 0 14px}.filtros .sp{flex:1}
+table.tab th{cursor:pointer;user-select:none} table.tab td:not(:first-child),table.tab th:not(:first-child){text-align:right}
+.barra{display:grid;grid-template-columns:200px 1fr 110px;gap:10px;align-items:center;margin:6px 0}
+.barra>div{background:var(--panel2);border-radius:4px;height:12px}.barra i{display:block;height:100%;background:var(--blue);border-radius:4px}
+.barra b{text-align:right;font-weight:500}
+ol.linha{list-style:none;padding:0;margin:12px 0;border-left:2px solid var(--line)}
+ol.linha li{padding:6px 0 6px 14px;position:relative} ol.linha li::before{content:"";position:absolute;left:-5px;top:12px;width:8px;height:8px;border-radius:50%;background:var(--blue)}
+ol.linha small{display:block;color:var(--mut)}

@@ -78,7 +78,8 @@ def test_instalar_copia_skills_e_commands_e_e_idempotente(alvo: str, tmp_path: P
     assert (destino / "skills" / "dark-factory-operar" / "SKILL.md").is_file()
     assert (destino / "commands" / "df-status.md").is_file()
     assert (destino / "commands" / "meu.md").read_text() == "do usuário"
-    assert len(instalados) == len(SKILLS) + 7
+    assert (destino / "commands" / "df-iniciar.md").is_file()
+    assert len(instalados) == len(SKILLS) + 8
 
 
 def test_mcp_do_cursor_preserva_outros_servidores(tmp_path: Path) -> None:

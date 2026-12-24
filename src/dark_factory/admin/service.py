@@ -80,9 +80,19 @@ class AdminService:
     def subordinados(self, uuid_persona: str) -> list[Persona]:
         return [p for p in self.store.listar_personas() if p.superior == uuid_persona and p.ativo]
 
-    def registrar_demanda(self, titulo: str, texto: str, origem: str, prioridade: str = "normal") -> Demanda:
+    def registrar_demanda(
+        self, titulo: str, texto: str, origem: str, prioridade: str = "normal", issue: str | None = None
+    ) -> Demanda:
         demanda = self.store.registrar_demanda(
-            Demanda(arquivo="", titulo=titulo, texto=texto, origem=origem, criada_em=agora(), prioridade=prioridade)
+            Demanda(
+                arquivo="",
+                titulo=titulo,
+                texto=texto,
+                origem=origem,
+                criada_em=agora(),
+                prioridade=prioridade,
+                issue=issue,
+            )
         )
         self.store.commit(f"demanda: {titulo}")
         return demanda

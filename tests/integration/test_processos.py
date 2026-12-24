@@ -19,7 +19,12 @@ from typer.testing import CliRunner
 
 from dark_factory.cli import app
 from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas, vivo
-from dark_factory.providers.base import VARIAVEL_PERSONA, encerrar_processo, iniciar_processo
+from dark_factory.providers.base import (
+    VARIAVEL_PERSONA,
+    encerrar_processo,
+    identidade_do_processo,
+    iniciar_processo,
+)
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.sessao import sessao_spec
 
@@ -68,7 +73,8 @@ class Processos:
     def sessao_solta(self, runtime: Path, persona: str, env_persona: str) -> tuple[subprocess.Popen[str], int]:
         """Uma "sessão" de provedor que sobreviveu ao serve: shell em grupo próprio com um filho.
 
-        Grava o pid em `.runtime/sessoes/<persona>/pid` e devolve `(shell, pid_do_filho)`.
+        Grava em `.runtime/sessoes/<persona>/pid` a identidade do processo (pid e instante de criação, como
+        `iniciar_processo` faz) e devolve `(shell, pid_do_filho)`.
         """
         proc = self.iniciar(
             "sh", "-c", PAI_COM_FILHO, env={**os.environ, VARIAVEL_PERSONA: env_persona}, stdout=subprocess.PIPE
@@ -77,7 +83,7 @@ class Processos:
         filho = int(proc.stdout.readline())
         pasta = runtime / "sessoes" / persona
         pasta.mkdir(parents=True)
-        (pasta / "pid").write_text(str(proc.pid))
+        (pasta / "pid").write_text(identidade_do_processo(proc.pid))
         return proc, filho
 
 
@@ -95,22 +101,50 @@ async def test_encerrar_processo_mata_o_grupo_inteiro_inclusive_os_filhos(tmp_pa
     processos.matar_no_fim(proc.pid)
     assert proc.stdout is not None
     filho = int(await proc.stdout.readline())
-    assert (tmp_path / "rt" / "pid").read_text() == str(proc.pid)
+    assert (tmp_path / "rt" / "pid").read_text().split()[0] == str(proc.pid)
     await encerrar_processo(proc, espera=2)
     assert _morreu(filho)
 
 
-@pytest.mark.linux
 def test_sessoes_orfas_da_persona_sao_encerradas_e_processos_alheios_nao(tmp_path: Path, processos: Processos) -> None:
-    """A sessão "alheia" tem pid registrado mas não tem a marca da persona no ambiente: o pid foi reaproveitado."""
+    """As "alheias" têm pid registrado, mas o pid foi reaproveitado: uma nasceu em outro instante, a outra não
+    tem a marca da persona no ambiente (essa prova só vale onde o sistema mostra o ambiente)."""
     runtime = tmp_path / ".runtime"
     orfa, filho = processos.sessao_solta(runtime, "u1", "u1")
-    alheia, _ = processos.sessao_solta(runtime, "u2", "outra-coisa")
-    assert encerrar_sessoes_orfas(runtime) == ["u1"]
+    outra_hora, _ = processos.sessao_solta(runtime, "u2", "u2")
+    (runtime / "sessoes" / "u2" / "pid").write_text(f"{outra_hora.pid} 12.0")
+    sem_marca, _ = processos.sessao_solta(runtime, "u3", "outra-coisa")
+    encerradas = encerrar_sessoes_orfas(runtime)
+    assert "u1" in encerradas and "u2" not in encerradas
     orfa.wait(5)
     assert _morreu(filho)
-    assert alheia.poll() is None
+    assert outra_hora.poll() is None
+    if sys.platform.startswith("linux"):
+        assert "u3" not in encerradas and sem_marca.poll() is None
     assert not list((runtime / "sessoes").glob("*/pid"))
+
+
+def test_pid_no_formato_antigo_so_com_o_numero_ainda_e_reconhecido(tmp_path: Path, processos: Processos) -> None:
+    runtime = tmp_path / ".runtime"
+    orfa, filho = processos.sessao_solta(runtime, "u1", "u1")
+    (runtime / "sessoes" / "u1" / "pid").write_text(str(orfa.pid))
+    if sys.platform.startswith("linux"):
+        assert encerrar_sessoes_orfas(runtime) == ["u1"]
+        assert _morreu(filho)
+
+
+def test_processo_claude_sem_a_marca_da_fabrica_sobrevive_a_limpeza_e_ao_stop(
+    fabrica: FactoryStore, processos: Processos, tmp_path: Path
+) -> None:
+    """Princípio P1: uma sessão do Claude Code aberta fora da fábrica nunca é encerrada por ela."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "claude").symlink_to(Path(sys.executable))
+    de_fora = processos.iniciar(str(bin_dir / "claude"), "-c", "import time; time.sleep(60)")
+    encerrar_sessoes_orfas(fabrica.runtime)
+    CliRunner().invoke(app, ["stop", "-f", str(fabrica.raiz)])
+    time.sleep(0.2)
+    assert de_fora.poll() is None and vivo(de_fora.pid)
 
 
 def test_sem_serve_json_nao_ha_serve_ativo_e_parar_nao_faz_nada(tmp_path: Path) -> None:
@@ -170,7 +204,6 @@ def test_cli_stop_sem_serve_avisa_que_nao_esta_no_ar(fabrica: FactoryStore) -> N
     assert "não está no ar" in CliRunner().invoke(app, ["stop", "-f", str(fabrica.raiz)]).output
 
 
-@pytest.mark.linux
 def test_serve_json_com_pid_reaproveitado_por_outro_processo_nao_conta(tmp_path: Path, processos: Processos) -> None:
     """O serve morreu com kill -9 e o pid passou a outro programa: stop não pode matar esse programa."""
     alheio = processos.iniciar("sleep", "60")

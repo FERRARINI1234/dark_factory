@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from dark_factory.domain.models import PullRequest
-from dark_factory.host_svc.base import HostErro, PedidoPR, numero_do_pr, rodar
+from dark_factory.host_svc.base import HostErro, Issue, PedidoPR, numero_do_pr, rodar
 
 
 def partes_azure(url: str) -> tuple[str, str, str]:
@@ -50,6 +50,7 @@ class AzureDevOpsHost:
             pedido.titulo,
             "--description",
             pedido.corpo,
+            *(["--work-items", pedido.issue] if pedido.issue else []),
             *self._comuns(),
         )
         if codigo != 0:
@@ -65,6 +66,43 @@ class AzureDevOpsHost:
         )
         if codigo != 0:
             raise HostErro(f"az repos pr set-vote: {err or out}")
+
+    async def ler_issue(self, numero: str) -> Issue:
+        codigo, out, err = await rodar(self.cwd, "az", "boards", "work-item", "show", "--id", numero, *self._comuns())
+        if codigo != 0:
+            raise HostErro(f"az boards work-item show: {err or out}")
+        campos = json.loads(out).get("fields") or {}
+        url = f"https://dev.azure.com/{self.org}/{self.projeto}/_workitems/edit/{numero}"
+        corpo = re.sub(r"<[^>]+>", "", campos.get("System.Description") or "")
+        return Issue(numero, campos.get("System.Title", ""), corpo.strip(), url)
+
+    async def comentar_issue(self, numero: str, texto: str) -> None:
+        codigo, out, err = await rodar(
+            self.cwd, "az", "boards", "work-item", "update", "--id", numero, "--discussion", texto, *self._comuns()
+        )
+        if codigo != 0:
+            raise HostErro(f"az boards work-item update: {err or out}")
+
+    async def estado(self, pr: PullRequest) -> str:
+        codigo, out, err = await rodar(
+            self.cwd,
+            "az",
+            "repos",
+            "pr",
+            "show",
+            "--id",
+            numero_do_pr(pr.url),
+            "--query",
+            "status",
+            *self._comuns(),
+        )
+        if codigo != 0:
+            raise HostErro(f"az repos pr show: {err or out}")
+        try:
+            status = json.loads(out)
+        except ValueError as exc:
+            raise HostErro(f"az repos pr show devolveu algo inesperado: {out[:200]}") from exc
+        return {"completed": "mergeado", "abandoned": "fechado"}.get(status, "aberto")
 
     async def merge(self, pr: PullRequest) -> bool:
         codigo, _, _ = await rodar(

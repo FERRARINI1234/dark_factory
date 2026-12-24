@@ -1,5 +1,6 @@
 // dark_factory UI — telas do mock validado, com dados de /api e eventos ao vivo de /api/events.
 import { telaCerebro } from "./cerebro.js";
+import { telaMetricas } from "./metricas.js";
 
 const $ = (sel) => document.querySelector(sel);
 const app = $("#app");
@@ -8,6 +9,7 @@ const usd = (v) => "US$ " + Number(v || 0).toFixed(2);
 const kt = (v) => Number(v || 0).toLocaleString("pt-BR");
 const STATUS = ["todo", "doing", "block", "done"];
 
+const rotuloStatus = (st) => (st || "ociosa").replaceAll("_", " ");
 const classeStatus = (st) => ({ trabalhando: "live", travada: "err", retomando: "wait", alertada: "wait" })[st] || "idle";
 
 async function api(caminho, opcoes = {}) {
@@ -31,6 +33,10 @@ async function recarregar() {
 
 // ---------- telas ----------
 const telas = {
+  async metricas(arg) {
+    await telaMetricas({ app, api, esc, arg });
+  },
+
   async cerebro(arg) {
     await telaCerebro({ app, api, esc, arg });
   },
@@ -47,8 +53,16 @@ const telas = {
       <div><small>Teto</small><span>${f.teto_gasto_usd ? usd(f.teto_gasto_usd) : "—"}</span></div></div>
       <div class="kv"><span>Repositório alvo</span><span><code>${esc(f.repo_alvo)}</code> · base <code>${esc(f.branch_base)}</code></span>
       <span>Supervisor</span><span>${esc(nomeDe(f.supervisor))}</span><span>Revisor de PR</span><span>${esc(nomeDe(f.revisor_pr))}</span>
+      <span>QA</span><span>${f.qa ? esc(nomeDe(f.qa)) : "—"}${f.comando_qa ? ` · <code>${esc(f.comando_qa)}</code>` : ""}</span>
       <span>Paralelismo</span><span>${f.paralelismo_max} sessões</span>
-      <span>Situação</span><span class="st ${f.pausada ? "wait" : "live"}">${f.pausada ? "pausada · " + esc(f.motivo) : "rodando"}</span></div>`;
+      <span>Situação</span><span class="st ${f.pausada ? "wait" : "live"}">${f.pausada ? "pausada · " + esc(f.motivo) : "rodando"}</span>
+      <span>Avisos no navegador</span><span><button class="btn" id="bt-avisos">${avisosLigados() ? "Desligar" : "Ligar"}</button>
+      <span class="mut">persona travada, gate falhando, teto de gasto, PR aberto, merge</span></span></div>`;
+    $("#bt-avisos").onclick = async () => {
+      if (avisosLigados()) localStorage.removeItem("df-avisos");
+      else if ("Notification" in window && (await Notification.requestPermission()) === "granted") localStorage.setItem("df-avisos", "1");
+      rotear();
+    };
   },
 
   async specs() {
@@ -58,12 +72,34 @@ const telas = {
       return;
     }
     app.innerHTML = `<h1>Specs</h1>` + specs.map((s) => `<div class="card" style="margin-bottom:14px">
-      <h3>${esc(s.id)} · ${esc(s.titulo)}</h3>
+      <h3>${esc(s.id)} · ${esc(s.titulo)} <button class="btn" data-linha="${esc(s.id)}">Linha do tempo</button></h3>
       <div class="mut">status <b>${esc(s.status)}</b> · dono ${esc(nomeDe(s.dono))}${s.pr?.url ? ` · PR <code>${esc(s.pr.url)}</code> (${esc(s.pr.status)})` : ""}</div>
+      ${s.bloqueada_orcamento ? `<div class="toolbar"><span class="st err">bloqueada pelo teto de gasto</span><button class="btn" data-liberar="${esc(s.id)}">Liberar mais US$</button></div>` : ""}
+      ${s.status === "aguardando_dono" ? (estado.fabrica.aprovacao === "dono"
+        ? `<div class="toolbar"><button class="btn pri" data-aprovar="${esc(s.id)}">Aprovar merge</button><button class="btn danger" data-reprovar="${esc(s.id)}">Reprovar</button></div>`
+        : `<div class="st wait">O revisor aprovou: faça o merge no host; a fábrica segue sozinha.</div>`) : ""}
       <div class="kanban">${STATUS.map((st) => `<div class="col"><h4>${st}</h4>${s.tarefas.filter((t) => t.status === st).map((t) => `
         <div class="t"><b>${esc(t.id)}</b> ${esc(t.titulo)}<br><span class="mut">${esc(nomeDe(t.responsavel))}</span>
         ${t.aguardando_revisao ? '<span class="tag">revisão</span>' : ""}${t.bloqueio ? `<div class="st err">${esc(t.bloqueio)}</div>` : ""}
         ${t.commit ? `<div><code>${esc(t.commit.slice(0, 8))}</code></div>` : ""}</div>`).join("")}</div>`).join("")}</div></div>`).join("");
+    app.querySelectorAll("[data-linha]").forEach((b) => (b.onclick = () => abrirLinhaDoTempo(b.dataset.linha)));
+    const decidir = async (id, aprovar, motivos = []) => {
+      try { await api(`/specs/${encodeURIComponent(id)}/aprovacao`, { method: "POST", body: { aprovar, motivos } }); }
+      catch (e) { alert(e.message); }
+      rotear();
+    };
+    app.querySelectorAll("[data-liberar]").forEach((b) => (b.onclick = async () => {
+      const valor = Number(prompt("Quanto somar ao teto desta spec (US$)?", "5"));
+      if (!(valor > 0)) return;
+      try { await api(`/specs/${encodeURIComponent(b.dataset.liberar)}/liberar`, { method: "POST", body: { mais_usd: valor } }); }
+      catch (e) { alert(e.message); }
+      rotear();
+    }));
+    app.querySelectorAll("[data-aprovar]").forEach((b) => (b.onclick = () => decidir(b.dataset.aprovar, true)));
+    app.querySelectorAll("[data-reprovar]").forEach((b) => (b.onclick = () => {
+      const texto = prompt("Motivos da reprovação (um por linha; cada um vira uma tarefa):");
+      if (texto && texto.trim()) decidir(b.dataset.reprovar, false, texto.split("\n"));
+    }));
   },
 
   async execucao() {
@@ -80,7 +116,7 @@ const telas = {
         ${p.criado_por ? '<span class="new">contratada</span>' : ""}
         <div class="role">${esc(p.funcao)}</div><div class="nm">${esc(p.nome)}</div>
         <div class="task">${esc(atual[p.uuid] || "sem tarefa")}</div>
-        <div class="st ${classeStatus(e.status)}">${esc(e.status || "ociosa")}</div>
+        <div class="st ${classeStatus(e.status)}">${esc(rotuloStatus(e.status))}</div>
         <div class="ctx"><i class="${pct >= 80 ? "hi" : ""}" style="width:${pct}%"></i></div>
         <div class="mut">${kt(e.contexto)} / ${kt(p.janela_contexto_max)} · ${usd(e.custo_usd)}</div>
         <span class="tag prov-${p.provedor === "claude" ? "claude" : "google"}">${esc(p.provedor)} · ${esc(p.modelo)}</span></div>
@@ -107,7 +143,7 @@ const telas = {
       <td style="padding-left:${10 + nivel * 22}px">${nivel ? '<span class="mut">↳</span> ' : ""}<b>${esc(p.nome)}</b>${p.ativo ? "" : ' <span class="tag">inativa</span>'}
       ${p.pode_criar_personas ? '<span class="tag">contrata</span>' : ""}</td>
       <td>${esc(p.funcao)}</td><td>${esc(p.provedor)} · ${esc(p.modelo)}</td><td>${esc(p.agente_base)}</td>
-      <td><span class="st ${classeStatus(p.estado?.status)}">${esc(p.estado?.status || "ociosa")}</span></td><td>${usd(p.estado?.custo_usd)}</td>
+      <td><span class="st ${classeStatus(p.estado?.status)}">${esc(rotuloStatus(p.estado?.status))}</span></td><td>${usd(p.estado?.custo_usd)}</td>
       <td class="acoes"><button class="btn" data-editar="${esc(p.uuid)}">Editar</button>
       <button class="btn ${p.ativo ? "danger" : ""}" data-ativo="${esc(p.uuid)}">${p.ativo ? "Desativar" : "Reativar"}</button></td></tr>`).join("")}</table>`;
     $("#eq-nova").onclick = () => abrirEditor();
@@ -154,7 +190,7 @@ const telas = {
     document.title = "Chat · " + p.nome;
     app.innerHTML = `<div class="chat" style="margin:-22px"><aside><h2>${esc(p.nome)}</h2><div class="mut">${esc(p.funcao)}</div>
       <div class="kv"><span>Provedor</span><span>${esc(p.provedor)} · ${esc(p.modelo)}</span><span>Agente-base</span><span>${esc(p.agente_base)}</span>
-      <span>Chefe</span><span>${esc(nomeDe(p.superior))}</span><span>Status</span><span id="ch-st">${esc(p.estado?.status || "ociosa")}</span></div>
+      <span>Chefe</span><span>${esc(nomeDe(p.superior))}</span><span>Status</span><span id="ch-st">${esc(rotuloStatus(p.estado?.status))}</span><span>Isolamento</span><span>${esc(p.isolamento || "")}</span></div>
       ${p.estado?.status === "travada" ? '<button class="btn danger" id="bt-retomar">Retomar persona</button>' : ""}
       <label class="check"><input type="checkbox" id="urg"> Urgente (interrompe o turno atual)</label></aside>
       <div><div class="msgs" id="msgs"></div><div class="compose"><input id="inp" placeholder="Fale com ${esc(p.nome)}: sua mensagem entra na sessão como intervenção">
@@ -194,6 +230,30 @@ function feedHTML() {
 }
 
 // ---------- drawer, editor, agentes, demanda ----------
+const ROTULO_EVENTO = { spec: "spec", tarefa: "tarefa", gate: "gate", revisao: "revisão", qa: "QA", travamento: "travou", aprovacao: "dono" };
+function descreverEvento(ev) {
+  const quem = nomeDe(ev.responsavel || ev.persona || ev.revisor || ev.qa);
+  switch (ev.tipo) {
+    case "spec": return `→ <b>${esc(ev.status)}</b>${ev.pr && ev.status === "pr_aberto" ? ` · <code>${esc(ev.pr)}</code>` : ""}`;
+    case "tarefa": return `<b>${esc(ev.tarefa)}</b> ${esc(ev.acao || ev.status)}${ev.motivo ? `: ${esc(ev.motivo)}` : ""} · ${esc(quem)}`;
+    case "gate": return `${esc(ev.rotulo)}${ev.tarefa ? " " + esc(ev.tarefa) : ""}: <span class="st ${ev.ok ? "live" : "err"}">${ev.ok ? "ok" : "falhou"}</span>`;
+    case "revisao": return `${esc(ev.decisao)} · ${esc(quem)}${ev.comentarios ? `<div class="mut">${esc(ev.comentarios)}</div>` : ""}`;
+    case "qa": return `${esc(ev.decisao)}${ev.motivos ? `<div class="mut">${ev.motivos.map(esc).join("<br>")}</div>` : ""}`;
+    case "travamento": return `${esc(quem)} em ${esc(ev.tarefa)}: ${esc(ev.motivo)}`;
+    default: return esc(ev.acao || "");
+  }
+}
+
+async function abrirLinhaDoTempo(specId) {
+  const eventos = await api(`/specs/${encodeURIComponent(specId)}/linha-do-tempo`);
+  const d = $("#drawer");
+  d.innerHTML = `<button class="btn" style="float:right" id="fechar">✕</button><h2>${esc(specId)} · linha do tempo</h2>
+    ${eventos.length ? `<ol class="linha">${eventos.map((ev) => `<li><small>${esc(ev.em.slice(5, 16).replace("T", " "))} · US$ ${Number(ev.custo_acumulado_usd).toFixed(4)}</small>
+      <span class="tag">${esc(ROTULO_EVENTO[ev.tipo] || ev.tipo)}</span> ${descreverEvento(ev)}</li>`).join("")}</ol>`
+      : `<div class="vazio">Sem eventos gravados para esta spec.</div>`}`;
+  d.classList.add("open");
+  $("#fechar").onclick = () => d.classList.remove("open");
+}
 async function abrirPersona(uuid) {
   const p = await api("/personas/" + uuid);
   const d = $("#drawer");
@@ -233,7 +293,7 @@ async function abrirEditor(p = null) {
   m.innerHTML = `<div class="form"><h2>${p ? "Editar " + esc(p.nome) : "Nova persona"}</h2>
     <div class="f2"><div><label>Nome</label><input type="text" id="e-nome" value="${esc(v.nome || "")}" placeholder="ex.: Lia"></div>
     <div><label>Função</label><input type="text" id="e-funcao" value="${esc(v.funcao || "")}" placeholder="ex.: QA"></div></div>
-    <div class="f2"><div><label>Provedor</label><select id="e-prov"><option value="claude">Claude Code</option><option value="cursor">Cursor</option></select></div>
+    <div class="f2"><div><label>Provedor</label><select id="e-prov"><option value="claude">Claude Code</option><option value="cursor">Cursor</option><option value="opencode">OpenCode</option></select></div>
     <div><label>Modelo</label><input type="text" id="e-modelo" list="e-modelos" value="${esc(v.modelo)}"><datalist id="e-modelos"></datalist></div></div>
     <div class="f2"><div><label>Agente-base</label><select id="e-agente">${agentes.map((a) => `<option ${a.nome === v.agente_base ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</select></div>
     <div><label>Chefe</label><select id="e-chefe"><option value="">— (topo)</option>${estado.personas.filter((x) => x.uuid !== v.uuid && x.ativo).map((x) => `<option value="${esc(x.uuid)}" ${x.uuid === v.superior ? "selected" : ""}>${esc(x.nome)} · ${esc(x.funcao)}</option>`).join("")}</select></div></div>
@@ -327,11 +387,14 @@ async function rotear() {
   catch (e) { app.innerHTML = `<div class="vazio">Erro: ${esc(e.message)}</div>`; }
 }
 
+const avisosLigados = () => localStorage.getItem("df-avisos") === "1" && "Notification" in window && Notification.permission === "granted";
+
 let redesenho = null;
 function aoVivo() {
   const fonte = new EventSource("/api/events");
   const tratar = (tipo) => fonte.addEventListener(tipo, async (ev) => {
     const d = JSON.parse(ev.data);
+    if (tipo === "notificacao" && avisosLigados()) new Notification(d.titulo, { body: d.texto, tag: d.evento });
     if (tipo === "trace") {
       const texto = d.evento === "ferramenta" ? "→ " + (d.dados?.nome || "") : d.evento === "erro" ? "erro: " + (d.dados?.stderr || "") : (d.dados?.texto || "").slice(0, 160);
       estado.feed.push({ em: d.em, persona: d.persona, texto });
@@ -343,7 +406,7 @@ function aoVivo() {
       redesenho = setTimeout(async () => { await recarregar(); rotear(); }, 400);
     }
   });
-  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff"].forEach(tratar);
+  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao"].forEach(tratar);
 }
 
 $("#bt-demanda").onclick = abrirDemanda;

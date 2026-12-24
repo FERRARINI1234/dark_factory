@@ -13,14 +13,17 @@ PADRAO: dict[str, tuple[float, float, float]] = {
 
 # Modelos do Cursor CLI validados com a fábrica (o Cursor não informa custo em dólar).
 CURSOR_VALIDADOS = ("composer-2.5",)
+# Modelos do OpenCode no formato provedor/modelo; o OpenCode informa o custo de cada passo.
+OPENCODE_SUGERIDOS = ("anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-6", "anthropic/claude-opus-5-6")
 
 
 def modelos_sugeridos(sobrescritos: Mapping[str, object] | None = None) -> dict[str, list[str]]:
     """Sugestões por provedor para os formulários: os modelos com preço conhecido e os do FACTORY.md."""
     conhecidos = [*PADRAO, *(sobrescritos or {})]
     claude = sorted({m for m in conhecidos if m.startswith("claude-")})
-    cursor = sorted({*CURSOR_VALIDADOS, *(m for m in conhecidos if not m.startswith("claude-"))})
-    return {"claude": claude, "cursor": cursor}
+    cursor = sorted({*CURSOR_VALIDADOS, *(m for m in conhecidos if not m.startswith("claude-") and "/" not in m)})
+    opencode = sorted({*OPENCODE_SUGERIDOS, *(m for m in conhecidos if "/" in m)})
+    return {"claude": claude, "cursor": cursor, "opencode": opencode}
 
 
 def estimar(

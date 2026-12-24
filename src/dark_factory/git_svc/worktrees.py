@@ -31,7 +31,10 @@ async def git_ok(cwd: Path, *args: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Worktrees:
-    """Repositório alvo da fábrica: clone bare em repo/ e checkouts em worktrees/<spec>/<nome>/."""
+    """Repositório alvo da fábrica: clone bare em repo/ e checkouts em worktrees/<nome>/<spec>/.
+
+    Cada persona tem a própria pasta (`worktrees/<nome>/`), onde a sessão dela roda: os worktrees das outras
+    ficam fora do alcance dela (ver isolamento)."""
 
     raiz_fabrica: Path
 
@@ -40,7 +43,24 @@ class Worktrees:
         return self.raiz_fabrica / "repo"
 
     def pasta(self, spec_id: str, nome: str) -> Path:
-        return self.raiz_fabrica / "worktrees" / spec_id.lower() / nome
+        return self.pasta_da_persona(nome) / spec_id.lower()
+
+    def pasta_da_persona(self, nome: str) -> Path:
+        return self.raiz_fabrica / "worktrees" / nome
+
+    async def migrar_layout(self) -> int:
+        """Fábricas antigas usavam worktrees/<spec>/<nome>/: move cada worktree para worktrees/<nome>/<spec>/."""
+        base = self.raiz_fabrica / "worktrees"
+        movidos = 0
+        for antiga in sorted(base.glob("spec-*")) if base.exists() else []:
+            for wt in sorted(p for p in antiga.iterdir() if p.is_dir()):
+                destino = self.pasta(antiga.name, wt.name)
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                await git(self.repo, "worktree", "move", str(wt), str(destino))
+                movidos += 1
+            if not any(antiga.iterdir()):
+                antiga.rmdir()
+        return movidos
 
     @staticmethod
     def branch(spec_id: str, nome: str) -> str:
@@ -89,12 +109,8 @@ class Worktrees:
         return destino
 
     async def remover_spec(self, spec_id: str) -> None:
-        base = self.raiz_fabrica / "worktrees" / spec_id.lower()
-        if base.exists():
-            for pasta in sorted(base.iterdir()):
-                await git(self.repo, "worktree", "remove", "--force", str(pasta), checar=False)
-            if base.exists() and not any(base.iterdir()):
-                base.rmdir()
+        for pasta in sorted((self.raiz_fabrica / "worktrees").glob(f"*/{spec_id.lower()}")):
+            await git(self.repo, "worktree", "remove", "--force", str(pasta), checar=False)
         await git(self.repo, "worktree", "prune")
         prefixo = f"factory/{spec_id.lower()}/"
         saida = await git(self.repo, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{prefixo}")

@@ -19,6 +19,46 @@ class PedidoPR:
     base: str
     titulo: str
     corpo: str
+    issue: str | None = None
+    """Issue (GitHub) ou work item (Azure DevOps) que o PR fecha."""
+
+
+@dataclass(frozen=True, slots=True)
+class Issue:
+    numero: str
+    titulo: str
+    corpo: str
+    url: str
+
+
+PADROES_DE_ISSUE = (
+    re.compile(r"github\.com/[^/\s]+/[^/\s]+/issues/(\d+)"),
+    re.compile(r"/_workitems/edit/(\d+)"),
+    re.compile(r"\bAB#(\d+)\b"),
+    re.compile(r"(?<![\w/&])#(\d+)\b"),
+)
+
+
+class IssueInvalida(ValueError):
+    pass
+
+
+def numero_de_issue(valor: str | None) -> str | None:
+    """'#12', '12' ou vazio; qualquer outra coisa é recusada (o número vai para o corpo do PR e para o gh/az)."""
+    numero = (valor or "").strip().lstrip("#")
+    if not numero:
+        return None
+    if not re.fullmatch(r"\d{1,9}", numero):
+        raise IssueInvalida(f"issue '{valor}' inválida: passe só o número, como 12 ou #12")
+    return numero
+
+
+def issue_citada(texto: str) -> str | None:
+    """Número da primeira issue citada no texto: URL de issue do GitHub, de work item do Azure DevOps, AB#N ou #N."""
+    for padrao in PADROES_DE_ISSUE:
+        if achado := padrao.search(texto):
+            return achado.group(1)
+    return None
 
 
 class HostPR(Protocol):
@@ -31,6 +71,13 @@ class HostPR(Protocol):
     async def merge(self, pr: PullRequest) -> bool:
         """True se mergeou; False se uma política do host impediu (aguardando_politica)."""
         ...
+
+    async def estado(self, pr: PullRequest) -> str:
+        """'aberto', 'mergeado' ou 'fechado' (sem merge): usado no modo de aprovação `host`."""
+        ...
+
+    async def ler_issue(self, numero: str) -> Issue: ...
+    async def comentar_issue(self, numero: str, texto: str) -> None: ...
 
 
 async def rodar(cwd: Path, *args: str) -> tuple[int, str, str]:

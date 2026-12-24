@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from dark_factory.domain.models import Fabrica
+from dark_factory.domain.models import Fabrica, PullRequest
 from dark_factory.host_svc import escolher_host
-from dark_factory.host_svc.azure_devops import partes_azure
-from dark_factory.host_svc.base import HostErro, numero_do_pr
+from dark_factory.host_svc.azure_devops import AzureDevOpsHost, partes_azure
+from dark_factory.host_svc.base import HostErro, IssueInvalida, numero_de_issue, numero_do_pr
 from dark_factory.host_svc.github import repo_github
 
 
@@ -47,3 +47,30 @@ def test_numero_do_pr_sem_numero_e_erro() -> None:
 def test_escolher_host_pela_url_ou_pelo_host_forcado(tmp_path: Path, url: str, host: str, esperado: str) -> None:
     fabrica = replace(Fabrica(raiz=tmp_path, nome="t", repo_alvo=url), host=host)
     assert escolher_host(fabrica).nome == esperado
+
+
+@pytest.mark.parametrize(
+    ("saida", "estado"), [('"completed"\n', "mergeado"), ('"abandoned"', "fechado"), ('"active"', "aberto")]
+)
+async def test_estado_do_pr_no_azure_le_o_json_do_az(
+    saida: str, estado: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def az(cwd: Path, *args: str) -> tuple[int, str, str]:
+        assert "--output" in args and "-o" not in args
+        return 0, saida, ""
+
+    monkeypatch.setattr("dark_factory.host_svc.azure_devops.rodar", az)
+    host = AzureDevOpsHost("https://dev.azure.com/org/Proj/_git/repo", tmp_path)
+    pr = PullRequest(url="https://dev.azure.com/org/Proj/_git/repo/pullrequest/7", status="aberto")
+    assert await host.estado(pr) == estado
+
+
+@pytest.mark.parametrize(("valor", "numero"), [("#12", "12"), (" 7 ", "7"), ("", None), (None, None)])
+def test_numero_de_issue_aceita_so_digitos(valor: str | None, numero: str | None) -> None:
+    assert numero_de_issue(valor) == numero
+
+
+@pytest.mark.parametrize("valor", ["5\n\nCloses #1", "--repo x", "abc", "1" * 10])
+def test_numero_de_issue_recusa_o_resto(valor: str) -> None:
+    with pytest.raises(IssueInvalida):
+        numero_de_issue(valor)

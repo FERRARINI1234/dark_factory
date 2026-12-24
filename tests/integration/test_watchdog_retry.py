@@ -125,7 +125,7 @@ async def test_dono_retoma_persona_travada_e_ela_continua_a_mesma_sessao(
     ultimo = criados["Diego"][-1]
     assert ultimo.retomou_de == criados["Diego"][0].sessao_id
     assert ultimo.recebidas[0].startswith(AVISO_DESTRAVADA)
-    assert orq.telemetria.personas[DIEGO].status == "ociosa"
+    assert orq.telemetria.personas[DIEGO].status == "aguardando_ordens"  # retomada, sem tarefa: aguarda ordens
 
 
 async def test_persona_travada_continua_travada_depois_de_reiniciar(
@@ -166,3 +166,21 @@ async def test_fabrica_pausada_nao_reabre_a_sessao_que_caiu_e_retoma_ao_voltar(
     segunda = criados["Diego"][1]
     assert segunda.retomou_de == criados["Diego"][0].sessao_id
     assert any(AVISO_QUEDA in m and "trabalhe na T-01" in m for m in segunda.recebidas)
+
+
+async def test_retomada_agendada_conta_como_trabalho_em_andamento(
+    fabrica: FactoryStore, montar_cena: MontarCena
+) -> None:
+    """Entre a queda e a retomada não há turno nem entrega, mas a fábrica não está quieta: vai retomar."""
+    fabrica.salvar_fabrica(replace(fabrica.carregar_fabrica(), retries_provedor=(0.3,)))
+    fabrica.commit("config")
+
+    async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
+        return [cair(137)] if "trabalhe" in msg else []
+
+    cena = montar_cena(fabrica, {"Diego": diego, "Sofia": responde_ok})
+    _para_diego(cena.orq, "trabalhe")
+    await cena.ate(lambda: DIEGO in cena.orq.supervisor.retomadas_pendentes)
+    assert cena.orq.agendador.em_andamento
+    await cena.esperar_quieto()
+    assert not cena.orq.supervisor.retomadas_pendentes and len(cena.sessoes["Diego"]) == 2

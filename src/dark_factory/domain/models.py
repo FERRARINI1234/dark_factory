@@ -12,6 +12,7 @@ from typing import Any
 class Provedor(StrEnum):
     CLAUDE = "claude"
     CURSOR = "cursor"
+    OPENCODE = "opencode"
 
 
 class StatusTarefa(StrEnum):
@@ -26,10 +27,12 @@ class StatusSpec(StrEnum):
     EM_ANDAMENTO = "em_andamento"
     TRAVADA = "travada"
     CONCLUIDA = "concluida"
+    EM_QA = "em_qa"
     PR_ABERTO = "pr_aberto"
     EM_REVISAO = "em_revisao"
     MUDANCAS_PEDIDAS = "mudancas_pedidas"
     APROVADA = "aprovada"
+    AGUARDANDO_DONO = "aguardando_dono"
     AGUARDANDO_POLITICA = "aguardando_politica"
     MERGEADA = "mergeada"
     ARQUIVADA = "arquivada"
@@ -67,6 +70,11 @@ class Persona:
         return f"{self.uuid}-{slugify(self.nome)}"
 
 
+def nome_do_worktree(p: Persona) -> str:
+    """Nome da pasta de worktrees e das branches da persona: primeiro nome + prefixo do UUID (único e legível)."""
+    return f"{slugify(p.nome).split('-')[0]}-{p.uuid[:8]}"
+
+
 @dataclass(frozen=True, slots=True)
 class CatalogoAgentes:
     provedor: Provedor
@@ -81,6 +89,8 @@ class Gate:
     timeout_s: int = 600
     integracao: bool = True
     merge: bool = True
+    ambiente: tuple[str, ...] = ()
+    """Variáveis de ambiente a mais que o gate recebe (o resto do ambiente da fábrica, com tokens, fica de fora)."""
 
 
 NEGAR_PADRAO = ("dark-factory", "sudo", "git push", "git rebase", "git worktree")
@@ -88,9 +98,24 @@ NEGAR_PADRAO = ("dark-factory", "sudo", "git push", "git rebase", "git worktree"
 
 @dataclass(frozen=True, slots=True)
 class Sandbox:
-    """Comandos de shell que as sessões das personas não podem rodar (regras de permissão do próprio CLI)."""
+    """Comandos de shell negados às personas e caminhos extras que elas não leem (além dos de sempre)."""
 
     negar: tuple[str, ...] = NEGAR_PADRAO
+    leitura_negada: tuple[str, ...] = ()
+
+
+TIPOS_DE_DESTINO = ("slack", "discord", "teams", "ntfy", "webhook")
+MODOS_DE_APROVACAO = ("automatica", "dono", "host")
+
+
+@dataclass(frozen=True, slots=True)
+class Destino:
+    """Para onde vão as notificações. A URL fica numa variável de ambiente (`url_env`), nunca no arquivo.
+    `eventos` vazio recebe todos."""
+
+    tipo: str
+    url_env: str
+    eventos: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,19 +127,31 @@ class Fabrica:
     host: str = "auto"
     supervisor: str | None = None
     revisor_pr: str | None = None
+    aprovacao: str = "automatica"
+    """automatica: a fábrica mergeia o que o revisor aprova. dono: espera o dono aprovar (card, CLI ou MCP).
+    host: o PR fica aberto e o merge é do dono no GitHub ou no Azure DevOps; a fábrica detecta e segue."""
+    qa: str | None = None
+    """Persona de QA: aprova ou reprova a spec antes do PR. Sem ela, só o `comando_qa` (se houver) roda."""
+    comando_qa: str | None = None
+    """Smoke do alvo rodado na integração antes do PR (ex.: `uv run python -m app --smoke`)."""
     catalogos_agentes: tuple[CatalogoAgentes, ...] = ()
     kbs_externas: tuple[str, ...] = ()
     compactacao_pct: int = 80
     paralelismo_max: int = 6
     teto_gasto_usd: float | None = None
+    teto_por_spec_usd: float | None = None
     precos_usd_por_mtok: dict[str, dict[str, float]] = field(default_factory=dict)
     mcps_disponiveis: dict[str, dict[str, Any]] = field(default_factory=dict)
     skills_disponiveis: tuple[str, ...] = ()
     gates: Gate | None = None
     sandbox: Sandbox = Sandbox()
+    notificacoes: tuple[Destino, ...] = ()
+    isolamento: str = "regras"
+    """nenhum | regras | sandbox (ver docs/ISOLATION.md)."""
     timeout_turno_s: int = 1800
     retries_provedor: tuple[float, ...] = (10, 60, 300)
     limite_memoria_linhas: int = 200
+    ociosidade_max_h: float | None = 4
     descricao: str = ""
 
 
@@ -137,6 +174,12 @@ class Spec:
     custo_usd: float = 0.0
     tokens: int = 0
     corpo: str = ""
+    teto_extra_usd: float = 0.0
+    """Soma das liberações do dono acima do `teto_por_spec_usd` da fábrica."""
+    bloqueada_orcamento: bool = False
+    """Atingiu o teto: nenhuma persona é acordada por mensagem desta spec até o dono liberar."""
+    issue: str | None = None
+    """Issue ou work item que o PR da spec fecha (vem da demanda)."""
 
     @property
     def branch(self) -> str:
@@ -202,6 +245,8 @@ class Demanda:
     criada_em: datetime
     prioridade: str = "normal"
     spec: str | None = None
+    issue: str | None = None
+    """Número da issue (GitHub) ou do work item (Azure DevOps) de onde a demanda veio."""
 
 
 def slugify(texto: str) -> str:

@@ -2,89 +2,93 @@
 
 # dark_factory
 
-**Uma fábrica local de agentes de IA que trabalham como uma equipe de verdade.**
+[Português](README.pt-BR.md) · **English**
 
-Você descreve o que precisa. Um Supervisor escreve a spec, quebra em tarefas, contrata especialistas,
-delega, revisa e integra. Um revisor aprova o PR e o merge entra na `main`.
-Funciona com **Claude Code** e **Cursor**. Cada agente trabalha no próprio worktree, e o **git é a fonte da verdade**.
+**A local factory of AI agents that work like a real team.**
+
+You describe what you need. A Supervisor writes the spec, breaks it into tasks, hires specialists,
+delegates, reviews and integrates. A reviewer approves the PR and the merge lands on `main`.
+It works with **Claude Code**, **Cursor** and **OpenCode**. Each agent works in its own worktree, and **git is the source of truth**.
+
+The CLI, the UI and the agents' prompts are in Portuguese for now; an English interface is planned.
 
 ![Python](https://img.shields.io/badge/python-3.12+-3776AB?logo=python&logoColor=white)
-![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
-![Provedores](https://img.shields.io/badge/provedores-Claude%20Code%20%7C%20Cursor-8A2BE2)
-![Estado](https://img.shields.io/badge/estado-alpha-orange)
+![MIT License](https://img.shields.io/badge/license-MIT-green)
+![Providers](https://img.shields.io/badge/providers-Claude%20Code%20%7C%20Cursor-8A2BE2)
+![Status](https://img.shields.io/badge/status-alpha-orange)
 [![CI](https://github.com/FERRARINI1234/dark_factory/actions/workflows/ci.yml/badge.svg)](https://github.com/FERRARINI1234/dark_factory/actions/workflows/ci.yml)
 
 </div>
 
 ---
 
-## Sumário
+## Contents
 
-- [Por que existe](#por-que-existe)
-- [Funcionalidades](#funcionalidades)
-- [Como funciona](#como-funciona)
-- [Instalação](#instalação)
-- [Primeiros passos](#primeiros-passos)
-- [Demandas: por onde o trabalho entra](#demandas-por-onde-o-trabalho-entra)
-- [Personas e agentes-base](#personas-e-agentes-base)
-- [A interface no navegador](#a-interface-no-navegador)
-- [O cérebro do projeto](#o-cérebro-do-projeto)
-- [Ferramentas das personas (MCP da fábrica)](#ferramentas-das-personas-mcp-da-fábrica)
-- [Gerenciar pelo seu Claude Code ou Cursor](#gerenciar-pelo-seu-claude-code-ou-cursor)
-- [Administrar conversando (MCP de administração)](#administrar-conversando-mcp-de-administração)
-- [Configuração da fábrica](#configuração-da-fábrica)
-- [Estrutura de uma fábrica](#estrutura-de-uma-fábrica)
-- [Provedores e hosts de PR](#provedores-e-hosts-de-pr)
-- [Segurança](#segurança)
-- [Limitações conhecidas](#limitações-conhecidas)
-- [Desenvolvimento](#desenvolvimento)
-- [Licença](#licença)
+- [Why it exists](#why-it-exists)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Demands: where work comes in](#demands-where-work-comes-in)
+- [Personas and base agents](#personas-and-base-agents)
+- [The browser interface](#the-browser-interface)
+- [The project brain](#the-project-brain)
+- [Persona tools (factory MCP)](#persona-tools-factory-mcp)
+- [Manage from your Claude Code or Cursor](#manage-from-your-claude-code-or-cursor)
+- [Manage by conversation (admin MCP)](#manage-by-conversation-admin-mcp)
+- [Factory configuration](#factory-configuration)
+- [Layout of a factory](#layout-of-a-factory)
+- [Providers and PR hosts](#providers-and-pr-hosts)
+- [Security](#security)
+- [Known limitations](#known-limitations)
+- [Development](#development)
+- [License](#license)
 
 ---
 
-## Por que existe
+## Why it exists
 
-Um agente sozinho resolve tarefas. Trabalho de verdade pede **organização**: alguém que entende a demanda,
-divide o trabalho, escolhe quem faz o quê, cobra, revisa e só deixa entrar o que está pronto.
+A single agent solves tasks. Real work needs **organization**: someone who understands the demand,
+splits the work, picks who does what, follows up, reviews and only lets in what is ready.
 
-O dark_factory monta essa organização com agentes de IA:
+dark_factory builds that organization out of AI agents:
 
-- **Hierarquia real.** Gerente, supervisor, desenvolvedores, QA, revisor. Cada superior instrui e
-  intervém na sessão dos seus subordinados, e ninguém fala fora da sua linha.
-- **Disciplina de engenharia.** 1 tarefa = 1 commit. 1 spec = 1 PR. O merge só acontece com a aprovação
-  do revisor.
-- **Memória que fica.** Cada persona tem um UUID (o "CPF" dela) e arquivos `.md` com quem é, o que já fez
-  e o que aprendeu, e leva isso para as próximas specs.
-- **Nada de banco de dados.** Todo o estado vive em Markdown, no git da própria fábrica: dá para ler,
-  editar, auditar e versionar.
-- **Autônoma, mas sob controle.** Pausar, parar e teto de gasto em dólar.
-- **Verificada por quem não é LLM.** Um gate determinístico (a sua suíte de testes) roda antes de cada
-  integração e antes do merge; o que não passa não entra.
+- **A real hierarchy.** Manager, supervisor, developers, QA, reviewer. Each superior instructs and
+  steps into the sessions of their subordinates, and nobody talks outside their own line.
+- **Engineering discipline.** 1 task = 1 commit. 1 spec = 1 PR. The merge only happens with the
+  reviewer's approval.
+- **Memory that stays.** Each persona has a UUID (its "ID number") and `.md` files with who it is, what it
+  has done and what it has learned, and it carries that into the next specs.
+- **No database.** All state lives in Markdown, in the factory's own git: you can read,
+  edit, audit and version it.
+- **Autonomous, but under control.** Pause, stop and a spending cap in dollars.
+- **Checked by something that is not an LLM.** A deterministic gate (your test suite) runs before each
+  integration and before the merge; what does not pass does not get in.
 
-## Funcionalidades
+## Features
 
 | | |
 |---|---|
-| **Hierarquia de personas** | Qualquer profundidade (Gerente → PO → Supervisor → Devs → QA). O chefe delega, cobra, devolve e intervém. |
-| **Multi-provedor** | Claude Code e Cursor na mesma fábrica, cada persona com o seu modelo (ex.: Opus para o Supervisor, Haiku para os devs, Composer no Cursor). |
-| **Contratação autônoma** | Com "pode contratar" ligado, uma persona cria subordinados conforme a demanda, até um limite por chefe. |
-| **Skills e MCPs designados pelo chefe** | O superior dá ou tira skills e MCPs de quem está abaixo dele, a partir de um catálogo da fábrica. |
-| **Um worktree por persona** | Cada agente trabalha isolado; o chefe integra com squash. |
-| **Fluxo de spec completo** | Demanda → spec → tarefas → execução → integração → PR → revisão → merge → limpeza. |
-| **Revisor agente** | Revisa o diff, roda os testes, aprova ou pede mudanças, que viram novas tarefas. |
-| **Controle de contexto** | Janela máxima por persona. Ao chegar ao limite (80% por padrão), a persona escreve um handoff e a sessão é renovada sem perder o fio. |
-| **Memória em `.md`** | `PERSONA.md`, `MEMORIA.md` (aprendizados) e `TAREFAS.md` (histórico) de cada persona. |
-| **Cérebro do projeto** | Grafo de notas em Markdown sobre negócio, arquitetura, padrões, operação, código e histórico, mais as KBs externas e a documentação do repositório alvo. As personas consultam e registram por ferramentas; o mapa vai no prompt de todas. |
-| **UI no navegador** | Hierarquia ao vivo com a tarefa atual, o tempo, os tokens, o custo e o contexto de cada persona, kanban das specs e chat com qualquer persona. |
-| **Vários canais de demanda** | UI, terminal, arquivo, chat com o Supervisor e o seu próprio Claude Code via MCP. |
-| **Gestão pela UI, pelo terminal ou conversando** | Criar, editar e desativar personas e agentes-base no navegador, na CLI ou pelo seu Claude Code ou Cursor, com skills e commands `/df-*` prontos (`dark-factory conectar`). |
-| **Freios** | Pausar e retomar a qualquer momento; o teto de gasto pausa a fábrica sozinho. |
-| **Gates determinísticos** | Um comando seu (ex.: `uv run pytest -q`) roda com o squash aplicado, antes de cada commit de tarefa, e de novo antes do merge. Falhou: nada entra, e a tarefa volta ao executor com a saída. |
-| **Base sempre atual** | Cada spec nasce da base recém-buscada e é rebaseada nela antes do PR e do merge. Conflito vira tarefa do Supervisor. |
-| **Resiliência** | Watchdog de turno, retomada automática quando o provedor cai, persona "travada" com botão para retomar, e retomada do trabalho em aberto depois de reiniciar a fábrica. |
-| **Hosts de PR** | GitHub (`gh`), Azure DevOps (`az repos`) ou local, sem nenhum remoto. |
+| **Persona hierarchy** | Any depth (Manager → PO → Supervisor → Devs → QA). The boss delegates, follows up, sends work back and steps in. |
+| **Multi-provider** | Claude Code and Cursor in the same factory, each persona with its own model (e.g. Opus for the Supervisor, Haiku for the devs, Composer in Cursor). |
+| **Autonomous hiring** | With "can hire" turned on, a persona creates subordinates as the demand requires, up to a limit per boss. |
+| **Skills and MCPs assigned by the boss** | A superior grants or removes skills and MCPs for those below them, from a factory catalog. |
+| **One worktree per persona** | Each agent works in isolation; the boss integrates with a squash. |
+| **Full spec flow** | Demand → spec → tasks → execution → integration → PR → review → merge → cleanup. |
+| **Reviewer agent** | Reviews the diff, runs the tests, approves or requests changes, which become new tasks. |
+| **Context control** | Maximum window per persona. When it reaches the limit (80% by default), the persona writes a handoff and the session is renewed without losing the thread. |
+| **Memory in `.md`** | `PERSONA.md`, `MEMORIA.md` (learnings) and `TAREFAS.md` (history) for each persona. |
+| **Project brain** | A graph of Markdown notes on business, architecture, patterns, operations, code and history, plus external KBs and the target repository's documentation. Personas query it and write to it through tools; the map goes into every persona's prompt. |
+| **Browser UI** | Live hierarchy with each persona's current task, time, tokens, cost and context, a kanban of the specs and chat with any persona. |
+| **Several demand channels** | UI, terminal, file, chat with the Supervisor and your own Claude Code via MCP. |
+| **Manage from the UI, the terminal or by conversation** | Create, edit and disable personas and base agents in the browser, in the CLI or from your Claude Code or Cursor, with ready-made `/df-*` skills and commands (`dark-factory conectar`). |
+| **Brakes** | Pause and resume at any time; the spending cap pauses the factory on its own. |
+| **Deterministic gates** | A command of yours (e.g. `uv run pytest -q`) runs with the squash applied, before each task commit, and again before the merge. If it fails, nothing gets in, and the task goes back to the executor with the output. |
+| **Always-current base** | Each spec starts from a freshly fetched base and is rebased onto it before the PR and the merge. A conflict becomes a task for the Supervisor. |
+| **Resilience** | Turn watchdog, automatic resume when the provider goes down, a "stuck" persona with a button to resume it, and resumption of open work after the factory restarts. |
+| **PR hosts** | GitHub (`gh`), Azure DevOps (`az repos`) or local, with no remote at all. |
 
-## Como funciona
+## How it works
 
 ```mermaid
 flowchart LR
@@ -100,11 +104,11 @@ flowchart LR
     PR -- merge --> M[(main do repositório alvo)]
 ```
 
-**Um único orquestrador** (FastAPI + uvicorn em `127.0.0.1`) é o único processo que escreve nos arquivos da
-fábrica. As personas não editam o estado diretamente: agem só pelas ferramentas do **MCP da fábrica**,
-que valida hierarquia, permissões e transições. O LLM decide; o orquestrador executa.
+**A single orchestrator** (FastAPI + uvicorn on `127.0.0.1`) is the only process that writes to the factory's
+files. Personas do not edit the state directly: they act only through the tools of the **factory MCP**,
+which validates hierarchy, permissions and transitions. The LLM decides; the orchestrator executes.
 
-O ciclo de uma spec:
+The life cycle of a spec:
 
 ```mermaid
 sequenceDiagram
@@ -126,53 +130,92 @@ sequenceDiagram
     G->>G: merge na main + limpeza de worktrees e branches
 ```
 
-Se o revisor pedir mudanças, a spec volta para "em andamento", o Supervisor cria novas tarefas e o ciclo se
-repete até a aprovação.
+If the reviewer requests changes, the spec goes back to "in progress", the Supervisor creates new tasks and the cycle
+repeats until approval.
 
-**O que o orquestrador garante sozinho**, sem depender do LLM:
+**What the orchestrator guarantees on its own**, without relying on the LLM:
 
-- **Gate de integração.** Com `gates` configurado, `integrar_tarefa` aplica o squash, roda o comando no
-  worktree de integração e só então commita. Se falhar, desfaz o squash e devolve a tarefa ao executor com
-  as últimas linhas da saída e o caminho do log (`.runtime/gates/`).
-- **Sincronização com a base.** Quando a última tarefa é integrada, a fábrica busca a base e rebaseia a
-  branch da spec. Com conflito, o rebase fica parado e o Supervisor recebe a tarefa de sistema
-  "Sincronizar com a base", que termina com `concluir_sincronizacao`. A mesma checagem roda antes do merge,
-  se a base andou durante a revisão.
-- **Gate de merge.** Depois da sincronização, o gate roda de novo. Se falhar, a spec volta para "em
-  andamento" com a tarefa "Corrigir falha do gate de merge".
-- **Sessões que não somem.** Um turno acima de `timeout_turno_s` recebe um pedido de status; sem resposta,
-  a persona fica **travada**, o chefe é avisado e a vaga é liberada. Se o processo do provedor morrer, a
-  sessão é retomada pelo mesmo `sessao_id`, com espera crescente, até 3 vezes. Ao reiniciar a fábrica, quem
-  tinha trabalho em aberto retoma a própria sessão com a lista das pendências.
+- **Integration gate.** With `gates` configured, `integrar_tarefa` (integrate task) applies the squash, runs the command in the
+  integration worktree and only then commits. If it fails, it undoes the squash and returns the task to the executor with
+  the last lines of the output and the path to the log (`.runtime/gates/`).
+- **Sync with the base.** When the last task is integrated, the factory fetches the base and rebases the
+  spec branch. On a conflict, the rebase stays stopped and the Supervisor gets the system task
+  "Sincronizar com a base" (sync with the base), which ends with `concluir_sincronizacao`. The same check runs before the merge
+  if the base moved during the review.
+- **Merge gate.** After the sync, the gate runs again. If it fails, the spec goes back to "in
+  progress" with the task "Corrigir falha do gate de merge" (fix merge gate failure).
+- **Merge approval.** With `aprovacao: automatica` (the default), the factory merges whatever the reviewer approves,
+  with nobody involved. With `dono` (owner), the approved spec stays `aguardando_dono` (waiting for the owner) until you decide with the card's buttons, with
+  `dark-factory aprovar SPEC-003 [--reprovar "motivo"]` or with `admin_aprovar_spec`, `admin_liberar_spec`; each rejection
+  reason becomes a task. With `host`, the PR stays open and the merge is yours on GitHub or Azure DevOps; the
+  factory checks every 2 minutes and, once merged, does the cleanup and the brain note (closed without a merge, it archives the spec).
+- **Per-spec cap (optional).** With `teto_por_spec_usd`, a spec whose spending (the turns of whoever works on
+  its tasks) reaches the cap is blocked: its messages are kept and nobody is woken up by them, and
+  whoever was in a turn finishes that turn. The other specs carry on. The owner releases it with
+  `dark-factory spec liberar SPEC-003 --mais 5`, with the button on the card or with `admin_liberar_spec`.
+- **QA (optional).** After the merge gate and before the PR. With only `comando_qa`, it is one more gate: if
+  it fails, it becomes the task "Corrigir falha do comando de QA" (fix QA command failure). With the `qa` persona, the spec goes to `em_qa`, and
+  the persona gets the integration worktree and the command output. It decides with `qa_aprovar` (the PR opens) or
+  `qa_reprovar(motivos)`: each reason becomes a fix task and, once those are integrated, the spec goes back to QA.
+- **Sessions that do not vanish.** A turn longer than `timeout_turno_s` gets a status request; with no answer,
+  the persona becomes **stuck**, its boss is notified and the slot is freed. If the provider process dies, the
+  session is resumed with the same `sessao_id`, with increasing waits, up to 3 times. When the factory restarts, anyone
+  who had open work resumes their own session with the list of pending items.
 
-## Instalação
+## Installation
 
-**Requisitos**
+**Requirements**
 
-- Python 3.12+ e [uv](https://docs.astral.sh/uv/)
+- Linux (including WSL) or macOS
+- Python 3.12+ and [uv](https://docs.astral.sh/uv/)
 - git
-- [Claude Code](https://code.claude.com) autenticado (`claude`)
-- Opcionais:
-  - [Cursor CLI](https://cursor.com/cli) (`agent`, já logado com `agent login`) para personas no Cursor
-  - `gh` autenticado para PRs no GitHub
-  - `az` com a extensão `azure-devops` para PRs no Azure DevOps
+- [Claude Code](https://code.claude.com), authenticated (`claude`)
+- Optional:
+  - [Cursor CLI](https://cursor.com/cli) (`agent`, already logged in with `agent login`) for personas on Cursor
+  - [OpenCode](https://opencode.ai) (`opencode`, with the LLM provider's credentials configured) for personas
+    on OpenCode
+  - `gh`, authenticated, for PRs on GitHub
+  - `az` with the `azure-devops` extension for PRs on Azure DevOps
 
-**Instalar**
+**Install**
+
+From PyPI (from 0.5.0 on) or straight from GitHub:
+
+```bash
+uv tool install dark-factory                                              # PyPI
+uv tool install git+https://github.com/FERRARINI1234/dark_factory.git     # GitHub, a versão da main
+```
+
+Or from a clone:
 
 ```bash
 git clone https://github.com/FERRARINI1234/dark_factory.git
 cd dark_factory
 uv tool install .        # instala o comando dark-factory
 dark-factory init        # prepara ~/.dark_factory
-dark-factory doctor      # confere git, claude, cursor, gh e az
+dark-factory doctor      # confere git, claude, cursor, opencode, gh e az
+dark-factory verificar-provedores   # turno real mínimo em cada CLI: confere o stream (alguns centavos)
 dark-factory conectar claude   # opcional: skills, commands /df-* e MCP no seu Claude Code (ou: cursor)
 ```
 
-Se preferir não instalar, rode `uv sync` e use `uv run dark-factory ...`.
+If you would rather not install it, run `uv sync` and use `uv run dark-factory ...`.
 
-## Primeiros passos
+## Getting started
 
-**1. Crie uma fábrica apontando para o repositório em que os agentes vão trabalhar**
+**The shortest path** is `quickstart`, which asks for the minimum (repository, name, team template, test
+command, cap, isolation) and detects the test command from the repository's language:
+
+```bash
+dark-factory quickstart                         # interativo; --sim aceita todos os padrões
+dark-factory quickstart --repo git@github.com:voce/seu-app.git --modelo feature --teto 20 --sim
+```
+
+From the IDE, `/df-iniciar` runs the same conversation in the Claude Code or Cursor chat and creates the factory without you
+opening the terminal (it uses `dark-factory quickstart --detectar --json` and the non-interactive mode).
+
+The manual step-by-step, for those who want to control every option:
+
+**1. Create a factory pointing at the repository the agents will work on**
 
 ```bash
 dark-factory factory new ~/fabricas/alfa \
@@ -183,16 +226,28 @@ dark-factory factory new ~/fabricas/alfa \
   --teto 20
 ```
 
-Isso cria a pasta da fábrica com git próprio, um clone bare do alvo e duas personas prontas:
+This creates the factory folder with its own git, a bare clone of the target and two ready-made personas:
 
-- **Supervisor** (Claude Opus), que pode contratar subordinados;
-- **Revisor de PR** (Claude Sonnet).
+- **Supervisor** (Claude Opus), which can hire subordinates;
+- **PR reviewer** (Claude Sonnet).
 
-`--catalogo` aponta pastas de agentes que você já tem (por exemplo, os agentes do seu Claude Code) para
-servirem de base às personas. `--gate` é o comando que precisa passar antes de cada integração e de cada
-merge (use a suíte de testes do alvo). `--teto` pausa a fábrica ao atingir US$ 20.
+`--catalogo` (catalog) points to agent folders you already have (for example, your Claude Code agents) to
+serve as a base for the personas. `--gate` is the command that must pass before each integration and each
+merge (use the target's test suite). `--teto` (cap) pauses the factory when it reaches US$ 20.
 
-**2. Suba a fábrica**
+**Team templates.** `--modelo` (template) replaces the two personas with a ready-made team, with hierarchy, roles and
+generic base agents (MIT) copied into `agentes/`. `dark-factory factory modelos` lists the available ones:
+
+| Template | Team |
+|---|---|
+| `feature` | Supervisor, PR reviewer, two devs, QA and Librarian |
+| `bugfix` | Supervisor, PR reviewer, one dev and a QA who reproduces the bug |
+| `refatoracao` | Supervisor, demanding PR reviewer, two devs and Librarian |
+
+In a factory that already exists, `admin_aplicar_modelo` (admin MCP) hires the template's personas and
+fills the empty roles; whoever is already Supervisor or reviewer stays.
+
+**2. Start the factory**
 
 ```bash
 dark-factory serve --fabrica ~/fabricas/alfa
@@ -200,61 +255,83 @@ dark-factory serve --fabrica ~/fabricas/alfa
 dark-factory stop --fabrica ~/fabricas/alfa    # para o serve e encerra as sessões das personas
 ```
 
-`dark-factory status` mostra o panorama no terminal (equipe, specs em aberto, personas travadas e demandas
-esperando), mesmo com a fábrica fora do ar.
+`dark-factory status` shows the overview in the terminal (team, open specs, stuck personas and waiting
+demands), even when the factory is down; `--spec SPEC-001 --linha` shows the spec's tasks and timeline.
+`dark-factory metricas --desde 7d` shows, per persona, model and
+provider, the completed tasks, the tasks sent back, the approval rate of reviewers, the cost and time per
+task and the tokens.
 
-**Desligar não perde nada.** Specs, tarefas, personas, memórias, ADRs e notas são `.md` commitados no git
-da fábrica, e o código fica nos worktrees e no repositório alvo. Ao subir de novo, quem tinha trabalho em
-aberto retoma a própria sessão com a lista do que estava pendente. Só se perde a resposta que o provedor
-estava escrevendo no momento do desligamento.
+**Shutting down loses nothing.** Specs, tasks, personas, memories, ADRs and notes are `.md` files committed to the factory's
+git, and the code lives in the worktrees and in the target repository. On the next start, anyone who had open
+work resumes their own session with the list of what was pending. The only thing lost is the reply the provider
+was writing at the moment of shutdown.
 
-Uma fábrica tem um `serve` por vez: um segundo é recusado. Se o `serve` cair sem encerrar as sessões
-(`kill -9`, queda da máquina), a próxima subida, ou o `stop`, encerra as que sobraram.
+A factory runs one `serve` at a time: a second one is refused. If `serve` dies without closing the sessions
+(`kill -9`, machine crash), the next start, or `stop`, closes the leftover ones.
 
-**3. Peça algo**
+**3. Ask for something**
 
 ```bash
 dark-factory demanda "Exportar trace em JSON" \
   --texto "Endpoint /trace.json que devolve os spans da execução, com teste."
 ```
 
-Abra `http://127.0.0.1:7800` e acompanhe: o Supervisor cria a spec, contrata quem precisar, delega e
-integra, e o PR é revisado e mergeado.
+Open `http://127.0.0.1:7800` and follow along: the Supervisor creates the spec, hires whoever it needs, delegates and
+integrates, and the PR is reviewed and merged.
 
-> **Dica:** para gastar menos enquanto experimenta, troque os modelos:
-> `dark-factory persona edit Supervisor --modelo claude-sonnet-5-6` e
+> **Tip:** to spend less while experimenting, switch the models:
+> `dark-factory persona edit Supervisor --modelo claude-sonnet-5-6` and
 > `dark-factory persona edit Revisor --modelo claude-haiku-5-5`.
 
-## Demandas: por onde o trabalho entra
+## Demands: where work comes in
 
-| Canal | Como |
+| Channel | How |
 |---|---|
-| **UI** | Botão **+ Nova demanda** |
-| **Terminal** | `dark-factory demanda "título" --texto "..."` ou `--arquivo pedido.md`; prioridade opcional com `--prioridade alta` |
-| **Arquivo** | Solte um `.md` em `demandas/entrada/` da fábrica |
-| **Chat** | Converse com o Supervisor pela UI ou com `dark-factory chat Supervisor` |
-| **Seu Claude Code** | Ferramenta `registrar_demanda` do MCP de administração |
+| **UI** | **+ Nova demanda** (new demand) button |
+| **Terminal** | `dark-factory demanda "o que você precisa"`, with `--texto "..."` or `--arquivo pedido.md` if you want to separate title and description; priority with `--prioridade alta` |
+| **File** | Drop a `.md` into the factory's `demandas/entrada/` |
+| **Chat** | Talk to the Supervisor through the UI or with `dark-factory chat Supervisor` |
+| **Your Claude Code** | The `registrar_demanda` tool of the admin MCP |
 
-A fábrica em execução recolhe as demandas novas, entrega ao Supervisor e as move para `demandas/aceitas/`.
+The running factory picks up new demands, hands them to the Supervisor and moves them to `demandas/aceitas/`.
 
-## Personas e agentes-base
+**Which factory.** Without `-f`, `dark-factory demanda` (demand) picks in this order: the factory named in the text ("no
+Beta, corrigir o login"), the one in the current folder (the target repository or the factory folder) and the only registered one. When
+in doubt, it lists the options and asks. `/df-demanda` follows the same order and asks in the chat.
 
-Uma **persona** é um agente-base com identidade:
+**New project.** For something that does not exist yet, the factory is created along with it:
+
+```bash
+dark-factory demanda "Criar uma loja com cadastro de produtos" --novo-projeto Loja            # repositório local
+dark-factory demanda "..." --novo-projeto Loja --host github                                   # ou no GitHub
+dark-factory demanda "..." --novo-projeto Loja --host azure --azure minha-org/meu-projeto      # ou no Azure DevOps
+```
+
+The command creates the repository (README, `.gitignore` and the initial commit), the factory with the
+`quickstart` defaults (`--modelo` picks the team) and registers the demand. Then just start it with `dark-factory serve`.
+
+**Issue, when there is one.** A reference in the text (`#12`, the URL of a GitHub issue or of an Azure
+DevOps work item) is read by `gh` or `az`: title and body go into the demand, with the link. The spec's PR carries
+`Closes #12` (GitHub) or the link to the work item (Azure DevOps), and the factory comments on the issue when it opens the PR.
+
+## Personas and base agents
+
+A **persona** is a base agent with an identity:
 
 ```
 persona = agente-base (.md) + nome + função + provedor/modelo + skills + MCPs + chefe + memória
 ```
 
-O **agente-base** é um `.md` com as instruções do papel, como os agentes do Claude Code. Ele pode vir:
+The **base agent** is a `.md` with the instructions for the role, like Claude Code agents. It can come:
 
-- de `agentes/` da fábrica;
-- de um catálogo externo (`--catalogo`);
-- de um caminho direto para um `.md`.
+- from the factory's `agentes/`;
+- from an external catalog (`--catalogo`);
+- from a direct path to a `.md`.
 
-Um mesmo agente-base pode servir a várias personas. A UI avisa quando você edita um agente compartilhado e
-oferece duplicá-lo só para aquela persona.
+The same base agent can serve several personas. The UI warns you when you edit a shared agent and
+offers to duplicate it just for that persona.
 
-**Pelo terminal**
+**From the terminal**
 
 ```bash
 dark-factory persona list
@@ -276,44 +353,56 @@ dark-factory agente show python-developer
 dark-factory agente edit python-developer   # abre no $EDITOR
 ```
 
-Para criar uma persona no Cursor, basta trocar o provedor:
+To create a persona on Cursor, just change the provider:
 
 ```bash
 dark-factory persona new Caio --funcao "Desenvolvedor Python" --agente python-developer \
   --chefe Supervisor --provedor cursor --modelo composer-2.5
 ```
 
-**Pela própria hierarquia:** uma persona com "pode contratar" cria subordinados com `criar_persona`, e o chefe
-ajusta as habilidades da equipe com `designar_habilidades`.
+**Through the hierarchy itself:** a persona with "can hire" creates subordinates with `criar_persona`, and the boss
+adjusts the team's abilities with `designar_habilidades`.
 
-**Personalidade e memória.** O `PERSONA.md` pode ter uma seção `## Personalidade` (tom, valores, estilo de
-trabalho, colaboração), editável na UI, com `dark-factory persona edit Diego --personalidade "..."` ou pelo
-chefe, com `ajustar_personalidade`. O `MEMORIA.md` é a memória pessoal, em quatro seções: Sobre o projeto,
-Preferências do dono, Aprendizados e Erros a evitar. Quando passa de `limite_memoria_linhas` (200), a
-persona consolida no handoff: o que vale para todos sobe para o cérebro e a memória é reescrita, enxuta.
+**Awaiting orders.** A persona with no open task is in the "awaiting orders" state: it does not look for work
+or explore the machine, it only answers what it is asked. After `ociosidade_max_h`, its boss is notified
+once and can assign a task or dismiss it with `dispensar_persona`. Dismissal disables the persona,
+like `persona disable`, and keeps its memory and files. The Supervisor, the PR reviewer and QA do not count
+toward this.
 
-## A interface no navegador
+**Personality and memory.** `PERSONA.md` can have a `## Personalidade` (personality) section (tone, values, work
+style, collaboration), editable in the UI, with `dark-factory persona edit Diego --personalidade "..."` or by the
+boss, with `ajustar_personalidade`. `MEMORIA.md` is the personal memory, in four sections: About the project,
+Owner's preferences, Learnings and Mistakes to avoid. When it goes over `limite_memoria_linhas` (200), the
+persona consolidates it in the handoff: what applies to everyone moves up to the brain and the memory is rewritten, trimmed.
 
-O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serve`:
+## The browser interface
 
-| Visão | O que mostra |
+**Several factories.** `dark-factory painel` opens at http://127.0.0.1:7799 a light, read-only dashboard with all
+the factories on this machine: status, open specs, what is waiting for the owner, stuck personas and the spending of each
+one, with the summed total and a link to the UI of each running factory. In the terminal, `dark-factory status --fabricas`
+shows the same as text (and it is what `status` without `-f` shows when there is more than one factory).
+
+The address is `http://127.0.0.1:7800`, served by `dark-factory serve` itself:
+
+| View | What it shows |
 |---|---|
-| **Fábrica** | Visão geral: custo total e specs em andamento. Pausar e retomar ficam no topo de todas as telas. |
-| **Specs** | Kanban das tarefas (todo, doing, block, done) de cada spec, com o status do PR |
-| **Execução** | A árvore hierárquica ao vivo: quem está trabalhando, em qual tarefa, há quanto tempo, tokens, custo e uso do contexto |
-| **Equipe** | A hierarquia em árvore, com **+ Nova persona** e, em cada linha, **Editar** e **Desativar/Reativar**. O formulário sugere modelos conforme o provedor e oferece as skills e os MCPs do catálogo da fábrica. Clicar na persona mostra a memória dela (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
-| **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |
-| **Cérebro** | O grafo navegável do cérebro: busca, filtro por região, leitura da nota com as relações clicáveis e o resumo das lacunas de curadoria |
-| **Arquivos** | Navegação pelos `.md` da fábrica: specs, cérebro, memórias |
-| **Chat** | Clique numa persona para abrir o chat dela numa nova aba; a mensagem entra na sessão dela. Persona travada mostra o botão **Retomar persona** |
+| **Fábrica** (Factory) | Overview: total cost and specs in progress. Pause and resume sit at the top of every screen. |
+| **Specs** | Kanban of the tasks (todo, doing, block, done) of each spec, with the PR status. **Linha do tempo** (timeline) opens the panel with each event of the spec (tasks, gates, tasks sent back, QA, PR, review, merge and stalls) and the accumulated cost |
+| **Execução** (Execution) | The live hierarchical tree: who is working, on which task, for how long, tokens, cost and context usage |
+| **Equipe** (Team) | The hierarchy as a tree, with **+ Nova persona** and, on each row, **Editar** and **Desativar/Reativar** (edit, disable/re-enable). The form suggests models based on the provider and offers the skills and MCPs from the factory catalog. Clicking a persona shows its memory (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
+| **Agentes** (Agents) | Base agents in `.md`, with editing, duplication and a shared-agent warning |
+| **Métricas** (Metrics) | Table sortable by persona, model or provider (completed, sent back, reviewer approval, cost and time per task, tokens), with a time window and the cost per task of each model |
+| **Cérebro** (Brain) | The browsable graph of the brain: search, filter by region, reading a note with clickable relations and the summary of curation gaps |
+| **Arquivos** (Files) | Browsing of the factory's `.md` files: specs, brain, memories |
+| **Chat** | Click a persona to open its chat in a new tab; the message goes into its session. A stuck persona shows the **Retomar persona** (resume persona) button |
 
-Tudo atualiza em tempo real por Server-Sent Events.
+Everything updates in real time over Server-Sent Events.
 
-## O cérebro do projeto
+## The project brain
 
-Cada fábrica tem um cérebro em `cerebro/`: notas Markdown com frontmatter (tipo, título, descrição, fontes,
-confiança) e uma seção `## Relações` com ligações tipadas, como `- aplica_se_a [[negocio/entidades/pedido]]`.
-A pasta abre no Obsidian como um grafo, sem conversão.
+Each factory has a brain in `cerebro/`: Markdown notes with frontmatter (type, title, description, sources,
+confidence) and a `## Relações` (relations) section with typed links, such as `- aplica_se_a [[negocio/entidades/pedido]]`.
+The folder opens in Obsidian as a graph, with no conversion.
 
 ```
 cerebro/
@@ -324,22 +413,22 @@ cerebro/
 └── historico/         uma nota por spec mergeada, ligada ao que ela mudou
 ```
 
-- **Regiões só leitura** entram no mesmo grafo: as personas (`personas/`), as KBs externas da fábrica
-  (`kbs_externas`, como `kb:<nome>/...`) e a documentação do repositório alvo lida da branch base
-  (`README`, `CLAUDE.md`, `AGENTS.md`, `docs/`, `adr/`...), como `repo:...`.
-- **Relações:** `parte_de`, `depende_de`, `usa`, `aplica_se_a`, `implementada_em`, `decidida_em`, `substitui`,
-  `contradiz`, `testada_por`, `exemplo_de`, `mudou_em`, `responsavel`. Outros `[[links]]` contam como `menciona`.
-- **Consulta:** busca BM25 com peso da centralidade, vizinhos até 3 saltos, caminho mais curto entre dois nós
-  e um pacote de contexto com limite de tokens.
-- **Ciclo de vida:** na primeira demanda com o cérebro vazio, a Supervisora é orientada a montá-lo; o revisor
-  do PR confere que regra nova virou nota; o merge grava `historico/<spec>.md` e liga a ela, com `mudou_em`,
-  cada nó cujas fontes a spec tocou.
-- **Curadoria:** a Bibliotecária (agente-base embutido `bibliotecaria`, com as habilidades `cerebro-curar` e
-  `cerebro-mapear-codigo`) monta e mantém o cérebro; sem ela, a curadoria fica com a Supervisora.
-- **Graphify (opcional):** com o [Graphify](https://github.com/graphify-labs/graphify) instalado
-  (`uv tool install graphifyy`), `dark-factory cerebro mapear-codigo` cria uma nota por módulo do alvo, com o
-  que ele define e de quem depende. Só o modo `--code-only` é usado: AST local, sem LLM.
-- **Fábricas antigas:** `adr/`, `notes/` e `knowledgebase/` migram sozinhas para o cérebro no próximo `serve`.
+- **Read-only regions** join the same graph: the personas (`personas/`), the factory's external KBs
+  (`kbs_externas`, as `kb:<nome>/...`) and the target repository's documentation read from the base branch
+  (`README`, `CLAUDE.md`, `AGENTS.md`, `docs/`, `adr/`...), as `repo:...`.
+- **Relations:** `parte_de`, `depende_de`, `usa`, `aplica_se_a`, `implementada_em`, `decidida_em`, `substitui`,
+  `contradiz`, `testada_por`, `exemplo_de`, `mudou_em`, `responsavel`. Other `[[links]]` count as `menciona`.
+- **Queries:** BM25 search weighted by centrality, neighbors up to 3 hops, shortest path between two nodes
+  and a context pack with a token limit.
+- **Life cycle:** on the first demand with an empty brain, the Supervisor is instructed to build it; the PR
+  reviewer checks that a new rule became a note; the merge writes `historico/<spec>.md` and links to it, with `mudou_em`,
+  every node whose sources the spec touched.
+- **Curation:** the Librarian (built-in base agent `bibliotecaria`, with the `cerebro-curar` and
+  `cerebro-mapear-codigo` abilities) builds and maintains the brain; without her, curation falls to the Supervisor.
+- **Graphify (optional):** with [Graphify](https://github.com/graphify-labs/graphify) installed
+  (`uv tool install graphifyy`), `dark-factory cerebro mapear-codigo` creates one note per module of the target, with
+  what it defines and what it depends on. Only the `--code-only` mode is used: local AST, no LLM.
+- **Older factories:** `adr/`, `notes/` and `knowledgebase/` migrate into the brain on their own at the next `serve`.
 
 ```bash
 dark-factory cerebro buscar "frete grátis"
@@ -349,40 +438,40 @@ dark-factory cerebro lint            # sai com 1 se houver link quebrado ou voca
 dark-factory cerebro promover padroes/nomes --para ~/kbs/empresa   # leva a nota para uma KB comum
 ```
 
-## Ferramentas das personas (MCP da fábrica)
+## Persona tools (factory MCP)
 
-Cada sessão recebe o MCP da fábrica com um token próprio. As ferramentas respeitam a hierarquia: só o chefe
-delega, integra e devolve, e só o responsável pela tarefa reporta a conclusão.
+Each session gets the factory MCP with its own token. The tools respect the hierarchy: only the boss
+delegates, integrates and sends work back, and only the person responsible for the task reports completion.
 
-| Grupo | Ferramentas |
+| Group | Tools |
 |---|---|
-| Equipe | `ver_minha_equipe`, `mandar_mensagem`, `criar_persona`, `designar_habilidades` |
-| Specs e tarefas | `criar_spec`, `ver_spec`, `criar_tarefa`, `ver_tarefa`, `delegar_tarefa` |
-| Execução | `iniciar_tarefa`, `reportar_conclusao`, `bloquear_tarefa`, `desbloquear_tarefa`, `devolver_tarefa` |
-| Git | `integrar_tarefa`, `concluir_integracao` (depois de resolver um conflito), `concluir_sincronizacao` (depois de resolver o conflito com a base) |
-| Revisão | `revisar_pr` |
-| Cérebro | `cerebro_buscar`, `cerebro_ler`, `cerebro_vizinhos`, `cerebro_caminho`, `cerebro_contexto`, `cerebro_registrar`, `cerebro_ligar`, `cerebro_lacunas`, `cerebro_mapear_codigo` |
-| Conhecimento | `registrar_aprendizado` (memória pessoal, por seção), `reescrever_memoria`, `escrever_nota`, `escrever_adr` (atalhos para o cérebro), `registrar_handoff` |
-| Equipe (chefes) | `ajustar_personalidade` |
+| Team | `ver_minha_equipe`, `mandar_mensagem`, `criar_persona`, `designar_habilidades` |
+| Specs and tasks | `criar_spec`, `ver_spec`, `criar_tarefa`, `ver_tarefa`, `delegar_tarefa` |
+| Execution | `iniciar_tarefa`, `reportar_conclusao`, `bloquear_tarefa`, `desbloquear_tarefa`, `devolver_tarefa` |
+| Git | `integrar_tarefa`, `concluir_integracao` (after resolving a conflict), `concluir_sincronizacao` (after resolving the conflict with the base) |
+| Review | `revisar_pr` |
+| Brain | `cerebro_buscar`, `cerebro_ler`, `cerebro_vizinhos`, `cerebro_caminho`, `cerebro_contexto`, `cerebro_registrar`, `cerebro_ligar`, `cerebro_lacunas`, `cerebro_mapear_codigo` |
+| Knowledge | `registrar_aprendizado` (personal memory, by section), `reescrever_memoria`, `escrever_nota`, `escrever_adr` (shortcuts to the brain), `registrar_handoff` |
+| Team (bosses) | `ajustar_personalidade`, `dispensar_persona` |
 
-Quando uma regra impede uma ação, a persona recebe o motivo (por exemplo, "Diego não é seu subordinado
-direto") e corrige o rumo.
+When a rule blocks an action, the persona gets the reason (for example, "Diego não é seu subordinado
+direto", i.e. Diego is not your direct subordinate) and corrects course.
 
-## Gerenciar pelo seu Claude Code ou Cursor
+## Manage from your Claude Code or Cursor
 
-A pasta [`integracoes/`](integracoes/) traz o necessário para o seu Claude Code ou o seu Cursor gerenciarem a
-fábrica conversando:
+The [`integracoes/`](integracoes/) folder has what your Claude Code or Cursor needs to manage the
+factory by conversation:
 
-- **4 skills**, no formato `SKILL.md` que os dois clientes leem:
-  - `dark-factory-operar`: panorama, demandas, falar com personas, pausar e retomar;
-  - `dark-factory-equipe`: personas e agentes-base;
-  - `dark-factory-configurar`: instalar, criar fábrica, gate, sandbox e teto;
-  - `dark-factory-diagnosticar`: persona travada, gate falhando, conflitos.
-- **7 commands:** `/df-status`, `/df-demanda`, `/df-equipe`, `/df-falar`, `/df-pausar`, `/df-retomar` e
-  `/df-diagnostico`. Há uma versão para cada cliente: com frontmatter e `$ARGUMENTS` no Claude Code, e em
-  Markdown puro no Cursor.
+- **4 skills**, in the `SKILL.md` format both clients read:
+  - `dark-factory-operar`: overview, demands, talking to personas, pausing and resuming;
+  - `dark-factory-equipe`: personas and base agents;
+  - `dark-factory-configurar`: installing, creating a factory, gate, sandbox and cap;
+  - `dark-factory-diagnosticar`: stuck persona, failing gate, conflicts.
+- **8 commands:** `/df-iniciar`, `/df-status`, `/df-demanda`, `/df-equipe`, `/df-falar`, `/df-pausar`,
+  `/df-retomar` and `/df-diagnostico`. There is one version per client: with frontmatter and `$ARGUMENTS` in Claude Code, and in
+  plain Markdown in Cursor.
 
-Um comando instala tudo e registra o MCP de administração:
+One command installs everything and registers the admin MCP:
 
 ```bash
 dark-factory conectar claude            # skills e commands em ~/.claude, MCP no escopo de usuário
@@ -390,38 +479,38 @@ dark-factory conectar cursor            # skills e commands em ~/.cursor, MCP em
 dark-factory conectar claude --projeto . --porta 7801   # só neste projeto, fábrica em outra porta
 ```
 
-Reinicie o cliente, suba a fábrica (`dark-factory serve`) e experimente `/df-status`. Se o MCP não estiver
-conectado ou a fábrica estiver fora do ar, as skills usam a CLI (`dark-factory status`, `demanda`...).
+Restart the client, start the factory (`dark-factory serve`) and try `/df-status`. If the MCP is not
+connected or the factory is down, the skills use the CLI (`dark-factory status`, `demanda`...).
 
-## Administrar conversando (MCP de administração)
+## Manage by conversation (admin MCP)
 
-Gerencie fábricas, personas, agentes e demandas conversando com o seu Claude Code:
+Manage factories, personas, agents and demands by talking to your Claude Code:
 
 ```bash
 dark-factory chat --admin       # abre o Claude Code já conectado ao MCP de administração
 ```
 
-Ou registre o MCP uma vez e use-o em qualquer sessão:
+Or register the MCP once and use it in any session:
 
 ```bash
 dark-factory admin-token        # imprime o comando `claude mcp add --transport http dark-factory-admin ...`
 ```
 
-Com o MCP registrado, basta pedir algo como: *"crie uma persona QA chamada Lia abaixo do Supervisor, no
-Haiku, com o agente tdd-specialist"*.
+With the MCP registered, just ask for something like: *"create a QA persona named Lia under the Supervisor, on
+Haiku, with the tdd-specialist agent"*.
 
-Ferramentas disponíveis:
+Available tools:
 
-- Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica`
+- Factories: `admin_listar_fabricas`, `admin_criar_fabrica` (with `modelo`), `admin_aplicar_modelo`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
-- Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
-- Acompanhamento: `admin_status`, `admin_ver_spec`, `admin_falar_com_persona`
-- Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`
-- Cérebro: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
+- Base agents: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
+- Monitoring: `admin_status`, `admin_ver_spec`, `admin_metricas`, `admin_falar_com_persona`
+- Operations: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`, `admin_aprovar_spec`
+- Brain: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
 
-## Configuração da fábrica
+## Factory configuration
 
-A configuração fica no frontmatter do `FACTORY.md`, na raiz da fábrica:
+The configuration lives in the frontmatter of `FACTORY.md`, at the root of the factory:
 
 ```yaml
 nome: Alfa
@@ -435,6 +524,7 @@ catalogos_agentes:
 compactacao_pct: 80        # % da janela que dispara o handoff e a renovação
 paralelismo_max: 6         # sessões trabalhando ao mesmo tempo
 teto_gasto_usd: 20         # pausa ao atingir; null = sem teto
+teto_por_spec_usd: 5       # opcional: a spec que atinge para sozinha; as outras seguem
 precos_usd_por_mtok:       # opcional: US$ por milhão de tokens, para modelos sem preço embutido (valores ilustrativos)
   composer-2.5: { entrada: 1.25, saida: 10, cache: 0.125 }
 mcps_disponiveis:          # catálogo que os chefes podem designar
@@ -442,25 +532,42 @@ mcps_disponiveis:          # catálogo que os chefes podem designar
 skills_disponiveis: [python, tdd, sql]   # vazio = livres (as habilidades embutidas cerebro-* valem sempre)
 kbs_externas: [~/kbs/empresa]            # KBs comuns, lidas no cérebro como kb:<nome>/... (só leitura)
 limite_memoria_linhas: 200               # acima disso, a persona consolida a memória no handoff
+ociosidade_max_h: 4                      # sem tarefa por esse tempo, o chefe é avisado (null desliga)
 gates:                     # opcional, mas recomendado
   comando: uv run pytest -q
   timeout_s: 600
   integracao: true         # antes de cada commit de tarefa
   merge: true              # depois da sincronização com a base, antes do PR e do merge
+  ambiente: [DATABASE_URL] # opcional: variáveis a mais que o gate recebe (o resto fica de fora)
+aprovacao: automatica      # automatica | dono | host (quem decide o merge depois do revisor)
+qa: <uuid>                 # opcional: persona que aprova ou reprova a spec antes do PR
+comando_qa: uv run python -m app --smoke   # opcional: smoke na integração antes do PR
+isolamento: regras         # nenhum | regras | sandbox (ver docs/ISOLATION.md)
 sandbox:
   negar: [dark-factory, sudo, git push, git rebase, git worktree]   # comandos de shell negados às personas
+  leitura_negada: [~/clientes]   # caminhos extras que nenhuma persona lê (além de ~/.ssh, ~/.aws, .env...)
 timeout_turno_s: 1800      # turno acima disso recebe pedido de status; o dobro sem resposta trava a persona
 retries_provedor: [10, 60, 300]   # espera (s) antes de cada retomada quando o provedor cai
+notificacoes:              # opcional; a URL vem da variável de ambiente, nunca do arquivo
+  - {tipo: slack, url_env: DF_SLACK_URL}
+  - {tipo: ntfy, url_env: DF_NTFY_URL, eventos: [persona_travada, teto_100, spec_aguardando_dono]}
 ```
 
-O gate é lido da versão **commitada** do `FACTORY.md`, para que nenhuma persona troque o comando pelo shell.
-Edite com a CLI, o MCP de administração ou à mão seguido de commit; o `doctor` avisa quando há mudança não
-commitada e quando não há gate.
+**Notifications.** Destinations `slack`, `discord`, `teams` (Workflows webhook), `ntfy` and `webhook` (generic
+JSON). Events: `persona_travada`, `gate_falhou_3x` (same task), `teto_80` and `teto_100` (factory
+spending), `teto_spec`, `spec_aguardando_dono`, `pr_aberto` and `spec_mergeada`; without `eventos`, the destination gets
+all of them. Sending happens in the background, with a 5 s timeout: a destination that is down only produces a log entry.
+`dark-factory notificar-teste` sends a sample notice to each destination. On the **Fábrica** screen, **Avisos no
+navegador** (browser notices) turns on the same notices as browser notifications.
 
-`DARK_FACTORY_HOME` (padrão `~/.dark_factory`) guarda o registro das fábricas desta máquina e o token do MCP
-de administração.
+The gate is read from the **committed** version of `FACTORY.md`, so that no persona can swap the command through the shell.
+Edit it with the CLI, the admin MCP or by hand followed by a commit; `doctor` warns when there is an uncommitted
+change and when there is no gate.
 
-## Estrutura de uma fábrica
+`DARK_FACTORY_HOME` (default `~/.dark_factory`) holds the registry of the factories on this machine and the admin MCP
+token.
+
+## Layout of a factory
 
 ```
 alfa/
@@ -477,67 +584,74 @@ alfa/
 ├── demandas/{entrada,aceitas}/
 │
 ├── repo/                    clone bare do repositório alvo        ┐
-├── worktrees/<spec>/<persona>/  um worktree por persona e spec    │ fora do git
+├── worktrees/<persona>/<spec>/  um worktree por persona e spec    │ fora do git
 └── .runtime/                caixas de mensagens, sessões (com o   │ da fábrica
                              estado.json de cada uma), traces,     │
                              logs dos gates e PRs locais           ┘
 ```
 
-Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: iniciada por Diego`,
-`persona: contrata Caio`...), então a história inteira da equipe fica auditável com `git log`.
+Every state change becomes a commit in the factory's git (`SPEC-001/T-01: iniciada por Diego`,
+`persona: contrata Caio`...), so the team's entire history can be audited with `git log`.
 
-## Provedores e hosts de PR
+## Providers and PR hosts
 
-**Provedores de sessão**
+**Session providers**
 
-| Provedor | Como roda | Contexto e custo |
+| Provider | How it runs | Context and cost |
 |---|---|---|
-| **Claude Code** | Processo vivo em modo headless (`stream-json` pelo stdin), retomável com `--resume` | Janela medida a cada turno; renovação automática por handoff; custo em US$ informado pelo próprio Claude Code |
-| **Cursor** | Um processo `agent -p` por turno, com `--resume` | O Cursor administra a própria janela; custo US$ 0 (assinatura) ou estimado por `precos_usd_por_mtok` |
+| **Claude Code** | Long-lived process in headless mode (`stream-json` over stdin), resumable with `--resume` | Window measured every turn; automatic renewal through a handoff; cost in US$ reported by Claude Code itself |
+| **Cursor** | One `agent -p` process per turn, with `--resume` | Cursor manages its own window; cost US$ 0 (subscription) or estimated through `precos_usd_por_mtok` |
+| **OpenCode** | One `opencode run --format json` process per turn, with `--session`; model in the `provedor/modelo` format | Window measured at every step; cost in US$ reported by OpenCode |
 
-**Hosts de PR** (`host: auto` escolhe pelo remoto do alvo)
+**PR hosts** (`host: auto` picks based on the target's remote)
 
-| Host | Como |
+| Host | How |
 |---|---|
-| GitHub | `gh pr create` e `gh pr merge`. Como o GitHub não deixa aprovar o próprio PR, a revisão do agente vira comentário. |
-| Azure DevOps | `az repos pr`. Políticas de branch podem deixar a spec em `aguardando_politica`. |
-| Local | Sem remoto: o PR é um registro em `.runtime/prs/` e o merge é um fast-forward da branch base. |
+| GitHub | `gh pr create` and `gh pr merge`. Since GitHub does not let you approve your own PR, the agent's review becomes a comment. |
+| Azure DevOps | `az repos pr`. Branch policies can leave the spec in `aguardando_politica` (waiting for policy). |
+| Local | No remote: the PR is a record in `.runtime/prs/` and the merge is a fast-forward of the base branch. |
 
-## Segurança
+## Security
 
-- Tudo escuta só em `127.0.0.1`.
-- Cada sessão recebe um token próprio para o MCP da fábrica, revogado quando a sessão termina. O MCP de
-  administração usa um token separado, guardado com permissão `0600` e comparado em tempo constante.
-- As personas rodam com permissões amplas, sem pedir confirmação a cada comando, que é o que permite
-  trabalhar sem supervisão. **Use em repositórios e máquinas em que você confia** e defina um teto de gasto.
-- Comandos negados: a seção `sandbox` do `FACTORY.md` lista comandos de shell que nenhuma persona roda.
-  O padrão é `dark-factory`, `sudo`, `git push`, `git rebase` e `git worktree`: o git remoto e os worktrees
-  são do orquestrador. O Claude recebe a lista como regras `deny` de permissão (valem mesmo sem pedir
-  confirmação) e o Cursor como `Shell(...)` em `.cursor/cli.json`. Como o gate, a lista é lida da versão
-  commitada.
-- Dentro de uma sessão de persona (`DARK_FACTORY_PERSONA` no ambiente), a CLI recusa `serve`, `init`,
-  `stop` e `factory new`.
-- `iniciar_tarefa` não apaga trabalho: se o worktree do executor tiver arquivos ou commits ainda não
-  integrados, a chamada é recusada com a lista, e a persona escolhe `manter` ou `descartar`.
-- O conteúdo exibido na UI é sempre escapado, incluindo títulos e mensagens vindos dos agentes.
+- Everything listens only on `127.0.0.1`.
+- Each session gets its own token for the factory MCP, revoked when the session ends. The admin
+  MCP uses a separate token, stored with `0600` permissions and compared in constant time.
+- Personas run with broad permissions, without asking for confirmation for each command, which is what lets them
+  work unsupervised. **Use it on repositories and machines you trust** and set a spending cap.
+- Denied commands: the `sandbox` section of `FACTORY.md` lists shell commands that no persona runs.
+  The default is `dark-factory`, `sudo`, `git push`, `git rebase` and `git worktree`: the remote git and the worktrees
+  belong to the orchestrator. Claude gets the list as `deny` permission rules (they apply even without asking for
+  confirmation) and Cursor as `Shell(...)` in `.cursor/cli.json`. Like the gate, the list is read from the committed
+  version.
+- Inside a persona session (`DARK_FACTORY_PERSONA` in the environment), the CLI refuses `serve`, `init`,
+  `stop` and `factory new`.
+- `iniciar_tarefa` does not delete work: if the executor's worktree has files or commits not yet
+  integrated, the call is refused with the list, and the persona chooses `manter` (keep) or `descartar` (discard).
+- Content shown in the UI is always escaped, including titles and messages coming from the agents.
 
-## Limitações conhecidas
+## Known limitations
 
-- **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
-- **Sistemas:** feito e testado no Linux (inclusive WSL). No macOS deve funcionar, porque o encerramento de
-  processos usa grupos POSIX, mas a limpeza de sessões órfãs e a conferência de processos leem `/proc` e
-  não rodam lá. No Windows, use o WSL.
-- **Sandbox parcial:** a lista de comandos negados bloqueia o que está nela, mas as personas ainda rodam com
-  as permissões do seu usuário (podem ler e escrever fora do worktree, e um comando pode ser escrito de
-  outra forma). Isolamento real, com container por sessão, é um próximo passo.
-- **Versões dos CLIs:** validado com Claude Code 2.1.x e Cursor CLI 2026.12.x. O `doctor` avisa quando a
-  versão instalada é outra, porque o formato do stream pode mudar.
-- **Skills** por persona são declarativas: entram no contexto dela, sem ativar skills reais do Claude Code.
-- **MCPs designados** valem a partir da próxima sessão do subordinado; a sessão em andamento não é reiniciada.
-- **Cursor:** as chamadas às ferramentas MCP não aparecem no chat da persona, porque o CLI não as emite no
+- **Alpha status:** the API, the file format and the CLI may still change.
+- **Systems:** Linux (including WSL) and macOS, both tested in CI. On Windows, use WSL.
+- **Isolation:** at the `regras` (rules) level (the default), file tools are confined to the persona's folder,
+  but a shell command can still read outside it by another route. The `sandbox` level closes that with the
+  operating system's sandbox; at that level, Cursor still stays at `regras`. The network is not isolated. Details in
+  [docs/ISOLATION.md](docs/ISOLATION.md).
+- **CLI versions:** the stream format changes between versions. `dark-factory verificar-provedores` runs a
+  minimal real turn on each installed CLI (a few cents), resumes the session and checks text, usage,
+  `session_id` and cost. The version that passes is recorded in `~/.dark_factory/provedores.json`, and `doctor`
+  warns when the installed one is different.
+- **Skills** per persona are declarative: they go into its context, without activating real Claude Code skills.
+- **Assigned MCPs** take effect from the subordinate's next session; the session in progress is not restarted.
+- **Cursor:** MCP tool calls do not show up in the persona's chat, because the CLI does not emit them in the
   stream.
 
-## Desenvolvimento
+## Development
+
+To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md): setup, gates, conventions and the real smoke test.
+The architecture fits on one page in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and
+[`docs/NEW_PROVIDER.md`](docs/NEW_PROVIDER.md) shows how to add a provider. Security issues go
+through the private reporting described in [`SECURITY.md`](SECURITY.md).
 
 ```bash
 uv sync
@@ -546,14 +660,14 @@ uv run ruff check src tests
 uv run mypy                      # strict
 ```
 
-O mesmo trio roda no GitHub Actions a cada push e PR (`.github/workflows/ci.yml`). Cada camada roda
-sozinha com `uv run pytest -m unit`, `-m integration` ou `-m e2e`. O [`tests/README.md`](tests/README.md)
-explica a organização da suíte, os helpers e como escrever um teste novo.
+The same trio runs on GitHub Actions on every push and PR (`.github/workflows/ci.yml`). Each layer runs
+on its own with `uv run pytest -m unit`, `-m integration` or `-m e2e`. [`tests/README.md`](tests/README.md)
+explains how the suite is organized, the helpers and how to write a new test.
 
-Os testes E2E usam um `FakeAdapter` roteirizado, que também simula turnos pendurados e provedores que caem,
-e percorrem o fluxo inteiro contra repositórios git reais em pastas temporárias, sem gastar tokens. O de
-uso contínuo passa por duas specs seguidas, commits externos na base, tarefas em paralelo, um gate que
-falha, um turno travado e um reinício da fábrica.
+The E2E tests use a scripted `FakeAdapter`, which also simulates hung turns and providers that go down,
+and walk through the whole flow against real git repositories in temporary folders, without spending tokens. The
+continuous-use one goes through two specs in a row, external commits on the base, parallel tasks, a gate that
+fails, a stuck turn and a factory restart.
 
 ```
 src/dark_factory/
@@ -576,8 +690,15 @@ src/dark_factory/
 integracoes/       skills e commands para o Claude Code e o Cursor (instalados por `dark-factory conectar`)
 ```
 
-Contribuições são bem-vindas: abra uma issue ou um PR.
+Contributions are welcome: open an issue or a PR.
 
-## Licença
+### Publishing a release
 
-[MIT](LICENSE) © 2026 Diego Ferrarini. Use, modifique e redistribua à vontade.
+A `v*` tag triggers the [`release.yml`](.github/workflows/release.yml) pipeline: it runs the gates, builds the package,
+checks that it installs, publishes to TestPyPI and, after approval in the GitHub `pypi` environment, to PyPI. Publishing
+uses Trusted Publishing (OIDC), with no stored token. The version history is in
+[`CHANGELOG.md`](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Diego Ferrarini. Use, modify and redistribute freely.

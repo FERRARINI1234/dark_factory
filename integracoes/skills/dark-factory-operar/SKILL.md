@@ -19,7 +19,7 @@ ou a fábrica estiver fora do ar, use a CLI `dark-factory` no terminal. A tabela
 |---|---|---|
 | Ver o panorama (comece sempre por aqui) | `admin_status` (`todas_as_specs=true` inclui as mergeadas) | `dark-factory status [--todas]` |
 | Ver as tarefas de uma spec | `admin_ver_spec(spec_id="SPEC-003")` | `dark-factory status --spec SPEC-003` |
-| Pedir trabalho novo | `registrar_demanda(titulo, texto, prioridade)` | `dark-factory demanda "título" --texto "..."` |
+| Pedir trabalho novo | `registrar_demanda(titulo, texto, prioridade, issue)` | `dark-factory demanda "pedido"` (escolhe a fábrica; `--novo-projeto` para algo do zero) |
 | Falar com uma persona | `admin_falar_com_persona(persona, texto, urgente)` | `dark-factory chat <persona>` (interativo) |
 | Pausar / retomar a fábrica | `admin_pausar` / `admin_retomar` | botões na UI |
 | Destravar uma persona | `admin_retomar_persona(persona)` | `dark-factory persona retomar <persona>` |
@@ -32,6 +32,10 @@ ver a árvore da equipe ao vivo ou o kanban.
 
 ## Boas práticas
 
+- **Para qual fábrica.** Sem `-f`, `dark-factory demanda` escolhe a fábrica citada no pedido, a da pasta atual
+  ou a única registrada; na dúvida, lista as opções: pergunte ao usuário e repita com `-f`. Para algo que ainda
+  não existe, proponha nome, lugar (local, GitHub ou Azure DevOps) e modelo de equipe, peça o ok e use
+  `--novo-projeto <nome>`. Uma issue citada (`#12` ou URL) entra na demanda e o PR a fecha.
 - **Trabalho novo é demanda, não mensagem.** Use `registrar_demanda`: ela chega ao Supervisor, vira spec e
   entra no fluxo de revisão. Use `admin_falar_com_persona` para orientar, corrigir o rumo ou responder a
   uma pergunta da persona.

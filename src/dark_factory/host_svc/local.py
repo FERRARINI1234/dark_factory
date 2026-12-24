@@ -5,7 +5,7 @@ from pathlib import Path
 
 from dark_factory.domain.models import PullRequest
 from dark_factory.git_svc.worktrees import git
-from dark_factory.host_svc.base import PedidoPR, numero_do_pr, rodar
+from dark_factory.host_svc.base import HostErro, Issue, PedidoPR, numero_do_pr, rodar
 
 
 class LocalHost:
@@ -33,6 +33,22 @@ class LocalHost:
         dados = json.loads(self._arquivo(pr).read_text())
         dados["revisoes"].append({"aprovado": aprovado, "comentarios": comentarios})
         self._arquivo(pr).write_text(json.dumps(dados, ensure_ascii=False, indent=2))
+
+    async def ler_issue(self, numero: str) -> Issue:
+        raise HostErro("o host local não tem issues")
+
+    async def comentar_issue(self, numero: str, texto: str) -> None:
+        raise HostErro("o host local não tem issues")
+
+    async def estado(self, pr: PullRequest) -> str:
+        """Mergeado quando a branch do PR já está contida na base do remoto (alguém fez o merge por fora)."""
+        dados = json.loads(self._arquivo(pr).read_text())
+        if dados.get("fechado"):
+            return "fechado"
+        base = dados["base"]
+        await git(self.repo, "fetch", "-q", "origin", f"+refs/heads/{base}:refs/heads/{base}")
+        codigo, _, _ = await rodar(self.repo, "git", "merge-base", "--is-ancestor", dados["branch"], base)
+        return "mergeado" if codigo == 0 else "aberto"
 
     async def merge(self, pr: PullRequest) -> bool:
         dados = json.loads(self._arquivo(pr).read_text())

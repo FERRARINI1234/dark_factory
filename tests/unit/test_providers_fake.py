@@ -23,3 +23,19 @@ async def test_cada_mensagem_roda_o_roteiro_e_publica_os_eventos_do_turno(tmp_pa
             break
     await a.stop()
     assert textos == ["eco: oi"]
+
+
+async def test_excecao_no_roteiro_vira_evento_de_erro_com_o_repr(tmp_path: Path) -> None:
+    async def roteiro(spec: SessaoSpec, msg: str) -> list[AdapterEvent]:
+        raise RuntimeError("roteiro quebrado")
+
+    a = FakeAdapter(roteiro)
+    await a.start(sessao_spec(tmp_path), "oi")
+    erros = []
+    async for ev in a.eventos():
+        if ev.tipo == "erro":
+            erros.append(ev.dados["stderr"])
+        if ev.tipo == "fim_turno":
+            break
+    await a.stop()
+    assert erros == ["RuntimeError('roteiro quebrado')"]

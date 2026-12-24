@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
@@ -10,17 +11,29 @@ from mcp.server.mcpserver.exceptions import ToolError
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.brain.ferramentas import FerramentasCerebro
 from dark_factory.catalog.agents import AgenteNaoEncontrado
-from dark_factory.domain.models import Mensagem, Persona, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem, slugify
+from dark_factory.domain.models import (
+    Mensagem,
+    Persona,
+    Spec,
+    StatusSpec,
+    StatusTarefa,
+    Tarefa,
+    TipoMensagem,
+    nome_do_worktree,
+)
 from dark_factory.domain.states import TransicaoInvalida
 from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao, Verificador
 from dark_factory.git_svc.worktrees import GitErro, Worktrees
+from dark_factory.host_svc.base import IssueInvalida, numero_de_issue
 from dark_factory.orchestrator.events import EventBus
+from dark_factory.orchestrator.ociosidade import protegidas, tem_tarefa_aberta
 from dark_factory.prompting.compose import habilidades_embutidas
-from dark_factory.quality.gates import Gates, ResultadoGate
+from dark_factory.quality.gates import Gates, ResultadoGate, isolamento_de
 from dark_factory.store.factory_store import SECOES_MEMORIA, FactoryStore, NaoEncontrado, agora
 
 SINCRONIZACAO = "sincronizacao"
 GATE_MERGE = "gate_merge"
+QA_SMOKE = "qa_smoke"
 SECAO_POR_NOME = dict(zip(("projeto", "preferencias", "aprendizados", "erros"), SECOES_MEMORIA, strict=True))
 """Nome curto (usado pela ferramenta) → título da seção em MEMORIA.md."""
 
@@ -32,6 +45,9 @@ class Correio(Protocol):
 class FluxoSpec(Protocol):
     async def apos_mudanca_de_tarefa(self, spec_id: str) -> None: ...
     async def apos_revisao_de_pr(self, spec_id: str, aprovado: bool, comentarios: str) -> None: ...
+    async def apos_qa(self, spec_id: str, aprovado: bool, motivos: list[str], qa: str) -> list[str]: ...
+    async def apos_decisao_do_dono(self, spec_id: str, aprovado: bool, motivos: list[str]) -> list[str]: ...
+    async def verificar_host(self) -> None: ...
 
 
 class Recusa(ToolError):
@@ -55,14 +71,16 @@ class FerramentasFabrica:
         fluxo: FluxoSpec,
         eventos: EventBus,
         gates: Gates | None = None,
+        encerrar_sessao: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self.store = store
+        self.encerrar_sessao = encerrar_sessao
         self.worktrees = worktrees
         self.integracao = integracao
         self.correio = correio
         self.fluxo = fluxo
         self.eventos = eventos
-        self.gates = gates or Gates(store.runtime, eventos)
+        self.gates = gates or Gates(store.runtime, eventos, isolamento_de(store))
         self.admin = AdminService(store)
         self.cerebro = FerramentasCerebro(store, eventos)
 
@@ -121,13 +139,24 @@ class FerramentasFabrica:
         )
         self.correio.entregar(msg)
 
-    def _salvar_tarefa(self, tarefa: Tarefa, mensagem_commit: str) -> None:
+    def _salvar_tarefa(self, tarefa: Tarefa, mensagem_commit: str, acao: str | None = None, **detalhes: str) -> None:
+        """Grava, commita e publica. `acao` (criada, iniciada, concluida, devolvida, integrada...) alimenta a
+        linha do tempo da spec e as métricas."""
         try:
             self.store.salvar_tarefa(tarefa)
         except TransicaoInvalida as exc:
             raise Recusa(str(exc)) from exc
         self.store.commit(mensagem_commit)
-        self.eventos.publicar("tarefa", spec=tarefa.spec, tarefa=tarefa.id, status=tarefa.status.value)
+        self.eventos.publicar(
+            "tarefa",
+            spec=tarefa.spec,
+            tarefa=tarefa.id,
+            status=tarefa.status.value,
+            acao=acao,
+            responsavel=tarefa.responsavel,
+            titulo=tarefa.titulo,
+            **detalhes,
+        )
 
     # ---------- equipe ----------
     def ver_minha_equipe(self, ch: Persona) -> str:
@@ -172,9 +201,21 @@ class FerramentasFabrica:
         return f"{t.id} [{t.status.value}] {t.titulo}\nResponsável: {t.responsavel}\nRevisor: {t.revisor}\n\n{t.corpo}"
 
     # ---------- specs e tarefas ----------
-    def criar_spec(self, ch: Persona, titulo: str, demanda: str, objetivo: str, definicao_de_pronto: str) -> str:
+    def criar_spec(
+        self,
+        ch: Persona,
+        titulo: str,
+        demanda: str,
+        objetivo: str,
+        definicao_de_pronto: str,
+        issue: str | None = None,
+    ) -> str:
         if ch.superior and not self.admin.subordinados(ch.uuid):
             raise Recusa("Só o Supervisor ou quem tem subordinados cria specs.")
+        try:
+            numero = numero_de_issue(issue)
+        except IssueInvalida as exc:
+            raise Recusa(str(exc)) from exc
         spec_id = self.store.proximo_id_spec()
         corpo = f"## Demanda\n{demanda}\n\n## Objetivo\n{objetivo}\n\n## Definição de pronto\n{definicao_de_pronto}\n"
         fabrica = self.store.carregar_fabrica()
@@ -187,6 +228,7 @@ class FerramentasFabrica:
             criada_em=agora(),
             pasta=FactoryStore.pasta_para_spec(spec_id, titulo),
             corpo=corpo,
+            issue=numero,
         )
         self.store.salvar_spec(spec)
         self.store.commit(f"{spec_id}: cria spec '{titulo}'")
@@ -220,7 +262,7 @@ class FerramentasFabrica:
             depende_de=tuple(depende_de or ()),
             corpo=f"## Descrição\n{descricao}\n\n## Critério de pronto\n{definicao_de_pronto}\n\n## Histórico\n",
         )
-        self._salvar_tarefa(tarefa, f"{spec.id}/{tarefa.id}: cria tarefa '{titulo}'")
+        self._salvar_tarefa(tarefa, f"{spec.id}/{tarefa.id}: cria tarefa '{titulo}'", "criada")
         return f"Tarefa {tarefa.id} criada em todo/."
 
     def delegar_tarefa(
@@ -282,7 +324,9 @@ class FerramentasFabrica:
                     "iniciar_tarefa antes de editar arquivos."
                 )
         if t.status is StatusTarefa.TODO:
-            self._salvar_tarefa(replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}")
+            self._salvar_tarefa(
+                replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}", "iniciada"
+            )
         elif not retomando:
             raise Recusa(f"{tarefa_id} está em {t.status.value}.")
         base = self.store.carregar_fabrica().branch_base
@@ -305,6 +349,7 @@ class FerramentasFabrica:
         self._salvar_tarefa(
             replace(t, aguardando_revisao=True, corpo=corpo),
             f"{spec_id}/{tarefa_id}: concluída por {ch.nome}, aguardando revisão",
+            "concluida",
         )
         revisor = self.store.obter_persona(t.revisor)
         branch = self.worktrees.branch(spec_id, _nome_wt(ch))
@@ -319,7 +364,13 @@ class FerramentasFabrica:
         t = self._tarefa(spec_id, tarefa_id)
         if t.revisor != ch.uuid or not t.aguardando_revisao:
             raise Recusa(f"{tarefa_id} não está aguardando a sua revisão.")
-        self._salvar_tarefa(replace(t, aguardando_revisao=False), f"{spec_id}/{tarefa_id}: devolvida por {ch.nome}")
+        self._salvar_tarefa(
+            replace(t, aguardando_revisao=False),
+            f"{spec_id}/{tarefa_id}: devolvida por {ch.nome}",
+            "devolvida",
+            por=ch.uuid,
+            motivo=motivo,
+        )
         assert t.responsavel
         self._enviar(
             ch,
@@ -336,7 +387,10 @@ class FerramentasFabrica:
         if t.responsavel != ch.uuid:
             raise Recusa(f"{tarefa_id} não é sua.")
         self._salvar_tarefa(
-            replace(t, status=StatusTarefa.BLOCK, bloqueio=motivo), f"{spec_id}/{tarefa_id}: bloqueada ({motivo})"
+            replace(t, status=StatusTarefa.BLOCK, bloqueio=motivo),
+            f"{spec_id}/{tarefa_id}: bloqueada ({motivo})",
+            "bloqueada",
+            motivo=motivo,
         )
         if ch.superior:
             self._enviar(
@@ -409,7 +463,11 @@ class FerramentasFabrica:
     def _devolver_por_gate(self, ch: Persona, t: Tarefa, executor: Persona, gate: ResultadoGate) -> str:
         corpo = t.corpo.rstrip() + f"\n- {agora():%Y-%m-%d %H:%M} gate de integração falhou ({gate.log.name})\n"
         self._salvar_tarefa(
-            replace(t, aguardando_revisao=False, corpo=corpo), f"{t.spec}/{t.id}: devolvida pelo gate de integração"
+            replace(t, aguardando_revisao=False, corpo=corpo),
+            f"{t.spec}/{t.id}: devolvida pelo gate de integração",
+            "devolvida",
+            por="gate",
+            motivo="gate de integração falhou",
         )
         self._enviar(
             ch,
@@ -434,7 +492,7 @@ class FerramentasFabrica:
                 "faça git add dos arquivos e chame concluir_integracao. Registre o aprendizado."
             )
         concluida = replace(t, status=StatusTarefa.DONE, commit=r.commit, aguardando_revisao=False)
-        self._salvar_tarefa(concluida, f"{t.spec}/{t.id}: integrada ({(r.commit or '')[:8]})")
+        self._salvar_tarefa(concluida, f"{t.spec}/{t.id}: integrada ({(r.commit or '')[:8]})", "integrada", por=ch.uuid)
         self.store.acrescentar_historico(
             executor.uuid, f"{agora():%Y-%m-%d} · {t.spec} {t.id} {t.titulo} · ✓ · commit {(r.commit or '')[:8]}"
         )
@@ -597,6 +655,26 @@ class FerramentasFabrica:
         self.store.commit(f"{ch.nome}: memória consolidada ({linhas} linhas)")
         return f"Memória consolidada: {linhas} linhas."
 
+    async def dispensar_persona(self, ch: Persona, persona: str, motivo: str) -> str:
+        """Chefe dispensa alguém abaixo dele que não tem tarefa aberta: desativa (memória e arquivos ficam)."""
+        destino = self._persona(persona)
+        if destino.uuid not in self._subarvore(ch):
+            raise Recusa(f"{destino.nome} não está abaixo de você na hierarquia.")
+        if destino.uuid in protegidas(self.store.carregar_fabrica()):
+            raise Recusa(
+                f"{destino.nome} é o Supervisor, o revisor de PR ou o QA da fábrica e não pode ser dispensada."
+            )
+        if tem_tarefa_aberta(self.store, destino.uuid):
+            raise Recusa(f"{destino.nome} tem tarefa aberta: reatribua ou conclua antes de dispensar.")
+        if not motivo.strip():
+            raise Recusa("Diga o motivo da dispensa.")
+        self.store.salvar_persona(replace(destino, ativo=False))
+        if self.encerrar_sessao:
+            await self.encerrar_sessao(destino.uuid)
+        self.store.commit(f"{ch.nome}: dispensa {destino.nome} ({motivo.strip()})")
+        self.eventos.publicar("persona", persona=destino.uuid, acao="dispensada", por=ch.uuid, motivo=motivo.strip())
+        return f"{destino.nome} dispensada. A memória e os arquivos ficam; o dono pode reativá-la."
+
     def ajustar_personalidade(self, ch: Persona, para: str, personalidade: str) -> str:
         """Chefe ajusta tom, valores, estilo e colaboração de alguém abaixo dele. Vale na próxima sessão."""
         destino = self._persona(para)
@@ -623,10 +701,42 @@ class FerramentasFabrica:
             raise Recusa(f"{spec_id} não está em revisão (status {spec.status.value}).")
         if decisao not in ("aprovar", "pedir_mudancas"):
             raise Recusa("decisao deve ser 'aprovar' ou 'pedir_mudancas'.")
-        await self.fluxo.apos_revisao_de_pr(spec_id, decisao == "aprovar", comentarios)
+        self.eventos.publicar("revisao", spec=spec_id, decisao=decisao, revisor=ch.uuid, comentarios=comentarios)
+        try:
+            await self.fluxo.apos_revisao_de_pr(spec_id, decisao == "aprovar", comentarios)
+        except TransicaoInvalida as exc:
+            raise Recusa(str(exc)) from exc
         return "Revisão registrada."
+
+    # ---------- QA ----------
+    def _spec_em_qa(self, ch: Persona, spec_id: str) -> None:
+        if ch.uuid != self.store.carregar_fabrica().qa:
+            raise Recusa("Só a persona de QA da fábrica decide o QA.")
+        spec = self._spec(spec_id)
+        if spec.status is not StatusSpec.EM_QA:
+            raise Recusa(f"{spec_id} não está em QA (status {spec.status.value}).")
+
+    async def qa_aprovar(self, ch: Persona, spec_id: str, observacao: str = "") -> str:
+        self._spec_em_qa(ch, spec_id)
+        self.eventos.publicar("qa", spec=spec_id, decisao="aprovar", qa=ch.uuid, observacao=observacao)
+        try:
+            await self.fluxo.apos_qa(spec_id, True, [], ch.uuid)
+        except TransicaoInvalida as exc:
+            raise Recusa(str(exc)) from exc
+        return "QA aprovado; o PR segue."
+
+    async def qa_reprovar(self, ch: Persona, spec_id: str, motivos: list[str]) -> str:
+        self._spec_em_qa(ch, spec_id)
+        motivos = [m.strip() for m in motivos if m.strip()]
+        if not motivos:
+            raise Recusa("Reprovar exige ao menos um motivo (um por problema).")
+        self.eventos.publicar("qa", spec=spec_id, decisao="reprovar", qa=ch.uuid, motivos=motivos)
+        try:
+            criadas = await self.fluxo.apos_qa(spec_id, False, motivos, ch.uuid)
+        except TransicaoInvalida as exc:
+            raise Recusa(str(exc)) from exc
+        return f"QA reprovado; tarefas de correção: {', '.join(criadas) or '—'}."
 
 
 def _nome_wt(p: Persona) -> str:
-    """Nome do worktree/branch da persona: primeiro nome + prefixo do UUID (único e legível)."""
-    return f"{slugify(p.nome).split('-')[0]}-{p.uuid[:8]}"
+    return nome_do_worktree(p)

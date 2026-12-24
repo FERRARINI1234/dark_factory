@@ -8,6 +8,7 @@ from dark_factory.domain.models import Mensagem, StatusSpec, StatusTarefa, TipoM
 from dark_factory.orchestrator.brakes import Freios
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.orchestrator.mailbox import Mailbox
+from dark_factory.orchestrator.orcamento import Orcamento
 from dark_factory.orchestrator.supervisor import REMETENTE, SupervisorSessoes
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 from dark_factory.telemetry.index import Telemetria
@@ -38,8 +39,10 @@ class Agendador:
         freios: Freios,
         telemetria: Telemetria,
         eventos: EventBus,
+        orcamento: Orcamento | None = None,
     ) -> None:
         self.store = store
+        self.orcamento = orcamento
         self.mailbox = mailbox
         self.supervisor = supervisor
         self.freios = freios
@@ -122,7 +125,8 @@ class Agendador:
                 return
             if not self.store.obter_persona(uuid).ativo or self.supervisor.travada(uuid):
                 return
-            urgente = any(m.urgente for m in pendentes)
+            # mensagem retida pelo orçamento não conta: ela não vai ser entregue agora
+            urgente = any(m.urgente and not self._retida(m) for m in pendentes)
             if self.supervisor.ocupada(uuid) and not urgente:
                 return
             paralelismo = self.store.carregar_fabrica().paralelismo_max
@@ -130,11 +134,31 @@ class Agendador:
                 if uuid not in self.fila:
                     self.fila.append(uuid)
                 return
+            livres = self._sem_as_retidas(pendentes)
             self.mailbox.confirmar(uuid, len(pendentes))
-            texto = formatar_turno(pendentes, self.store)
+            if not livres:
+                return
+            texto = formatar_turno(livres, self.store)
+            pendentes = livres
         self.eventos.publicar("turno", persona=uuid, mensagens=len(pendentes))
         await self.supervisor.enviar(uuid, texto, urgente=urgente)
 
+    def _retida(self, m: Mensagem) -> bool:
+        return self.orcamento is not None and self.orcamento.bloqueada(m.spec)
+
+    def _sem_as_retidas(self, pendentes: list[Mensagem]) -> list[Mensagem]:
+        """Guarda as mensagens de specs bloqueadas pelo orçamento e devolve as demais."""
+        if self.orcamento is None:
+            return pendentes
+        livres = []
+        for m in pendentes:
+            if self._retida(m):
+                self.orcamento.reter(m)
+            else:
+                livres.append(m)
+        return livres
+
     @property
     def em_andamento(self) -> bool:
-        return bool(self._tarefas) or self.supervisor.quantidade_ocupadas > 0
+        """Algo ainda vai acontecer sem estímulo de fora: turno em curso, entrega pendente ou retomada agendada."""
+        return bool(self._tarefas or self.supervisor.retomadas_pendentes) or self.supervisor.quantidade_ocupadas > 0

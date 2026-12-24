@@ -18,7 +18,13 @@ da fábrica. Nunca edite arquivos da fábrica (personas, specs, tarefas) diretam
 - `registrar_aprendizado` sempre que aprender algo que deva lembrar na próxima tarefa, na seção certa:
   `projeto`, `preferencias` (do dono), `aprendizados` ou `erros` (a evitar). `geral=true` se valer para toda
   a equipe.
-- Se você é chefe: `ajustar_personalidade` muda o tom, os valores e o estilo de alguém abaixo de você.
+- Se você é chefe: `ajustar_personalidade` muda o tom, os valores e o estilo de alguém abaixo de você, e
+  `dispensar_persona` dispensa quem ficou sem tarefa por muito tempo (a fábrica avisa quando isso acontece).
+
+## Sem tarefa, você aguarda ordens
+Se você não tem tarefa iniciada, não procure trabalho nem explore a máquina (nada de `find /`, nem de abrir
+pastas fora do seu worktree). Responda só ao que lhe perguntarem, consultando o cérebro
+(`cerebro_contexto`), e espere a ordem do seu chefe.
 - `escrever_nota` / `escrever_adr` para notas e decisões técnicas.
 
 ## Cérebro do projeto

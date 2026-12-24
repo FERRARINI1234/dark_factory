@@ -8,15 +8,21 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 
 from dark_factory.admin.fabricas import criar_fabrica
-from dark_factory.admin.panorama import detalhe_spec, panorama
+from dark_factory.admin.modelos import aplicar_modelo
+from dark_factory.admin.panorama import detalhe_spec, linha_do_tempo, panorama
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
+from dark_factory.host_svc import escolher_host
+from dark_factory.host_svc.base import HostErro, IssueInvalida, numero_de_issue
 from dark_factory.mcp_server.server import CABECALHO_TOKEN
 from dark_factory.mcp_server.tools import Recusa
+from dark_factory.orchestrator.orcamento import OrcamentoInvalido
 from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.orchestrator.spec_flow import DecisaoInvalida
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
+from dark_factory.telemetry.metricas import Metricas, intervalo, relatorio
 
 
 def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
@@ -54,15 +60,28 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
 
     @mcp.tool()
     async def admin_criar_fabrica(
-        pasta: str, nome: str, repo_alvo: str, ctx: Context, branch_base: str = "main"
+        pasta: str, nome: str, repo_alvo: str, ctx: Context, branch_base: str = "main", modelo: str | None = None
     ) -> str:
-        """Cria uma fábrica nova (pasta com git, Supervisor e Revisor de PR). Sirva com `dark-factory serve`."""
+        """Cria uma fábrica nova (pasta com git e a equipe). `modelo`: feature, bugfix ou refatoracao; sem ele, só o
+        Supervisor e o Revisor de PR. Sirva com `dark-factory serve`."""
         autorizar(ctx)
         try:
-            store = await criar_fabrica(Path(pasta), nome, repo_alvo, branch_base)
-        except (FileExistsError, OSError, RuntimeError) as exc:
+            store = await criar_fabrica(Path(pasta), nome, repo_alvo, branch_base, modelo=modelo)
+        except (FileExistsError, OSError, RuntimeError, GestaoInvalida) as exc:
             raise tratar(exc) from exc
         return f"Fábrica '{nome}' criada em {store.raiz}. Inicie com: dark-factory serve --fabrica {store.raiz}"
+
+    @mcp.tool()
+    def admin_aplicar_modelo(modelo: str, ctx: Context) -> str:
+        """Aplica um modelo de equipe (feature, bugfix, refatoracao) à fábrica servida: contrata as personas e
+        preenche os papéis (Supervisor, revisor de PR, QA) que estiverem vagos. Papel ocupado é mantido."""
+        autorizar(ctx)
+        try:
+            contratadas = aplicar_modelo(orq.store, modelo)
+        except GestaoInvalida as exc:
+            raise tratar(exc) from exc
+        nomes = ", ".join(f"{p.nome} ({p.funcao})" for p in contratadas) or "ninguém (papéis já ocupados)"
+        return f"Modelo {modelo} aplicado. Contratadas: {nomes}."
 
     @mcp.tool()
     def admin_listar_personas(ctx: Context) -> str:
@@ -224,12 +243,26 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         return f"Persona agora usa o agente {a.nome}."
 
     @mcp.tool()
-    def registrar_demanda(titulo: str, texto: str, ctx: Context, prioridade: str = "normal") -> str:
-        """Registra uma demanda de desenvolvimento; o Supervisor recebe e transforma em spec."""
+    async def registrar_demanda(
+        titulo: str, texto: str, ctx: Context, prioridade: str = "normal", issue: str | None = None
+    ) -> str:
+        """Registra uma demanda de desenvolvimento; o Supervisor recebe e transforma em spec. Com `issue` (número
+        da issue do GitHub ou do work item do Azure DevOps), o texto dela entra na demanda e o PR a fecha."""
         autorizar(ctx)
-        d = admin.registrar_demanda(titulo, texto, origem="mcp-admin", prioridade=prioridade)
+        try:
+            numero = numero_de_issue(issue)
+        except IssueInvalida as exc:
+            return str(exc)
+        aviso = ""
+        if numero:
+            try:
+                lida = await escolher_host(orq.store.carregar_fabrica()).ler_issue(numero)
+                texto = f"{texto}\n\nIssue {numero}: {lida.url}\n\n{lida.titulo}\n\n{lida.corpo}".strip()
+            except HostErro as exc:
+                aviso, numero = f" Não li a issue ({exc}); a demanda segue sem vínculo.", None
+        d = admin.registrar_demanda(titulo, texto, origem="mcp-admin", prioridade=prioridade, issue=numero)
         orq.intake.entregar_pendentes()
-        return f"Demanda registrada ({d.arquivo}) e entregue ao Supervisor."
+        return f"Demanda registrada ({d.arquivo}) e entregue ao Supervisor.{aviso}"
 
     @mcp.tool()
     def admin_status(ctx: Context, todas_as_specs: bool = False) -> str:
@@ -239,11 +272,48 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         return panorama(orq.store, orq.ao_vivo(), todas_as_specs)
 
     @mcp.tool()
-    def admin_ver_spec(spec_id: str, ctx: Context) -> str:
-        """Tarefas de uma spec (ex.: SPEC-003): status, responsável, bloqueios, revisão pendente e commits."""
+    def admin_metricas(ctx: Context, desde: str | None = None) -> str:
+        """Métricas por persona, modelo e provedor: tarefas concluídas, devoluções, aprovações do revisor, custo e
+        tempo por tarefa e tokens. `desde`: 7d, 24h ou 30m (vazio = desde o começo)."""
         autorizar(ctx)
         try:
-            return detalhe_spec(orq.store, spec_id.upper())
+            corte = intervalo(desde)
+        except ValueError as exc:
+            raise Recusa(str(exc)) from exc
+        return relatorio(Metricas(orq.store.runtime, orq.store.listar_personas()).calcular(corte))
+
+    @mcp.tool()
+    async def admin_aprovar_spec(spec_id: str, decisao: str, ctx: Context, motivos: list[str] | None = None) -> str:
+        """Modo de aprovação 'dono': decisao = 'aprovar' (a fábrica mergeia) ou 'reprovar' (cada motivo vira uma
+        tarefa de correção e o PR volta à revisão quando elas forem integradas)."""
+        autorizar(ctx)
+        if decisao not in ("aprovar", "reprovar"):
+            raise Recusa("decisao deve ser 'aprovar' ou 'reprovar'.")
+        try:
+            criadas = await orq.fluxo.apos_decisao_do_dono(spec_id.upper(), decisao == "aprovar", motivos or [])
+        except (NaoEncontrado, DecisaoInvalida) as exc:
+            raise tratar(exc) from exc
+        status = orq.store.obter_spec(spec_id.upper()).status.value
+        return f"{spec_id.upper()}: {status}." + (f" Tarefas de correção: {', '.join(criadas)}." if criadas else "")
+
+    @mcp.tool()
+    def admin_liberar_spec(spec_id: str, mais_usd: float, ctx: Context) -> str:
+        """Soma `mais_usd` ao teto de gasto de uma spec bloqueada; abaixo do novo teto, ela volta a andar."""
+        autorizar(ctx)
+        try:
+            teto = orq.orcamento.liberar(spec_id.upper(), mais_usd)
+        except (NaoEncontrado, OrcamentoInvalido) as exc:
+            raise tratar(exc) from exc
+        bloqueada = orq.store.obter_spec(spec_id.upper()).bloqueada_orcamento
+        return f"{spec_id.upper()}: teto agora US$ {teto:.2f}; {'continua bloqueada' if bloqueada else 'liberada'}."
+
+    @mcp.tool()
+    def admin_ver_spec(spec_id: str, ctx: Context) -> str:
+        """Tarefas de uma spec (ex.: SPEC-003): status, responsável, bloqueios, revisão pendente e commits, e a linha
+        do tempo (tarefas, gates, devoluções, QA, PR, revisão, merge e travamentos, com o custo acumulado)."""
+        autorizar(ctx)
+        try:
+            return detalhe_spec(orq.store, spec_id.upper()) + "\n\n" + linha_do_tempo(orq.store, spec_id.upper())
         except NaoEncontrado as exc:
             raise Recusa(f"A spec {spec_id} não existe.") from exc
 

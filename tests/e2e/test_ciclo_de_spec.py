@@ -11,6 +11,7 @@ from dark_factory.domain.models import Persona, StatusSpec
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.providers.base import AdapterEvent
 from dark_factory.store.factory_store import FactoryStore
+from dark_factory.telemetry.linha_do_tempo import linha_com_custo
 from tests.support.git import commitar, log_main, pasta_de_trabalho
 from tests.support.orquestracao import USO, MontarCena, demanda, fluxo_real
 
@@ -75,3 +76,33 @@ async def test_demanda_ate_pr_mergeado_com_uma_rodada_de_mudancas(
 
     assert log_main(repo_remoto)[:3] == ["T-03: Tratar arquivo vazio", "T-02: Validar YAML", "T-01: Ler YAML"]
     assert not (store.raiz / "worktrees" / "spec-001").exists()
+
+    linha = [
+        (ev["tipo"], ev.get("acao") or ev.get("status") or ev.get("decisao") or ev.get("rotulo"))
+        for ev in linha_com_custo(store.runtime, "SPEC-001")
+    ]
+    marcos = [m for m in linha if m[0] != "tarefa" or m[1] in ("criada", "integrada")]
+    assert marcos == [
+        ("spec", "em_andamento"),
+        ("tarefa", "criada"),
+        ("tarefa", "criada"),
+        ("tarefa", "integrada"),
+        ("tarefa", "integrada"),
+        ("spec", "concluida"),
+        ("spec", "pr_aberto"),
+        ("spec", "em_revisao"),
+        ("revisao", "pedir_mudancas"),
+        ("spec", "mudancas_pedidas"),
+        ("spec", "em_andamento"),
+        ("tarefa", "criada"),
+        ("tarefa", "integrada"),
+        ("spec", "concluida"),
+        ("spec", "pr_aberto"),
+        ("spec", "em_revisao"),
+        ("revisao", "aprovar"),
+        ("spec", "aprovada"),
+        ("spec", "mergeada"),
+        ("spec", "arquivada"),
+    ]
+    historico = (store.raiz / "cerebro" / "historico" / "spec-001.md").read_text()
+    assert "## Como foi" in historico and "revisão do PR: pedir_mudancas" in historico

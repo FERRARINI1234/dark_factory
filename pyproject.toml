@@ -1,6 +1,6 @@
 [project]
 name = "dark-factory"
-version = "0.4.0"
+version = "0.5.0"
 description = "Fábrica local de agentes de IA hierárquicos (Claude Code e Cursor) com estado em arquivos"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -10,8 +10,18 @@ authors = [{ name = "Diego Ferrarini" }]
 keywords = ["agents", "multi-agent", "claude-code", "cursor", "mcp", "git-worktrees", "orchestration"]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
     "fastapi>=0.115",
@@ -22,10 +32,15 @@ dependencies = [
     "typer>=0.12",
     "mcp>=2.4",
     "httpx>=0.27",
+    "psutil>=6",
 ]
 
 [project.urls]
+Homepage = "https://github.com/FERRARINI1234/dark_factory"
 Repository = "https://github.com/FERRARINI1234/dark_factory"
+Issues = "https://github.com/FERRARINI1234/dark_factory/issues"
+Changelog = "https://github.com/FERRARINI1234/dark_factory/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/FERRARINI1234/dark_factory#readme"
 
 [project.scripts]
 dark-factory = "dark_factory.cli:app"
@@ -38,11 +53,15 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "types-PyYAML",
+    "types-psutil>=7.2.2.20261223",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+include = ["src/", "integracoes/", "tests/", "docs/", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/dark_factory"]
@@ -60,7 +79,6 @@ markers = [
     "integration: peças reais juntas com o LLM trocado pelo FakeAdapter (aplicado a tests/integration)",
     "e2e: o ciclo inteiro, da demanda ao merge (aplicado a tests/e2e)",
     "posix: usa sinais e grupos de processo POSIX; pulado fora de sistemas POSIX",
-    "linux: lê /proc; pulado fora do Linux",
 ]
 
 [tool.ruff]

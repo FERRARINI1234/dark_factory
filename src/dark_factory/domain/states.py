@@ -20,12 +20,24 @@ _SPEC: dict[StatusSpec, frozenset[StatusSpec]] = {
     StatusSpec.RASCUNHO: frozenset({StatusSpec.EM_ANDAMENTO}),
     StatusSpec.EM_ANDAMENTO: frozenset({StatusSpec.TRAVADA, StatusSpec.CONCLUIDA}),
     StatusSpec.TRAVADA: frozenset({StatusSpec.EM_ANDAMENTO}),
-    StatusSpec.CONCLUIDA: frozenset({StatusSpec.PR_ABERTO, StatusSpec.EM_ANDAMENTO}),
+    StatusSpec.CONCLUIDA: frozenset({StatusSpec.EM_QA, StatusSpec.PR_ABERTO, StatusSpec.EM_ANDAMENTO}),
+    StatusSpec.EM_QA: frozenset({StatusSpec.PR_ABERTO, StatusSpec.EM_ANDAMENTO}),
     StatusSpec.PR_ABERTO: frozenset({StatusSpec.EM_REVISAO}),
     StatusSpec.EM_REVISAO: frozenset({StatusSpec.APROVADA, StatusSpec.MUDANCAS_PEDIDAS}),
     StatusSpec.MUDANCAS_PEDIDAS: frozenset({StatusSpec.EM_ANDAMENTO}),
-    StatusSpec.APROVADA: frozenset({StatusSpec.MERGEADA, StatusSpec.AGUARDANDO_POLITICA, StatusSpec.EM_ANDAMENTO}),
-    StatusSpec.AGUARDANDO_POLITICA: frozenset({StatusSpec.MERGEADA}),
+    StatusSpec.APROVADA: frozenset(
+        {StatusSpec.MERGEADA, StatusSpec.AGUARDANDO_POLITICA, StatusSpec.EM_ANDAMENTO, StatusSpec.AGUARDANDO_DONO}
+    ),
+    StatusSpec.AGUARDANDO_DONO: frozenset(
+        {
+            StatusSpec.MERGEADA,
+            StatusSpec.AGUARDANDO_POLITICA,
+            StatusSpec.EM_ANDAMENTO,
+            StatusSpec.MUDANCAS_PEDIDAS,
+            StatusSpec.ARQUIVADA,
+        }
+    ),
+    StatusSpec.AGUARDANDO_POLITICA: frozenset({StatusSpec.MERGEADA, StatusSpec.ARQUIVADA}),
     StatusSpec.MERGEADA: frozenset({StatusSpec.ARQUIVADA}),
     StatusSpec.ARQUIVADA: frozenset(),
 }

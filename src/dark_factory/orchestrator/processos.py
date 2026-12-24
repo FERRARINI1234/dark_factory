@@ -1,4 +1,5 @@
-"""Processos da fábrica no sistema: o `serve` em execução e as sessões dos provedores que ele abriu."""
+"""Processos da fábrica no sistema: o `serve` em execução e as sessões dos provedores que ele abriu.
+Via psutil, para valer no Linux e no macOS."""
 
 from __future__ import annotations
 
@@ -10,6 +11,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
+
 from dark_factory.providers.base import VARIAVEL_PERSONA
 
 ARQUIVO_SERVE = "serve.json"
@@ -19,16 +22,11 @@ ARQUIVO_PID_SESSAO = "pid"
 def vivo(pid: int) -> bool:
     """O processo existe e não terminou (um zumbi, que só espera o pai recolher, conta como terminado)."""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
         return False
-    except PermissionError:
+    except psutil.AccessDenied:
         return True
-    try:
-        estado = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(") ", 1)[1][:1]
-    except (OSError, IndexError):
-        return True
-    return estado != "Z"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,21 +77,44 @@ class RegistroServe:
 
 def _e_um_serve(pid: int) -> bool:
     """Confere pela linha de comando que o pid ainda é um `serve` (o pid de um serve morto pode ter sido
-    reaproveitado por outro processo). Sem /proc, confia no pid."""
-    try:
-        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-    except OSError:
+    reaproveitado por outro processo). Sem acesso à linha de comando, confia no pid."""
+    if pid == os.getpid():
         return True
-    return b"serve" in argv or pid == os.getpid()
-
-
-def _da_persona(pid: int, persona_uuid: str) -> bool:
-    """Confere pelo ambiente que o pid ainda é a sessão da persona (o pid pode ter sido reaproveitado)."""
     try:
-        ambiente = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-    except OSError:
+        return "serve" in psutil.Process(pid).cmdline()
+    except psutil.AccessDenied:
+        return True
+    except psutil.NoSuchProcess:
         return False
-    return f"{VARIAVEL_PERSONA}={persona_uuid}".encode() in ambiente
+
+
+def _da_persona(pid: int, persona_uuid: str, criado_em: float | None) -> bool:
+    """Confere que o pid ainda é a sessão da persona, e não outro processo que reaproveitou o pid.
+
+    O instante de criação gravado com o pid decide (vale no Linux e no macOS). O ambiente é a segunda
+    prova: lido quando o sistema deixa (o macOS costuma esconder o de outros processos), precisa ter a
+    marca da persona."""
+    try:
+        processo = psutil.Process(pid)
+        if criado_em is not None and abs(processo.create_time() - criado_em) > 1:
+            return False
+        ambiente = processo.environ()
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
+        return criado_em is not None
+    if not ambiente:
+        return criado_em is not None
+    return ambiente.get(VARIAVEL_PERSONA) == persona_uuid
+
+
+def _ler_identidade(arq: Path) -> tuple[int, float | None]:
+    """`<pid>` (formato antigo) ou `<pid> <criado_em>`; (0, None) se ilegível."""
+    try:
+        partes = arq.read_text(encoding="utf-8").split()
+        return int(partes[0]), float(partes[1]) if len(partes) > 1 else None
+    except (OSError, ValueError, IndexError):
+        return 0, None
 
 
 def encerrar_sessoes_orfas(runtime: Path) -> list[str]:
@@ -101,11 +122,8 @@ def encerrar_sessoes_orfas(runtime: Path) -> list[str]:
     encerradas: list[str] = []
     for arq in sorted((runtime / "sessoes").glob(f"*/{ARQUIVO_PID_SESSAO}")):
         persona_uuid = arq.parent.name
-        try:
-            pid = int(arq.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pid = 0
-        if pid and vivo(pid) and _da_persona(pid, persona_uuid):
+        pid, criado_em = _ler_identidade(arq)
+        if pid and vivo(pid) and _da_persona(pid, persona_uuid, criado_em):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(pid, signal.SIGKILL)
             encerradas.append(persona_uuid)
