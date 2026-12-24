@@ -20,9 +20,8 @@ from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo, descrever, spans_da_spec
 
 SINCRONIZACAO = "sincronizacao"
-SQUASH = "squash na integração"
 AVISO_ANTIGA = "commits não registrados para specs anteriores à 0.6.0"
-MARCAS_DE_TAREFA = {"criada": "criada", "iniciada": "iniciada", "devolvida": "devolvida", "bloqueada": "bloqueada"}
+MARCAS_DE_TAREFA = frozenset({"criada", "iniciada", "devolvida", "bloqueada"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,11 +79,14 @@ def ler_lineage(store: FactoryStore, spec_id: str, agora: datetime) -> dict[str,
 
 def _commits(e: EntradaLineage) -> tuple[list[dict[str, Any]], str | None]:
     """Cada sha visto, uma vez, com a situação: `vigente` (no último retrato da integração), `pendente` (tentativa
-    ainda em revisão) ou `substituido`, com o motivo (tentativa devolvida ou reescrito na sincronização)."""
+    ainda em revisão) ou `substituido`, com o motivo (tentativa devolvida, nova tentativa ou reescrito na
+    sincronização)."""
     vistos: dict[str, dict[str, Any]] = {}
     vigentes: set[str] = set()
     ultima_tentativa: dict[str, str] = {}
     motivos: dict[str, str] = {}
+    absorvidas: set[str] = set()
+    """Tentativas que viraram o squash: já aparecem como marca na tarefa; na lista, só poluiriam."""
     merge_sha: str | None = None
     for ev in e.eventos:
         if ev["tipo"] == "tarefa" and ev.get("acao") == "devolvida" and ev.get("tarefa") in ultima_tentativa:
@@ -98,10 +100,14 @@ def _commits(e: EntradaLineage) -> tuple[list[dict[str, Any]], str | None]:
         acao = ev.get("acao")
         if acao == "tentativa":
             for c in lista:
-                ultima_tentativa[ev.get("tarefa") or c.get("tarefa")] = c["sha"]
+                tarefa = ev.get("tarefa") or c.get("tarefa")
+                anterior = ultima_tentativa.get(tarefa)
+                if anterior and anterior != c["sha"]:
+                    motivos[anterior] = "nova tentativa"  # reportou de novo sem ter sido devolvida
+                ultima_tentativa[tarefa] = c["sha"]
         elif acao == "integrado":
             if (tentativa := ultima_tentativa.pop(str(ev.get("tarefa")), None)) is not None:
-                motivos[tentativa] = SQUASH
+                absorvidas.add(tentativa)
             vigentes |= {c["sha"] for c in lista}
         elif acao in ("sincronizado", "mergeado"):
             novos = {c["sha"] for c in lista}
@@ -110,8 +116,7 @@ def _commits(e: EntradaLineage) -> tuple[list[dict[str, Any]], str | None]:
             vigentes = novos
             merge_sha = ev.get("merge_sha") or merge_sha
     pendentes = set(ultima_tentativa.values())
-    # a tentativa que virou o squash já aparece como marca na tarefa; na lista, só poluiria ao lado do commit dela
-    visiveis = (c for sha, c in vistos.items() if motivos.get(sha) != SQUASH)
+    visiveis = (c for sha, c in vistos.items() if sha not in absorvidas or sha in vigentes)
     return [_commit(c, vigentes, pendentes, motivos, e.spec.pr.url) for c in visiveis], merge_sha
 
 
@@ -173,15 +178,12 @@ def _numeros(e: EntradaLineage, commits: Sequence[dict[str, Any]], duracao_s: fl
 
 
 def _custo(spans: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    por_tarefa: defaultdict[str, float] = defaultdict(float)
-    for s in spans:
-        por_tarefa[s.get("tarefa") or ""] += float(s.get("custo_usd", 0.0))
-    total = sum(por_tarefa.values())
-    com_tarefa = {t: v for t, v in por_tarefa.items() if t}
+    total = sum(float(s.get("custo_usd", 0.0)) for s in spans)
+    com_tarefa = custo_por_tarefa(spans)
     maior = max(com_tarefa.items(), key=lambda kv: kv[1], default=None)
     return {
         "total_usd": round(total, 6),
-        "sem_tarefa_usd": round(por_tarefa.get("", 0.0), 6),
+        "sem_tarefa_usd": round(total - sum(com_tarefa.values()), 6),
         "maior": {"tarefa": maior[0], "usd": round(maior[1], 6), "fracao": maior[1] / total if total else 0.0}
         if maior and maior[1] > 0
         else None,
@@ -232,8 +234,8 @@ def _etapas(e: EntradaLineage, merge_sha: str | None) -> list[dict[str, Any]]:
         )
     conflito = any(t.sistema == SINCRONIZACAO for t in e.tarefas)
     sinc = [ev for ev in evs if ev["tipo"] == "commit" and ev.get("acao") == "sincronizado"]
-    if sinc or conflito:
-        quando = sinc[0]["em"] if sinc else tarefas[-1]["em"]
+    quando = sinc[0]["em"] if sinc else (tarefas[-1]["em"] if tarefas else None)
+    if quando and (sinc or conflito):
         nota = "conflito resolvido" if conflito else "rebase automático"
         etapas.append(_etapa("Sincronização", quando, sinc[-1]["em"] if len(sinc) > 1 else None, nota, conflito))
     qa = [ev for ev in evs if ev["tipo"] == "qa"]
@@ -310,7 +312,7 @@ def _marca(ev: dict[str, Any], nomes: Mapping[str, str]) -> dict[str, Any] | Non
         return None
     tipo = ev["tipo"]
     if tipo == "tarefa":
-        nome = MARCAS_DE_TAREFA.get(ev.get("acao") or "")
+        nome = ev.get("acao") if ev.get("acao") in MARCAS_DE_TAREFA else None
     elif tipo == "commit" and ev.get("acao") in ("tentativa", "integrado"):
         nome = "tentativa" if ev["acao"] == "tentativa" else "commit"
     elif tipo == "gate":

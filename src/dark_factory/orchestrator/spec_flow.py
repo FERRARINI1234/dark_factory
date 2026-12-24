@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections import defaultdict
 from dataclasses import replace
@@ -18,6 +19,8 @@ from dark_factory.orchestrator.events import EventBus
 from dark_factory.quality.gates import Gates, isolamento_de
 from dark_factory.store.factory_store import FactoryStore, agora
 from dark_factory.telemetry.linha_do_tempo import marcos_da_spec, publicar_commits
+
+log = logging.getLogger(__name__)
 
 REMETENTE = "dark_factory"
 
@@ -185,7 +188,7 @@ class FluxoDeSpec:
         r = await self.integracao.sincronizar_com_base(spec.id, base)
         if r.ok:
             if r.reescreveu:
-                publicar_commits(self.eventos, spec.id, "sincronizado", await self.integracao.registrados(spec.id))
+                await self._publicar_retrato(spec.id, "sincronizado")
             return True
         pasta = self.worktrees.pasta(spec.id, "integracao")
         lista = "\n".join(f"- {c}" for c in r.conflitos)
@@ -398,15 +401,25 @@ class FluxoDeSpec:
         )
 
     async def _registrar_commits_do_merge(self, spec: Spec) -> None:
-        """Retrato final dos commits, gravado antes de os worktrees sumirem. Falha de git não impede o merge."""
+        """Retrato final dos commits, gravado antes de os worktrees sumirem, com o commit de merge da base quando dá
+        para achá-lo. Nada aqui impede o merge: é registro."""
         base = self.store.carregar_fabrica().branch_base
+        merge_sha = None
         try:
-            commits = await self.integracao.registrados(spec.id)
             await self.integracao.atualizar_base(base)
             merge_sha = await self.integracao.merge_da_base(spec.id, base)
-        except (GitErro, OSError):
+        except Exception:
+            log.warning("lineage: não achei o commit de merge da %s", spec.id, exc_info=True)
+        await self._publicar_retrato(spec.id, "mergeado", merge_sha=merge_sha)
+
+    async def _publicar_retrato(self, spec_id: str, acao: str, **extras: object) -> None:
+        """Os commits da spec na integração, na linha do tempo. Falha não interrompe o fluxo: é registro."""
+        try:
+            commits = await self.integracao.registrados(spec_id)
+        except Exception:
+            log.warning("lineage: não li os commits da %s", spec_id, exc_info=True)
             return
-        publicar_commits(self.eventos, spec.id, "mergeado", commits, merge_sha=merge_sha)
+        publicar_commits(self.eventos, spec_id, acao, commits, **extras)
 
     async def _entrega(self, spec: Spec, base: str) -> Entrega:
         pasta = self.worktrees.pasta(spec.id, "integracao")

@@ -195,3 +195,31 @@ def test_url_do_commit_por_host() -> None:
     azure = "https://dev.azure.com/org/proj/_git/repo/pullrequest/7"
     assert url_do_commit(azure, "abc") == "https://dev.azure.com/org/proj/_git/repo/commit/abc"
     assert url_do_commit("local://pr/1", "abc") is None and url_do_commit(None, "abc") is None
+
+
+def test_tentativa_que_aponta_para_commit_vigente_nao_some_da_lista() -> None:
+    """Se uma tentativa registrada for o próprio commit integrado de outra tarefa, ele continua vigente e visível."""
+    eventos = [
+        ev_commit(10, "integrado", [c("aaa", "T-01")], tarefa="T-01"),
+        ev_commit(20, "tentativa", [c("aaa", "T-02")], tarefa="T-02"),
+        ev_commit(30, "integrado", [c("bbb", "T-02")], tarefa="T-02"),
+    ]
+    d = montar(eventos, [tarefa("T-01"), tarefa("T-02")])
+    assert [(x["sha"], x["situacao"]) for x in d["commits"]] == [("aaa", "vigente"), ("bbb", "vigente")]
+
+
+def test_nova_tentativa_sem_devolucao_tem_motivo() -> None:
+    eventos = [
+        ev_commit(10, "tentativa", [c("aaa", "T-01")], tarefa="T-01"),
+        ev_commit(20, "tentativa", [c("bbb", "T-01")], tarefa="T-01"),
+    ]
+    d = montar(eventos, [tarefa("T-01", StatusTarefa.DOING)])
+    assert [(x["situacao"], x["motivo"]) for x in d["commits"]] == [
+        ("substituido", "nova tentativa"),
+        ("pendente", None),
+    ]
+
+
+def test_spec_antiga_com_tarefa_de_sincronizacao_e_sem_eventos_nao_quebra() -> None:
+    d = montar([], [tarefa("T-01"), tarefa("T-02", sistema="sincronizacao")])
+    assert [et["nome"] for et in d["etapas"]] == ["Demanda"] and d["aviso"] == AVISO_ANTIGA

@@ -37,7 +37,7 @@ async def test_gate_de_integracao_que_falha_devolve_a_tarefa_e_a_correcao_integr
     executor = b.worktree_do_diego(s)
     (executor / "quebrado.txt").unlink()
     commitar(executor, "certo.py", "ok = True\n", "fix")
-    b.f.reportar_conclusao(b.diego, s, t, "corrigido")
+    await b.f.reportar_conclusao(b.diego, s, t, "corrigido")
     assert "integrada" in (await b.f.integrar_tarefa(b.sofia, s, t)).lower()
 
     assert await b.integracao.commits_da_spec(s, "main") == [f"{t}: Quebra"]
@@ -70,7 +70,7 @@ async def test_gate_de_merge_que_falha_vira_tarefa_e_a_correcao_libera_o_merge(b
     pasta = await b.iniciar(s, corrigir.id)
     (pasta / "a.py").unlink()
     commitar(pasta, "b.py", "b = 1\n", "fix")
-    b.f.reportar_conclusao(b.diego, s, corrigir.id, "a.py virou b.py")
+    await b.f.reportar_conclusao(b.diego, s, corrigir.id, "a.py virou b.py")
     await b.f.integrar_tarefa(b.sofia, s, corrigir.id)
 
     await b.f.revisar_pr(b.otto, s, "aprovar", "ok")

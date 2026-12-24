@@ -30,7 +30,7 @@ async def test_tentativa_e_integracao_gravam_sha_autor_linhas_e_arquivos(b: Banc
     pasta = await b.iniciar(s, t)
     commitar(pasta, "servico.py", "a = 1\nb = 2\n", "wip 1")
     commitar(pasta, "teste.py", "c = 3\n", "wip 2")
-    b.f.reportar_conclusao(b.diego, s, t, "feito")
+    await b.f.reportar_conclusao(b.diego, s, t, "feito")
     await b.f.integrar_tarefa(b.sofia, s, t)
 
     tentativa, integrado = _commits(b, s)
@@ -88,3 +88,30 @@ def test_ler_log_entende_binario_e_commit_sem_trailer() -> None:
     a, d = ler_log(saida)
     assert (a.sha, a.tarefa, a.adicionadas, a.removidas, a.arquivos) == ("abc", "T-01", 1, 2, ("a.py", "logo.png"))
     assert d.tarefa is None and d.arquivos == ()
+
+
+async def test_reportar_sem_commit_novo_nao_grava_tentativa(b: Bancada) -> None:
+    """Sem commit além da integração, o HEAD do executor seria um commit já integrado: nada a registrar."""
+    s = b.spec("Sem commit")
+    t = b.tarefa(s, "Nada")
+    await b.iniciar(s, t)
+    await b.f.reportar_conclusao(b.diego, s, t, "feito")
+    assert _commits(b, s) == []
+
+
+async def test_falha_ao_ler_os_commits_nao_impede_o_merge(b: Bancada, monkeypatch: pytest.MonkeyPatch) -> None:
+    s = b.spec("Merge mesmo assim")
+    await b.executar(s, b.tarefa(s, "Um"), "um.py", "um = 1\n")
+
+    async def quebra(spec_id: str) -> list[object]:
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "saída estranha")
+
+    monkeypatch.setattr(b.integracao, "registrados", quebra)
+    await b.f.revisar_pr(b.otto, s, "aprovar", "ok")
+    assert b.store.obter_spec(s).status is StatusSpec.ARQUIVADA
+    assert all(ev["acao"] != "mergeado" for ev in _commits(b, s))
+
+
+def test_ler_log_com_varios_factory_task_fica_com_o_primeiro() -> None:
+    (c,) = ler_log("\x1eabc\x1fDiego\x1fx\x1fT-01,T-02\n")
+    assert c.tarefa == "T-01"

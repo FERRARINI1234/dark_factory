@@ -73,7 +73,7 @@ async def test_so_o_comando_de_qa_e_um_gate_antes_do_pr(bancada: Bancada) -> Non
     pasta = await b.iniciar(s, corrigir.id)
     (pasta / "quebrado.txt").unlink()
     commitar(pasta, "certo.py", "ok = 1\n", "fix")
-    b.f.reportar_conclusao(b.diego, s, corrigir.id, "corrigido")
+    await b.f.reportar_conclusao(b.diego, s, corrigir.id, "corrigido")
     await b.f.integrar_tarefa(b.sofia, s, corrigir.id)
     assert b.store.obter_spec(s).status is StatusSpec.EM_REVISAO
 

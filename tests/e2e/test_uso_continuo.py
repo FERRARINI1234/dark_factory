@@ -62,12 +62,12 @@ class Equipe:
             pasta = pasta_de_trabalho(await f.iniciar_tarefa(eu, "SPEC-001", "T-01"))
             commitar(pasta, "quebrado.txt", "esqueci\n")
             commitar(pasta, "ler.py", "ler = 1\n")
-            f.reportar_conclusao(eu, "SPEC-001", "T-01", "ler.py pronto")
+            await f.reportar_conclusao(eu, "SPEC-001", "T-01", "ler.py pronto")
         elif "T-01 voltou para você" in msg:
             pasta = orq.worktrees.pasta("SPEC-001", _nome_wt(eu))
             git(pasta, "rm", "-q", "quebrado.txt")
             git(pasta, *IDENTIDADE, "commit", "-qm", "remove quebrado")
-            f.reportar_conclusao(eu, "SPEC-001", "T-01", "corrigido")
+            await f.reportar_conclusao(eu, "SPEC-001", "T-01", "corrigido")
         elif "Faça a SPEC-002/T-01" in msg and self.diego_trava:
             pasta = pasta_de_trabalho(await f.iniciar_tarefa(eu, "SPEC-002", "T-01"))
             commitar(pasta, "csv.py", "csv = 1\n")
@@ -75,7 +75,7 @@ class Equipe:
             return [travar()]  # o processo morre aqui, antes de reportar
         elif "A fábrica reiniciou" in msg and "SPEC-002/T-01" in msg:
             await f.iniciar_tarefa(eu, "SPEC-002", "T-01")
-            f.reportar_conclusao(eu, "SPEC-002", "T-01", "csv.py pronto")
+            await f.reportar_conclusao(eu, "SPEC-002", "T-01", "csv.py pronto")
         return USO
 
     async def rafa(self, orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
@@ -83,13 +83,13 @@ class Equipe:
         if "Faça a T-02" in msg:
             pasta = pasta_de_trabalho(await f.iniciar_tarefa(eu, "SPEC-001", "T-02"))
             commitar(pasta, "validar.py", "validar = 1\n")
-            f.reportar_conclusao(eu, "SPEC-001", "T-02", "validar.py pronto")
+            await f.reportar_conclusao(eu, "SPEC-001", "T-02", "validar.py pronto")
         elif "Faça a SPEC-002/T-02" in msg:
             if self.rafa_trava:
                 return [travar()]
             pasta = pasta_de_trabalho(await f.iniciar_tarefa(eu, "SPEC-002", "T-02"))
             commitar(pasta, "json_.py", "json_ = 1\n")
-            f.reportar_conclusao(eu, "SPEC-002", "T-02", "json_.py pronto")
+            await f.reportar_conclusao(eu, "SPEC-002", "T-02", "json_.py pronto")
         return USO
 
     async def otto(self, orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:

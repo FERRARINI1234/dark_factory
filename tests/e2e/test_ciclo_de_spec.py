@@ -47,7 +47,7 @@ class Equipe:
             if f"Faça a {tid}" in msg:
                 pasta = pasta_de_trabalho(await f.iniciar_tarefa(eu, "SPEC-001", tid))
                 commitar(pasta, arquivo, f"# {tid}\n")
-                f.reportar_conclusao(eu, "SPEC-001", tid, f"{arquivo} pronto")
+                await f.reportar_conclusao(eu, "SPEC-001", tid, f"{arquivo} pronto")
         return USO
 
     async def otto(self, orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:

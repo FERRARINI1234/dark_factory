@@ -127,9 +127,9 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         return await f.iniciar_tarefa(quem(ctx), spec_id, tarefa_id, trabalho_existente)
 
     @mcp.tool()
-    def reportar_conclusao(spec_id: str, tarefa_id: str, resumo: str, ctx: Context) -> str:
+    async def reportar_conclusao(spec_id: str, tarefa_id: str, resumo: str, ctx: Context) -> str:
         """Avisa seu chefe que a tarefa está pronta para revisão e integração."""
-        return f.reportar_conclusao(quem(ctx), spec_id, tarefa_id, resumo)
+        return await f.reportar_conclusao(quem(ctx), spec_id, tarefa_id, resumo)
 
     @mcp.tool()
     def devolver_tarefa(spec_id: str, tarefa_id: str, motivo: str, ctx: Context) -> str:

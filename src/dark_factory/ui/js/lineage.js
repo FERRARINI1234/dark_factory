@@ -102,7 +102,7 @@ function abrirCommit(c, esc) {
 export async function telaLineage(ctx) {
   const { app, api, esc, estado, specId } = ctx;
   const n = ++pedido;
-  const rota = location.hash;
+  const rota = ctx.rota || (ctx.rota = location.hash); // a rota desta tela, guardada na 1ª vez
   const d = await api(`/specs/${encodeURIComponent(specId)}/lineage`);
   if (n !== pedido || location.hash !== rota) return;
   const s = d.spec;
@@ -122,10 +122,13 @@ export async function telaLineage(ctx) {
     abrirMarca(d.tarefas[i], d.tarefas[i].marcas[j], esc);
   }));
   app.querySelectorAll("[data-commit]").forEach((b) => (b.onclick = () => abrirCommit(d.commits[Number(b.dataset.commit)], esc)));
-  if (d.encerrada) return;
+  clearTimeout(espera);
+  if (d.encerrada) { estado.aoEvento = null; return; }
   estado.aoEvento = (tipo, dados) => {
     if (!AO_VIVO.includes(tipo) || String(dados?.spec || "").toUpperCase() !== s.id) return;
     clearTimeout(espera);
-    espera = setTimeout(() => telaLineage(ctx).catch((e) => console.error("lineage:", e)), 300);
+    espera = setTimeout(() => {
+      if (location.hash === rota) telaLineage(ctx).catch((e) => console.error("lineage:", e));
+    }, 300);
   };
 }
