@@ -278,10 +278,10 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
     @mcp.tool()
     async def admin_quadro(ctx: Context, so_andamento: bool = False) -> str:
         """Quadro de tarefas de todas as specs abertas, por coluna (A fazer, Em andamento, Bloqueada, Feita): quem
-        está com cada tarefa, há quanto tempo, gate rodando, bloqueios e o que está parado (sem mudança além do
-        limite da fábrica ou com o responsável travado)."""
+        está com cada tarefa, há quanto tempo, gate rodando, bloqueios e o que está parado (sem atividade da tarefa
+        nem da persona dona além do limite da fábrica, ou com o responsável travado)."""
         autorizar(ctx)
-        quadro = await asyncio.to_thread(ler_quadro, orq.store, orq.gates_em_curso.agora(), agora())
+        quadro = await asyncio.to_thread(ler_quadro, orq.store, orq.gates_em_curso.agora(), agora(), orq.em_turno())
         return texto_do_quadro(quadro.como_dict(), so_andamento)
 
     @mcp.tool()

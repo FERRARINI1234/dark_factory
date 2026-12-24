@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,19 @@ def spans_por_spec(runtime: Path) -> dict[str, list[dict[str, Any]]]:
             if s.get("spec"):
                 grupos.setdefault(str(s["spec"]).upper(), []).append(s)
     return {k: sorted(v, key=lambda s: s["em"]) for k, v in grupos.items()}
+
+
+def ultimo_turno_por_persona(runtime: Path) -> dict[str, datetime]:
+    """Quando cada persona terminou o último turno (o span é gravado no fim): a última atividade registrada."""
+    pasta = runtime / "traces"
+    ultimo: dict[str, datetime] = {}
+    for arq in sorted(pasta.glob("*.jsonl")) if pasta.exists() else []:
+        for s in jsonl_io.ler(arq):
+            if s.get("persona") and s.get("em"):
+                em = datetime.fromisoformat(s["em"])
+                if s["persona"] not in ultimo or em > ultimo[s["persona"]]:
+                    ultimo[s["persona"]] = em
+    return ultimo
 
 
 def spans_da_spec(runtime: Path, spec_id: str) -> list[dict[str, Any]]:

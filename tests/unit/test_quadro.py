@@ -140,7 +140,7 @@ def test_doing_alem_do_limite_fica_parada_com_o_motivo() -> None:
     eventos = [ev("SPEC-001", "T-01", "doing", 190)]
     q = montar_quadro(entrada([spec("SPEC-001")], [tarefa("SPEC-001", "T-01", StatusTarefa.DOING)], eventos), AGORA)
     c = unico(q, StatusTarefa.DOING)
-    assert c.parada and c.motivo_parada == "sem mudança há 3 h 10 min"
+    assert c.parada and c.motivo_parada == "sem atividade há 3 h 10 min"
 
 
 def test_doing_abaixo_do_limite_nao_fica_parada() -> None:
@@ -225,7 +225,7 @@ def test_texto_lista_as_colunas_e_marca_o_que_esta_parado() -> None:
     q = montar_quadro(entrada([spec("SPEC-001")], tarefas, eventos), AGORA)
     texto = texto_do_quadro(q.como_dict())
     assert "Em andamento (1)" in texto and "A fazer (1)" in texto
-    assert "SPEC-001/T-01 Tarefa T-01 · Diego (claude) · há 3 h 10 min · PARADA: sem mudança há 3 h 10 min" in texto
+    assert "SPEC-001/T-01 Tarefa T-01 · Diego (claude) · há 3 h 10 min · PARADA: sem atividade há 3 h 10 min" in texto
     assert "A fazer" not in texto_do_quadro(q.como_dict(), so_andamento=True)
 
 
@@ -257,3 +257,29 @@ def test_persona_travada_so_marca_a_tarefa_em_andamento() -> None:
     assert unico(q, StatusTarefa.DOING).motivo_parada == "persona travada"
     bloqueada = unico(q, StatusTarefa.BLOCK)
     assert not bloqueada.persona_travada and not bloqueada.parada
+
+
+# ---------- parada pela atividade da persona ----------
+
+
+def test_turno_recente_da_persona_dona_tira_a_parada() -> None:
+    eventos = [ev("SPEC-001", "T-01", "doing", 190)]
+    t = tarefa("SPEC-001", "T-01", StatusTarefa.DOING)
+    atividade = {DIEGO: AGORA - timedelta(minutes=20)}
+    q = montar_quadro(entrada([spec("SPEC-001")], [t], eventos, atividade=atividade), AGORA)
+    assert not unico(q, StatusTarefa.DOING).parada
+
+
+def test_turno_antigo_da_persona_nao_tira_a_parada_e_o_motivo_conta_dele() -> None:
+    eventos = [ev("SPEC-001", "T-01", "doing", 300)]
+    t = tarefa("SPEC-001", "T-01", StatusTarefa.DOING)
+    atividade = {DIEGO: AGORA - timedelta(minutes=190), OTTO: AGORA}
+    q = montar_quadro(entrada([spec("SPEC-001")], [t], eventos, atividade=atividade), AGORA)
+    assert unico(q, StatusTarefa.DOING).motivo_parada == "sem atividade há 3 h 10 min"
+
+
+def test_gate_rodando_nunca_e_parada() -> None:
+    eventos = [ev("SPEC-001", "T-01", "doing", 300)]
+    t = tarefa("SPEC-001", "T-01", StatusTarefa.DOING)
+    q = montar_quadro(entrada([spec("SPEC-001")], [t], eventos, gates_em_curso={("SPEC-001", "T-01"): "pytest"}), AGORA)
+    assert not unico(q, StatusTarefa.DOING).parada
