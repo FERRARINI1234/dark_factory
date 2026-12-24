@@ -255,7 +255,9 @@ dark-factory stop --fabrica ~/fabricas/alfa    # para o serve e encerra as sess�
 
 `dark-factory status` mostra o panorama no terminal (equipe, specs em aberto, personas travadas e demandas
 esperando), mesmo com a fábrica fora do ar; `--spec SPEC-001 --linha` mostra as tarefas e a linha do tempo
-da spec. `dark-factory metricas --desde 7d` mostra, por persona, modelo e
+da spec. `dark-factory quadro` mostra o quadro de tarefas de todas as specs abertas (a fazer, em andamento,
+bloqueada, feita), com o tempo de cada tarefa na coluna e o que está parado; `--so-andamento` deixa só as tarefas
+em andamento. `dark-factory metricas --desde 7d` mostra, por persona, modelo e
 provedor, as tarefas concluídas, as devoluções, a taxa de aprovação de quem revisa, o custo e o tempo por
 tarefa e os tokens.
 
@@ -386,6 +388,7 @@ O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serv
 |---|---|
 | **Fábrica** | Visão geral: custo total e specs em andamento. Pausar e retomar ficam no topo de todas as telas. |
 | **Specs** | Kanban das tarefas (todo, doing, block, done) de cada spec, com o status do PR. **Linha do tempo** abre o painel com cada evento da spec (tarefas, gates, devoluções, QA, PR, revisão, merge e travamentos) e o custo acumulado |
+| **Quadro** | Todas as tarefas de todas as specs abertas em quatro colunas (a fazer, em andamento, bloqueada, feita), ao vivo. Cada cartão mostra a spec, o responsável e o provedor, o tempo na coluna, o gate rodando e por que está parado (sem mudança há mais de 4× o timeout do turno em andamento, ou de `ociosidade_max_h` bloqueada, ou responsável travado). Filtros por spec e responsável, raias por spec, WIP por persona. Só leitura: clicar no cartão abre o histórico e um botão para conversar com o responsável |
 | **Execução** | A árvore hierárquica ao vivo: quem está trabalhando, em qual tarefa, há quanto tempo, tokens, custo e uso do contexto |
 | **Equipe** | A hierarquia em árvore, com **+ Nova persona** e, em cada linha, **Editar** e **Desativar/Reativar**. O formulário sugere modelos conforme o provedor e oferece as skills e os MCPs do catálogo da fábrica. Clicar na persona mostra a memória dela (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
 | **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |
@@ -502,7 +505,7 @@ Ferramentas disponíveis:
 - Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica` (com `modelo`), `admin_aplicar_modelo`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
-- Acompanhamento: `admin_status`, `admin_ver_spec`, `admin_metricas`, `admin_falar_com_persona`
+- Acompanhamento: `admin_status`, `admin_quadro`, `admin_ver_spec`, `admin_metricas`, `admin_falar_com_persona`
 - Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`, `admin_aprovar_spec`
 - Cérebro: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
 

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Task board: a **Quadro** tab with all tasks of all open specs in four columns, live, with the time in the
+  column, running gates and what is stalled (derived from the turn timeout and `ociosidade_max_h`, or a stuck
+  owner), filters, swimlanes and a task drawer with its history and a chat button. Also `GET /api/quadro`,
+  `dark-factory quadro` and the admin MCP tool `admin_quadro`.
+- Gates publish a `gate_inicio` event when they start; a gate that breaks or is cancelled publishes
+  `gate_abortado` (not counted as a failure) and a cancelled gate's process is killed instead of left running.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

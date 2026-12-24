@@ -29,7 +29,7 @@ from dark_factory.isolamento import (
 )
 from dark_factory.providers.base import VARIAVEL_PERSONA
 from dark_factory.store import registry
-from dark_factory.store.factory_store import FactoryStore, NaoEncontrado
+from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 
 app = typer.Typer(
     help="dark_factory: fábrica de personas de agentes de IA com hierarquia, worktrees e git.", no_args_is_help=True
@@ -363,6 +363,31 @@ def metricas(
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(2) from None
     typer.echo(relatorio(Metricas(store.runtime, store.listar_personas()).calcular(corte)))
+
+
+@app.command()
+def quadro(
+    fabrica: OpcFabrica = None,
+    so_andamento: Annotated[bool, typer.Option("--so-andamento", help="Só a coluna Em andamento.")] = False,
+    como_json: Annotated[bool, typer.Option("--json", help="Sai em JSON (a mesma forma de GET /api/quadro).")] = False,
+) -> None:
+    """Quadro de tarefas das specs abertas: A fazer, Em andamento, Bloqueada e Feita, com tempo na coluna e o que
+    está parado. Com o serve no ar, mostra também os gates rodando; fora do ar, lê os arquivos."""
+    from dark_factory.admin.quadro import ler_quadro, texto_do_quadro
+    from dark_factory.orchestrator.processos import RegistroServe
+
+    store = _fabrica(fabrica)
+    dados: dict[str, Any] | None = None
+    if (ativo := RegistroServe(store.runtime).ativo()) is not None:
+        try:
+            resposta = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/quadro", timeout=5)
+            resposta.raise_for_status()  # um serve antigo, sem /api/quadro, cai na leitura dos arquivos
+            dados = resposta.json()
+        except (httpx.HTTPError, ValueError):
+            dados = None
+    if dados is None:
+        dados = ler_quadro(store, {}, agora()).como_dict()
+    typer.echo(json.dumps(dados, ensure_ascii=False, indent=2) if como_json else texto_do_quadro(dados, so_andamento))
 
 
 @app.command()
