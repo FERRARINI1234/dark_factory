@@ -10,6 +10,7 @@ from mcp.server.mcpserver import Context
 from dark_factory.admin.fabricas import criar_fabrica
 from dark_factory.admin.modelos import aplicar_modelo
 from dark_factory.admin.panorama import detalhe_spec, linha_do_tempo, panorama
+from dark_factory.admin.quadro import ler_quadro, texto_do_quadro
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
@@ -270,6 +271,14 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         aberto (com tarefas por status e PR) e demandas esperando. Comece por aqui."""
         autorizar(ctx)
         return panorama(orq.store, orq.ao_vivo(), todas_as_specs)
+
+    @mcp.tool()
+    def admin_quadro(ctx: Context, so_andamento: bool = False) -> str:
+        """Quadro de tarefas de todas as specs abertas, por coluna (A fazer, Em andamento, Bloqueada, Feita): quem
+        está com cada tarefa, há quanto tempo, gate rodando, bloqueios e o que está parado (sem mudança além do
+        limite da fábrica ou com o responsável travado)."""
+        autorizar(ctx)
+        return texto_do_quadro(ler_quadro(orq.store, orq.gates_em_curso.agora(), agora()).como_dict(), so_andamento)
 
     @mcp.tool()
     def admin_metricas(ctx: Context, desde: str | None = None) -> str:

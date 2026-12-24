@@ -223,14 +223,14 @@ def test_texto_lista_as_colunas_e_marca_o_que_esta_parado() -> None:
     eventos = [ev("SPEC-001", "T-01", "doing", 190)]
     tarefas = [tarefa("SPEC-001", "T-01", StatusTarefa.DOING), tarefa("SPEC-001", "T-02", StatusTarefa.TODO)]
     q = montar_quadro(entrada([spec("SPEC-001")], tarefas, eventos), AGORA)
-    texto = texto_do_quadro(q)
+    texto = texto_do_quadro(q.como_dict())
     assert "Em andamento (1)" in texto and "A fazer (1)" in texto
     assert "SPEC-001/T-01 Tarefa T-01 · Diego (claude) · há 3 h 10 min · PARADA: sem mudança há 3 h 10 min" in texto
-    assert "A fazer" not in texto_do_quadro(q, so_andamento=True)
+    assert "A fazer" not in texto_do_quadro(q.como_dict(), so_andamento=True)
 
 
 def test_texto_do_quadro_vazio() -> None:
-    assert "nenhuma spec aberta" in texto_do_quadro(montar_quadro(entrada([], []), AGORA))
+    assert "nenhuma spec aberta" in texto_do_quadro(montar_quadro(entrada([], []), AGORA).como_dict())
 
 
 @pytest.mark.parametrize(

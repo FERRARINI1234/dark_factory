@@ -199,29 +199,34 @@ def ler_quadro(store: FactoryStore, gates_em_curso: Mapping[tuple[str, str], str
     return montar_quadro(entrada, agora)
 
 
-def texto_do_quadro(q: Quadro, so_andamento: bool = False) -> str:
-    if not q.specs:
+def texto_do_quadro(q: Mapping[str, Any], so_andamento: bool = False) -> str:
+    """O quadro em texto, a partir da forma JSON (`Quadro.como_dict` ou `GET /api/quadro`): a CLI usa a do serve
+    quando ele está no ar, e assim ganha os gates em curso."""
+    if not q["specs"]:
         return "Quadro vazio: nenhuma spec aberta."
-    linhas = [f"Quadro · {len(q.specs)} specs abertas · {sum(len(c) for _, c in q.colunas)} tarefas"]
-    for status, cartoes in q.colunas:
-        if so_andamento and status != StatusTarefa.DOING:
+    total = sum(len(c["cartoes"]) for c in q["colunas"])
+    agora = datetime.fromisoformat(q["gerado_em"])
+    linhas = [f"Quadro · {len(q['specs'])} specs abertas · {total} tarefas"]
+    for col in q["colunas"]:
+        if so_andamento and col["status"] != StatusTarefa.DOING.value:
             continue
-        linhas.append(f"\n{ROTULOS[status]} ({len(cartoes)})")
-        linhas.extend(f"  {_linha_do_cartao(c, q.gerado_em)}" for c in cartoes)
+        linhas.append(f"\n{col['rotulo']} ({len(col['cartoes'])})")
+        linhas.extend(f"  {_linha_do_cartao(c, agora)}" for c in col["cartoes"])
     return "\n".join(linhas)
 
 
-def _linha_do_cartao(c: Cartao, agora: datetime) -> str:
-    quem = f"{c.responsavel.nome} ({c.responsavel.provedor.value})" if c.responsavel else "sem responsável"
-    partes = [f"{c.spec}/{c.tarefa} {c.titulo}", quem]
-    if c.desde:
-        partes.append(f"há {duracao((agora - c.desde).total_seconds())}")
-    if c.sistema:
-        partes.append(f"sistema: {c.sistema}")
-    if c.gate_rodando:
-        partes.append(f"gate rodando ({c.gate_rodando})")
-    if c.bloqueio:
-        partes.append(f"bloqueio: {c.bloqueio}")
-    if c.motivo_parada:
-        partes.append(f"PARADA: {c.motivo_parada}")
+def _linha_do_cartao(c: Mapping[str, Any], agora: datetime) -> str:
+    r = c["responsavel"]
+    quem = f"{r['nome']} ({r['provedor']})" if r else "sem responsável"
+    partes = [f"{c['spec']}/{c['tarefa']} {c['titulo']}", quem]
+    if c["desde"]:
+        partes.append(f"há {duracao((agora - datetime.fromisoformat(c['desde'])).total_seconds())}")
+    if c["sistema"]:
+        partes.append(f"sistema: {c['sistema']}")
+    if c["gate_rodando"]:
+        partes.append(f"gate rodando ({c['gate_rodando']})")
+    if c["bloqueio"]:
+        partes.append(f"bloqueio: {c['bloqueio']}")
+    if c["motivo_parada"]:
+        partes.append(f"PARADA: {c['motivo_parada']}")
     return " · ".join(partes)

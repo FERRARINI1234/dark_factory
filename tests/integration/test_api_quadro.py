@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from collections.abc import AsyncIterator
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
-from dark_factory.api.app import criar_app
+from dark_factory.admin.fabricas import token_admin
+from dark_factory.admin.mcp_admin import criar_mcp_admin
+from dark_factory.api.app import com_mcp, criar_app
+from dark_factory.cli import app
+from dark_factory.mcp_server.server import criar_servidor_mcp
+from dark_factory.orchestrator.processos import RegistroServe
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo
 from tests.support.bancada import Bancada
 from tests.support.orquestracao import MontarCena, eco
+from tests.support.servidor import chamar_ferramenta, servidor_no_ar
 
 
 @pytest.fixture
@@ -88,3 +97,36 @@ async def test_detalhe_da_tarefa_traz_corpo_e_historico(api: httpx.AsyncClient) 
 @pytest.mark.parametrize("caminho", ["/api/specs/SPEC-404/tarefas/T-01", "/api/specs/SPEC-001/tarefas/T-99"])
 async def test_detalhe_de_tarefa_inexistente_e_404(api: httpx.AsyncClient, caminho: str) -> None:
     assert (await api.get(caminho)).status_code == 404
+
+
+# ---------- CLI e MCP de administração (K5) ----------
+
+
+def test_cli_quadro_fora_do_ar_le_os_arquivos(b: Bancada) -> None:
+    runner = CliRunner()
+    r = runner.invoke(app, ["quadro", "-f", str(b.store.raiz)])
+    assert r.exit_code == 0, r.output
+    assert "Em andamento (1)" in r.output and "SPEC-001/T-02 Teste do endpoint · Diego (claude)" in r.output
+    assert "gate rodando" not in r.output
+    r = runner.invoke(app, ["quadro", "-f", str(b.store.raiz), "--so-andamento"])
+    assert "A fazer" not in r.output and "Em andamento (1)" in r.output
+    r = runner.invoke(app, ["quadro", "-f", str(b.store.raiz), "--json"])
+    assert [c["status"] for c in json.loads(r.output)["colunas"]] == ["todo", "doing", "block", "done"]
+
+
+async def test_cli_quadro_com_o_serve_no_ar_mostra_o_gate_rodando(b: Bancada, orq: Orquestrador) -> None:
+    orq.eventos.publicar("gate_inicio", spec="SPEC-001", tarefa="T-02", rotulo="integracao-T-02")
+    async with servidor_no_ar(criar_app(orq)) as url:
+        RegistroServe(b.store.runtime).registrar(int(url.rsplit(":", 1)[1]))
+        r = await asyncio.to_thread(CliRunner().invoke, app, ["quadro", "-f", str(b.store.raiz)])
+    assert r.exit_code == 0, r.output
+    assert "gate rodando (integracao-T-02)" in r.output
+
+
+async def test_mcp_admin_quadro(orq: Orquestrador) -> None:
+    asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
+    async with servidor_no_ar(asgi) as raiz:
+        erro, texto = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_quadro")
+        assert not erro and "Quadro · 1 specs abertas · 3 tarefas" in texto and "Feita (1)" in texto
+        erro, texto = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_quadro", so_andamento=True)
+        assert not erro and "Feita" not in texto
