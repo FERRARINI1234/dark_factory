@@ -102,9 +102,10 @@ async def test_ciclo_da_spec_a_tarefa_integrada_pelo_mcp(amb: Ambiente) -> None:
     assert "SPEC-001 T-01 Ler YAML" in tarefas_do_diego.read_text()
 
 
-async def test_aprendizado_geral_vai_para_a_memoria_e_para_a_knowledgebase(amb: Ambiente) -> None:
+async def test_aprendizado_geral_vai_para_a_memoria_e_para_o_cerebro(amb: Ambiente) -> None:
     erro, texto = await _chamar(_url(amb, DIEGO), "registrar_aprendizado", texto="O repo usa uv.", geral=True)
-    assert not erro and "knowledgebase" in texto
+    assert not erro and "cérebro" in texto
+    assert any("O repo usa uv." in a.read_text() for a in (amb.store.raiz / "cerebro" / "notas").glob("*.md"))
     assert "O repo usa uv." in amb.store.ler_memoria(DIEGO)
 
 

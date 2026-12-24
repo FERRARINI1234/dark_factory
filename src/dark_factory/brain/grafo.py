@@ -100,6 +100,7 @@ class Cerebro:
         self._cache: dict[str, tuple[float, Nota]] = {}
         self._repo_commit = ""
         self._repo_notas: list[Nota] = []
+        self._assinatura: tuple[object, ...] | None = None
         self.grafo = Grafo()
 
     def _nota(self, doc: Documento) -> Nota:
@@ -127,12 +128,19 @@ class Cerebro:
         return self._repo_notas
 
     def recarregar(self) -> Grafo:
+        """Relê as fontes; se nada mudou (mesmos arquivos, mesmos mtimes, mesmo commit do alvo), devolve o
+        mesmo grafo sem remontar."""
         docs: list[Documento] = [*fontes.do_cerebro(self.raiz), *fontes.das_personas(self.raiz)]
         for kb in self.kbs:
             if kb.is_dir():
                 docs.extend(fontes.da_kb(kb))
         notas = self._do_disco(docs)
+        repo = self._do_repo()
+        assinatura = (self._repo_commit, *((d.id, self._cache[d.id][0]) for d in docs))
+        if assinatura == self._assinatura:
+            return self.grafo
         vivos = {d.id for d in docs}
         self._cache = {k: v for k, v in self._cache.items() if k in vivos}
-        self.grafo = Grafo.montar([*notas, *self._do_repo()])
+        self._assinatura = assinatura
+        self.grafo = Grafo.montar([*notas, *repo])
         return self.grafo

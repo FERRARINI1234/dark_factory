@@ -72,8 +72,18 @@ def normalizar(texto: str) -> str:
     return sem_acento.lower()
 
 
+def _singular(termo: str) -> str:
+    """Plural simples (pt e en): clientes → cliente, pedidos → pedido. Basta para casar singular com plural."""
+    if len(termo) > 4 and termo.endswith("es") and termo[-3] in "rlzs":
+        return termo[:-2]
+    if len(termo) > 3 and termo.endswith("s") and not termo.endswith("ss"):
+        return termo[:-1]
+    return termo
+
+
 def termos(texto: str) -> list[str]:
-    return [t for t in re.findall(r"[a-z0-9_]+", normalizar(texto)) if len(t) > 1 and t not in PALAVRAS_VAZIAS]
+    brutos = re.findall(r"[a-z0-9_]+", normalizar(texto))
+    return [_singular(t) for t in brutos if len(t) > 1 and t not in PALAVRAS_VAZIAS]
 
 
 def _termos_da_nota(n: Nota) -> list[str]:

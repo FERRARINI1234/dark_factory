@@ -12,7 +12,15 @@ from dark_factory.store import codec
 from dark_factory.store.frontmatter_io import acrescentar_secao, gravar_md, ler_md, ler_md_texto
 
 GITIGNORE = "repo/\nworktrees/\n.runtime/\n"
-PASTAS = ("agentes", "personas", "specs", "adr", "notes", "knowledgebase", "demandas/entrada", "demandas/aceitas")
+PASTAS = ("agentes", "personas", "specs", "cerebro", "demandas/entrada", "demandas/aceitas")
+PASTAS_ANTIGAS = {"adr": "cerebro/arquitetura/decisoes", "notes": "cerebro/notas", "knowledgebase": "cerebro/notas"}
+"""Fábricas criadas antes do cérebro: o conteúdo destas pastas migra para o cérebro (`migrar_para_cerebro`)."""
+MAPA_INICIAL = """# Mapa do projeto
+
+Ainda vazio. A primeira demanda da fábrica monta o cérebro: visão geral, componentes, padrões, regras de negócio.
+
+Regiões: negocio/ · arquitetura/ · padroes/ · operacao/ · codigo/ · historico/ · notas/
+"""
 
 
 class NaoEncontrado(LookupError):
@@ -39,6 +47,7 @@ class FactoryStore:
             (raiz / pasta).mkdir(parents=True, exist_ok=True)
             (raiz / pasta / ".gitkeep").touch()
         (raiz / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
+        gravar_md(raiz / "cerebro" / "MAPA.md", {"tipo": "mapa", "titulo": f"Mapa de {fabrica.nome}"}, MAPA_INICIAL)
         loja = cls(raiz)
         loja.salvar_fabrica(fabrica)
         if not (raiz / ".git").exists():
@@ -177,30 +186,67 @@ class FactoryStore:
         destino = base / tarefa.status.value / f"{tarefa.id}-{slugify(tarefa.titulo)[:40]}.md"
         gravar_md(destino, codec.tarefa_para_meta(tarefa), tarefa.corpo)
 
-    # ---------- conhecimento ----------
+    # ---------- conhecimento (atalhos para o cérebro) ----------
     def escrever_nota(self, titulo: str, texto: str, spec: str | None = None) -> Path:
         prefixo = f"{agora():%Y-%m-%d}-{spec.lower()}-" if spec else f"{agora():%Y-%m-%d}-"
-        caminho = self.raiz / "notes" / f"{prefixo}{slugify(titulo)[:50]}.md"
-        gravar_md(caminho, {"titulo": titulo, "spec": spec, "criada_em": agora().isoformat()}, texto)
+        caminho = self.raiz / "cerebro" / "notas" / f"{prefixo}{slugify(titulo)[:50]}.md"
+        meta = {"tipo": "nota", "titulo": titulo, "spec": spec, "atualizado_em": f"{agora():%Y-%m-%d}"}
+        gravar_md(caminho, meta, texto)
         return caminho
 
     def escrever_adr(self, titulo: str, contexto: str, decisao: str, consequencias: str) -> Path:
-        numeros = [
-            int(m.group(1)) for a in (self.raiz / "adr").glob("ADR-*.md") if (m := re.match(r"ADR-(\d+)", a.name))
-        ]
+        pasta = self.raiz / "cerebro" / "arquitetura" / "decisoes"
+        numeros = [int(m.group(1)) for a in pasta.glob("ADR-*.md") if (m := re.match(r"ADR-(\d+)", a.name))]
         numero = max(numeros, default=0) + 1
-        caminho = self.raiz / "adr" / f"ADR-{numero:04d}-{slugify(titulo)[:50]}.md"
+        caminho = pasta / f"ADR-{numero:04d}-{slugify(titulo)[:50]}.md"
         corpo = f"# {titulo}\n\n## Contexto\n{contexto}\n\n## Decisão\n{decisao}\n\n## Consequências\n{consequencias}\n"
-        gravar_md(caminho, {"numero": numero, "status": "aceita", "data": f"{agora():%Y-%m-%d}"}, corpo)
+        meta = {
+            "tipo": "decisao",
+            "titulo": titulo,
+            "numero": numero,
+            "status": "aceita",
+            "data": f"{agora():%Y-%m-%d}",
+        }
+        gravar_md(caminho, meta, corpo)
         return caminho
 
     def promover_conhecimento(self, titulo: str, texto: str, autor: str) -> Path:
-        caminho = self.raiz / "knowledgebase" / f"{slugify(titulo)[:60]}.md"
+        caminho = self.raiz / "cerebro" / "notas" / f"{slugify(titulo)[:60]}.md"
         if caminho.exists():
             acrescentar_secao(caminho, f"\n- ({agora():%Y-%m-%d}, {autor}) {texto.strip()}")
         else:
-            gravar_md(caminho, {"titulo": titulo, "autor": autor}, f"# {titulo}\n\n- {texto.strip()}\n")
+            meta = {"tipo": "nota", "titulo": titulo, "autor": autor, "atualizado_em": f"{agora():%Y-%m-%d}"}
+            gravar_md(caminho, meta, f"# {titulo}\n\n- {texto.strip()}\n")
         return caminho
+
+    def migrar_para_cerebro(self) -> list[str]:
+        """Fábrica de antes do cérebro: move adr/, notes/ e knowledgebase/ para dentro de cerebro/ (com o tipo
+        no frontmatter) e cria o MAPA.md. Idempotente. Devolve o que foi movido (vazio se nada)."""
+        movidos: list[str] = []
+        for antiga, nova in PASTAS_ANTIGAS.items():
+            origem = self.raiz / antiga
+            if not origem.is_dir():
+                continue
+            for arq in sorted(origem.glob("*.md")):
+                meta, corpo = ler_md(arq)
+                meta.setdefault("tipo", "decisao" if antiga == "adr" else "nota")
+                destino = self.raiz / nova / arq.name
+                if destino.exists():
+                    destino = destino.with_name(f"{arq.stem}-{antiga}.md")
+                gravar_md(destino, meta, corpo)
+                arq.unlink()
+                movidos.append(f"{antiga}/{arq.name} → {destino.relative_to(self.raiz)}")
+            for resto in origem.iterdir():
+                if resto.name == ".gitkeep":
+                    resto.unlink()
+            if not any(origem.iterdir()):
+                origem.rmdir()
+        mapa = self.raiz / "cerebro" / "MAPA.md"
+        if not mapa.exists():
+            nome = self.carregar_fabrica().nome
+            gravar_md(mapa, {"tipo": "mapa", "titulo": f"Mapa de {nome}"}, MAPA_INICIAL)
+            movidos.append("cerebro/MAPA.md criado")
+        return movidos
 
     # ---------- demandas ----------
     def registrar_demanda(self, demanda: Demanda) -> Demanda:

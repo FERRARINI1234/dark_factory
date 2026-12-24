@@ -190,18 +190,84 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
 
     @mcp.tool()
     def registrar_aprendizado(texto: str, ctx: Context, geral: bool = False) -> str:
-        """Grava um aprendizado na sua memória; geral=true também o promove à knowledgebase."""
+        """Grava um aprendizado na sua memória; geral=true também o promove ao cérebro."""
         return f.registrar_aprendizado(quem(ctx), texto, geral)
 
     @mcp.tool()
     def escrever_nota(titulo: str, texto: str, ctx: Context, spec_id: str | None = None) -> str:
-        """Cria uma nota em notes/."""
+        """Cria uma nota livre no cérebro (cerebro/notas). Para regra, padrão ou componente, use cerebro_registrar."""
         return f.escrever_nota(quem(ctx), titulo, texto, spec_id)
 
     @mcp.tool()
     def escrever_adr(titulo: str, contexto: str, decisao: str, consequencias: str, ctx: Context) -> str:
-        """Registra uma decisão técnica em adr/."""
+        """Registra uma decisão técnica (ADR) no cérebro, em arquitetura/decisoes."""
         return f.escrever_adr(quem(ctx), titulo, contexto, decisao, consequencias)
+
+    # ---------- cérebro ----------
+    @mcp.tool()
+    def cerebro_buscar(pergunta: str, ctx: Context, tipo: str | None = None, regiao: str | None = None) -> str:
+        """Busca no cérebro do projeto (negócio, arquitetura, padrões, operação, código, histórico, KBs externas
+        e documentação do repositório). tipo: regra, entidade, componente, padrao...; regiao: negocio, kb:, repo..."""
+        quem(ctx)
+        return f.cerebro.buscar(pergunta, tipo, regiao)
+
+    @mcp.tool()
+    def cerebro_ler(no: str, ctx: Context) -> str:
+        """Lê um nó do cérebro inteiro, com as relações de saída e de entrada."""
+        quem(ctx)
+        return f.cerebro.ler(no)
+
+    @mcp.tool()
+    def cerebro_vizinhos(no: str, ctx: Context, relacao: str | None = None, profundidade: int = 1) -> str:
+        """O que está ligado a um nó (até 3 saltos), opcionalmente só por um tipo de relação."""
+        quem(ctx)
+        return f.cerebro.ver_vizinhos(no, relacao, profundidade)
+
+    @mcp.tool()
+    def cerebro_caminho(de: str, ate: str, ctx: Context) -> str:
+        """Como dois nós se ligam: o caminho mais curto no grafo (ex.: de uma regra até um módulo)."""
+        quem(ctx)
+        return f.cerebro.ver_caminho(de, ate)
+
+    @mcp.tool()
+    def cerebro_contexto(tema: str, ctx: Context) -> str:
+        """Pacote pronto sobre um tema: os nós mais relevantes e seus vizinhos. Use ANTES de começar uma tarefa."""
+        quem(ctx)
+        return f.cerebro.montar_contexto(tema)
+
+    @mcp.tool()
+    def cerebro_registrar(
+        tipo: str,
+        titulo: str,
+        descricao: str,
+        ctx: Context,
+        corpo: str = "",
+        relacoes: list[str] | None = None,
+        fontes: list[str] | None = None,
+        tags: list[str] | None = None,
+        confianca: str = "verificada",
+        no: str | None = None,
+    ) -> str:
+        """Cria ou atualiza uma nota do cérebro no lugar certo da taxonomia. relacoes: ["aplica_se_a
+        negocio/entidades/pedido", ...]. fontes: de onde veio (repo:caminho#L10, spec:SPEC-1). Busque antes
+        para não duplicar; uma ideia por nota; confianca: verificada | inferida | a_confirmar."""
+        return f.cerebro.registrar(
+            quem(ctx).nome,
+            tipo,
+            titulo,
+            descricao,
+            corpo,
+            relacoes or [],
+            fontes or [],
+            tags or [],
+            confianca,
+            no,
+        )
+
+    @mcp.tool()
+    def cerebro_ligar(de: str, relacao: str, ate: str, ctx: Context) -> str:
+        """Acrescenta uma relação tipada entre dois nós existentes (a origem precisa ser do cérebro)."""
+        return f.cerebro.ligar(quem(ctx).nome, de, relacao, ate)
 
     @mcp.tool()
     def registrar_handoff(texto: str, ctx: Context) -> str:

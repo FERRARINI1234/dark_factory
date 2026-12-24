@@ -8,6 +8,7 @@ from typing import Protocol
 from mcp.server.mcpserver.exceptions import ToolError
 
 from dark_factory.admin.service import AdminService, GestaoInvalida
+from dark_factory.brain.ferramentas import FerramentasCerebro
 from dark_factory.catalog.agents import AgenteNaoEncontrado
 from dark_factory.domain.models import Mensagem, Persona, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem, slugify
 from dark_factory.domain.states import TransicaoInvalida
@@ -60,6 +61,7 @@ class FerramentasFabrica:
         self.eventos = eventos
         self.gates = gates or Gates(store.runtime, eventos)
         self.admin = AdminService(store)
+        self.cerebro = FerramentasCerebro(store, eventos)
 
     # ---------- apoio ----------
     def _persona(self, ref: str) -> Persona:
@@ -569,7 +571,7 @@ class FerramentasFabrica:
         if geral:
             self.store.promover_conhecimento(texto.split(".")[0][:60], texto, ch.nome)
         self.store.commit(f"{ch.nome}: aprendizado")
-        return "Aprendizado registrado" + (" e promovido para a knowledgebase." if geral else ".")
+        return "Aprendizado registrado" + (" e promovido ao cérebro (cerebro/notas)." if geral else ".")
 
     def escrever_nota(self, ch: Persona, titulo: str, texto: str, spec_id: str | None = None) -> str:
         caminho = self.store.escrever_nota(titulo, f"{texto}\n\n— {ch.nome}", spec=spec_id)
