@@ -19,6 +19,7 @@ from dark_factory.orchestrator.orcamento import Orcamento
 from dark_factory.orchestrator.scheduler import Agendador
 from dark_factory.orchestrator.supervisor import SupervisorSessoes
 from dark_factory.providers.base import ProviderAdapter
+from dark_factory.quality.gates import GatesEmCurso
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.index import Telemetria
 from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo
@@ -44,6 +45,7 @@ class Orquestrador:
     notificador: Notificador = field(init=False)
     fluxo: FluxoSpec = field(init=False)
     orcamento: Orcamento = field(init=False)
+    gates_em_curso: GatesEmCurso = field(init=False)
 
     @classmethod
     def montar(
@@ -86,6 +88,8 @@ class Orquestrador:
         mailbox.ao_entregar = agendador.ao_entregar
         orq = cls(store, eventos, telemetria, tokens, worktrees, integracao, mailbox, freios, supervisor, agendador)
         orq.intake = Intake(store, mailbox)
+        orq.gates_em_curso = GatesEmCurso()
+        eventos.ouvir(orq.gates_em_curso.ouvir)
         orq.ociosidade = ociosidade
         orq.orcamento = orcamento
         orq.notificador = Notificador(

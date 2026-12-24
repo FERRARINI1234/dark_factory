@@ -1,0 +1,227 @@
+"""Quadro de tarefas: todas as tarefas das specs abertas, por status, com tempo na coluna e o que está parado.
+
+`montar_quadro` é pura (recebe tudo, inclusive `agora`); `ler_quadro` lê os arquivos da fábrica e a chama.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from dark_factory.domain.models import Fabrica, Persona, Spec, StatusSpec, StatusTarefa, Tarefa
+from dark_factory.orchestrator.session_state import EstadoSessoes
+from dark_factory.store.factory_store import FactoryStore
+from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo
+
+FECHADAS = frozenset({StatusSpec.MERGEADA, StatusSpec.ARQUIVADA})
+ORDEM = (StatusTarefa.TODO, StatusTarefa.DOING, StatusTarefa.BLOCK, StatusTarefa.DONE)
+ROTULOS = {
+    StatusTarefa.TODO: "A fazer",
+    StatusTarefa.DOING: "Em andamento",
+    StatusTarefa.BLOCK: "Bloqueada",
+    StatusTarefa.DONE: "Feita",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Limites:
+    """Quando um cartão vira "parado": derivado dos limites que a fábrica já tem, sem configuração nova."""
+
+    andamento_s: float
+    bloqueada_s: float | None
+
+    @classmethod
+    def da_fabrica(cls, f: Fabrica) -> Limites:
+        bloqueada = f.ociosidade_max_h * 3600 if f.ociosidade_max_h is not None else None
+        return cls(4 * f.timeout_turno_s, bloqueada)
+
+
+@dataclass(frozen=True, slots=True)
+class Cartao:
+    spec: str
+    tarefa: str
+    titulo: str
+    status: StatusTarefa
+    responsavel: Persona | None
+    sistema: str | None
+    desde: datetime | None
+    gate_rodando: str | None
+    bloqueio: str | None
+    aguardando_revisao: bool
+    persona_travada: bool
+    motivo_parada: str | None
+
+    @property
+    def parada(self) -> bool:
+        return self.motivo_parada is not None
+
+    def como_dict(self) -> dict[str, Any]:
+        r = self.responsavel
+        return {
+            "spec": self.spec,
+            "tarefa": self.tarefa,
+            "titulo": self.titulo,
+            "status": self.status.value,
+            "responsavel": (
+                {"uuid": r.uuid, "nome": r.nome, "provedor": r.provedor.value, "modelo": r.modelo} if r else None
+            ),
+            "sistema": self.sistema,
+            "desde": self.desde.isoformat() if self.desde else None,
+            "gate_rodando": self.gate_rodando,
+            "bloqueio": self.bloqueio,
+            "aguardando_revisao": self.aguardando_revisao,
+            "persona_travada": self.persona_travada,
+            "parada": self.parada,
+            "motivo_parada": self.motivo_parada,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Quadro:
+    gerado_em: datetime
+    limites: Limites
+    specs: tuple[Spec, ...]
+    colunas: tuple[tuple[StatusTarefa, tuple[Cartao, ...]], ...]
+
+    def cartoes(self, status: StatusTarefa) -> tuple[Cartao, ...]:
+        return next(c for s, c in self.colunas if s == status)
+
+    def como_dict(self) -> dict[str, Any]:
+        return {
+            "gerado_em": self.gerado_em.isoformat(),
+            "limites": {"andamento_s": self.limites.andamento_s, "bloqueada_s": self.limites.bloqueada_s},
+            "specs": [{"id": s.id, "titulo": s.titulo, "status": s.status.value} for s in self.specs],
+            "colunas": [
+                {"status": st.value, "rotulo": ROTULOS[st], "cartoes": [c.como_dict() for c in cartoes]}
+                for st, cartoes in self.colunas
+            ],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class EntradaQuadro:
+    specs: Sequence[Spec]
+    tarefas: Mapping[str, Sequence[Tarefa]]
+    eventos: Mapping[str, Sequence[dict[str, Any]]]
+    """Eventos da linha do tempo por spec, em ordem."""
+    personas: Mapping[str, Persona]
+    gates_em_curso: Mapping[tuple[str, str], str]
+    travadas: frozenset[str]
+    limites: Limites
+
+
+def montar_quadro(entrada: EntradaQuadro, agora: datetime) -> Quadro:
+    abertas = tuple(s for s in entrada.specs if s.status not in FECHADAS)
+    cartoes = [
+        _cartao(entrada, t, _desde(entrada.eventos.get(s.id, ()), t), agora)
+        for s in abertas
+        for t in entrada.tarefas.get(s.id, ())
+    ]
+    colunas = tuple((st, tuple(sorted((c for c in cartoes if c.status == st), key=_ordem_na_coluna))) for st in ORDEM)
+    return Quadro(agora, entrada.limites, abertas, colunas)
+
+
+def _ordem_na_coluna(c: Cartao) -> tuple[bool, float]:
+    """Parados primeiro; depois os que estão há mais tempo na coluna (sem `desde`, no fim)."""
+    return (not c.parada, c.desde.timestamp() if c.desde else float("inf"))
+
+
+def _desde(eventos: Sequence[dict[str, Any]], t: Tarefa) -> datetime | None:
+    """Quando a tarefa entrou no status atual: o primeiro evento da última sequência com esse status."""
+    desde: datetime | None = None
+    for ev in eventos:
+        if ev.get("tipo") != "tarefa" or ev.get("tarefa") != t.id or not ev.get("status"):
+            continue
+        if ev["status"] != t.status.value:
+            desde = None
+        elif desde is None:
+            desde = datetime.fromisoformat(ev["em"])
+    return desde
+
+
+def _cartao(entrada: EntradaQuadro, t: Tarefa, desde: datetime | None, agora: datetime) -> Cartao:
+    travada = t.responsavel in entrada.travadas if t.responsavel else False
+    return Cartao(
+        spec=t.spec,
+        tarefa=t.id,
+        titulo=t.titulo,
+        status=t.status,
+        responsavel=entrada.personas.get(t.responsavel) if t.responsavel else None,
+        sistema=t.sistema,
+        desde=desde,
+        gate_rodando=entrada.gates_em_curso.get((t.spec.upper(), t.id)),
+        bloqueio=t.bloqueio,
+        aguardando_revisao=t.aguardando_revisao,
+        persona_travada=travada and t.status != StatusTarefa.DONE,
+        motivo_parada=_motivo_parada(t.status, desde, agora, entrada.limites, travada),
+    )
+
+
+def _motivo_parada(
+    status: StatusTarefa, desde: datetime | None, agora: datetime, limites: Limites, travada: bool
+) -> str | None:
+    if status == StatusTarefa.DONE or status == StatusTarefa.TODO:
+        return None
+    if travada:
+        return "persona travada"
+    limite = limites.andamento_s if status == StatusTarefa.DOING else limites.bloqueada_s
+    if desde is None or limite is None:
+        return None
+    parado = (agora - desde).total_seconds()
+    return f"sem mudança há {duracao(parado)}" if parado > limite else None
+
+
+def duracao(segundos: float) -> str:
+    minutos = int(segundos // 60)
+    if minutos < 60:
+        return f"{minutos} min"
+    horas, resto = divmod(minutos, 60)
+    if horas < 24:
+        return f"{horas} h" + (f" {resto} min" if resto else "")
+    return f"{horas // 24} d {horas % 24} h"
+
+
+def ler_quadro(store: FactoryStore, gates_em_curso: Mapping[tuple[str, str], str], agora: datetime) -> Quadro:
+    specs = store.listar_specs()
+    abertas = [s for s in specs if s.status not in FECHADAS]
+    linha = LinhaDoTempo(store.runtime)
+    entrada = EntradaQuadro(
+        specs=specs,
+        tarefas={s.id: store.listar_tarefas(s.id) for s in abertas},
+        eventos={s.id: sorted(linha.da_spec(s.id), key=lambda e: e["em"]) for s in abertas},
+        personas={p.uuid: p for p in store.listar_personas()},
+        gates_em_curso=gates_em_curso,
+        travadas=frozenset(EstadoSessoes(store.runtime).travadas()),
+        limites=Limites.da_fabrica(store.carregar_fabrica()),
+    )
+    return montar_quadro(entrada, agora)
+
+
+def texto_do_quadro(q: Quadro, so_andamento: bool = False) -> str:
+    if not q.specs:
+        return "Quadro vazio: nenhuma spec aberta."
+    linhas = [f"Quadro · {len(q.specs)} specs abertas · {sum(len(c) for _, c in q.colunas)} tarefas"]
+    for status, cartoes in q.colunas:
+        if so_andamento and status != StatusTarefa.DOING:
+            continue
+        linhas.append(f"\n{ROTULOS[status]} ({len(cartoes)})")
+        linhas.extend(f"  {_linha_do_cartao(c, q.gerado_em)}" for c in cartoes)
+    return "\n".join(linhas)
+
+
+def _linha_do_cartao(c: Cartao, agora: datetime) -> str:
+    quem = f"{c.responsavel.nome} ({c.responsavel.provedor.value})" if c.responsavel else "sem responsável"
+    partes = [f"{c.spec}/{c.tarefa} {c.titulo}", quem]
+    if c.desde:
+        partes.append(f"há {duracao((agora - c.desde).total_seconds())}")
+    if c.sistema:
+        partes.append(f"sistema: {c.sistema}")
+    if c.gate_rodando:
+        partes.append(f"gate rodando ({c.gate_rodando})")
+    if c.bloqueio:
+        partes.append(f"bloqueio: {c.bloqueio}")
+    if c.motivo_parada:
+        partes.append(f"PARADA: {c.motivo_parada}")
+    return " · ".join(partes)

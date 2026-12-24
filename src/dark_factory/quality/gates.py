@@ -13,6 +13,7 @@ from typing import Any, Protocol
 
 from dark_factory.domain.models import Gate
 from dark_factory.isolamento import Nivel, comando_do_gate, fronteira, temporario_de
+from dark_factory.orchestrator.events import Evento
 from dark_factory.store.factory_store import FactoryStore
 
 
@@ -44,6 +45,26 @@ def _cauda(arquivo: Path) -> str:
     return final[-LIMITE_FINAL:]
 
 
+class GatesEmCurso:
+    """Gates de tarefa rodando agora, por (spec, tarefa) → rótulo. Ouvinte do EventBus; só existe com o serve no ar.
+    Gates sem tarefa (merge, QA) são da spec e ficam de fora."""
+
+    def __init__(self) -> None:
+        self._rodando: dict[tuple[str, str], str] = {}
+
+    def ouvir(self, ev: Evento) -> None:
+        if ev.tipo not in ("gate_inicio", "gate") or not ev.dados.get("tarefa"):
+            return
+        chave = (str(ev.dados["spec"]).upper(), str(ev.dados["tarefa"]))
+        if ev.tipo == "gate_inicio":
+            self._rodando[chave] = str(ev.dados.get("rotulo", ""))
+        else:
+            self._rodando.pop(chave, None)
+
+    def agora(self) -> dict[tuple[str, str], str]:
+        return dict(self._rodando)
+
+
 class Gates:
     """Roda o comando de gate num worktree, com tempo máximo, e grava o log em .runtime/gates/<spec>/."""
 
@@ -61,7 +82,25 @@ class Gates:
     async def rodar(
         self, gate: Gate, pasta: Path, spec_id: str, rotulo: str, tarefa: str | None = None
     ) -> ResultadoGate:
-        r = await self._executar(gate, pasta, spec_id, rotulo)
+        if self.eventos:
+            self.eventos.publicar("gate_inicio", spec=spec_id, tarefa=tarefa, rotulo=rotulo)
+        inicio = time.monotonic()
+        try:
+            r = await self._executar(gate, pasta, spec_id, rotulo)
+        except BaseException as exc:
+            if self.eventos:  # sem este fim, o quadro mostraria o gate rodando para sempre
+                self.eventos.publicar(
+                    "gate",
+                    spec=spec_id,
+                    tarefa=tarefa,
+                    rotulo=rotulo,
+                    ok=False,
+                    codigo=None,
+                    duracao_s=round(time.monotonic() - inicio, 2),
+                    log="",
+                    erro=f"{type(exc).__name__}: {exc}",
+                )
+            raise
         if self.eventos:
             self.eventos.publicar(
                 "gate",
