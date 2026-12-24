@@ -1,0 +1,17 @@
+name: macOS
+
+# Fora do CI dos PRs: a fila dos runners macOS gratuitos costuma ficar sem vaga. Roda toda segunda e quando
+# alguém pedir (gh workflow run macos.yml), com os mesmos passos do CI.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    uses: ./.github/workflows/ci.yml
+    with:
+      os: macos-latest
