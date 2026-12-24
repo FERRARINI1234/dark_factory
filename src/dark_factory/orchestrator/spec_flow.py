@@ -17,7 +17,7 @@ from dark_factory.mcp_server.tools import GATE_MERGE, QA_SMOKE, SINCRONIZACAO, C
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.quality.gates import Gates, isolamento_de
 from dark_factory.store.factory_store import FactoryStore, agora
-from dark_factory.telemetry.linha_do_tempo import marcos_da_spec
+from dark_factory.telemetry.linha_do_tempo import marcos_da_spec, publicar_commits
 
 REMETENTE = "dark_factory"
 
@@ -184,6 +184,8 @@ class FluxoDeSpec:
         await self.integracao.atualizar_base(base)
         r = await self.integracao.sincronizar_com_base(spec.id, base)
         if r.ok:
+            if r.reescreveu:
+                publicar_commits(self.eventos, spec.id, "sincronizado", await self.integracao.registrados(spec.id))
             return True
         pasta = self.worktrees.pasta(spec.id, "integracao")
         lista = "\n".join(f"- {c}" for c in r.conflitos)
@@ -386,6 +388,7 @@ class FluxoDeSpec:
         await self._concluir_merge(spec, entrega)
 
     async def _concluir_merge(self, spec: Spec, entrega: Entrega) -> None:
+        await self._registrar_commits_do_merge(spec)
         spec = self._mudar(replace(spec, pr=replace(spec.pr, status="mergeado")), StatusSpec.MERGEADA)
         await self.worktrees.remover_spec(spec.id)
         spec = self._mudar(spec, StatusSpec.ARQUIVADA)
@@ -393,6 +396,17 @@ class FluxoDeSpec:
         self._avisar(
             spec.supervisor, spec, f"{spec.id} mergeada e arquivada. Worktrees e branches removidos.{sobre_cerebro}"
         )
+
+    async def _registrar_commits_do_merge(self, spec: Spec) -> None:
+        """Retrato final dos commits, gravado antes de os worktrees sumirem. Falha de git não impede o merge."""
+        base = self.store.carregar_fabrica().branch_base
+        try:
+            commits = await self.integracao.registrados(spec.id)
+            await self.integracao.atualizar_base(base)
+            merge_sha = await self.integracao.merge_da_base(spec.id, base)
+        except (GitErro, OSError):
+            return
+        publicar_commits(self.eventos, spec.id, "mergeado", commits, merge_sha=merge_sha)
 
     async def _entrega(self, spec: Spec, base: str) -> Entrega:
         pasta = self.worktrees.pasta(spec.id, "integracao")

@@ -12,7 +12,7 @@ from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.providers.base import AdapterEvent
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.linha_do_tempo import linha_com_custo
-from tests.support.git import commitar, log_main, pasta_de_trabalho
+from tests.support.git import commitar, git, log_main, pasta_de_trabalho
 from tests.support.orquestracao import USO, MontarCena, demanda, fluxo_real
 
 
@@ -81,7 +81,13 @@ async def test_demanda_ate_pr_mergeado_com_uma_rodada_de_mudancas(
         (ev["tipo"], ev.get("acao") or ev.get("status") or ev.get("decisao") or ev.get("rotulo"))
         for ev in linha_com_custo(store.runtime, "SPEC-001")
     ]
-    marcos = [m for m in linha if m[0] != "tarefa" or m[1] in ("criada", "integrada")]
+    marcos = [m for m in linha if m[0] != "commit" and (m[0] != "tarefa" or m[1] in ("criada", "integrada"))]
+    commits = [ev for ev in linha_com_custo(store.runtime, "SPEC-001") if ev["tipo"] == "commit"]
+    assert [ev["acao"] for ev in commits].count("integrado") == 3 and commits[-1]["acao"] == "mergeado"
+    retrato = commits[-1]["commits"]
+    assert [c["tarefa"] for c in retrato] == ["T-01", "T-02", "T-03"]
+    assert [c["sha"] for c in retrato] == git(repo_remoto, "log", "--reverse", "--format=%H", "-3", "main").split()
+    assert all(c["adicionadas"] > 0 and c["arquivos"] for c in retrato)
     assert marcos == [
         ("spec", "em_andamento"),
         ("tarefa", "criada"),

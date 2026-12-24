@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
@@ -30,6 +31,7 @@ from dark_factory.orchestrator.ociosidade import protegidas, tem_tarefa_aberta
 from dark_factory.prompting.compose import habilidades_embutidas
 from dark_factory.quality.gates import Gates, ResultadoGate, isolamento_de
 from dark_factory.store.factory_store import SECOES_MEMORIA, FactoryStore, NaoEncontrado, agora
+from dark_factory.telemetry.linha_do_tempo import publicar_commits
 
 SINCRONIZACAO = "sincronizacao"
 GATE_MERGE = "gate_merge"
@@ -351,6 +353,10 @@ class FerramentasFabrica:
             f"{spec_id}/{tarefa_id}: concluída por {ch.nome}, aguardando revisão",
             "concluida",
         )
+        if tentativa := self.integracao.tentativa(spec_id, _nome_wt(ch)):
+            publicar_commits(
+                self.eventos, spec_id, "tentativa", [replace(tentativa, tarefa=tarefa_id)], tarefa=tarefa_id
+            )
         revisor = self.store.obter_persona(t.revisor)
         branch = self.worktrees.branch(spec_id, _nome_wt(ch))
         texto = (
@@ -493,6 +499,11 @@ class FerramentasFabrica:
             )
         concluida = replace(t, status=StatusTarefa.DONE, commit=r.commit, aguardando_revisao=False)
         self._salvar_tarefa(concluida, f"{t.spec}/{t.id}: integrada ({(r.commit or '')[:8]})", "integrada", por=ch.uuid)
+        if r.commit:
+            with contextlib.suppress(GitErro):
+                publicar_commits(
+                    self.eventos, t.spec, "integrado", [await self.integracao.descrever(t.spec, r.commit)], tarefa=t.id
+                )
         self.store.acrescentar_historico(
             executor.uuid, f"{agora():%Y-%m-%d} · {t.spec} {t.id} {t.titulo} · ✓ · commit {(r.commit or '')[:8]}"
         )
@@ -532,6 +543,8 @@ class FerramentasFabrica:
             )
         concluida = replace(t, status=StatusTarefa.DONE, commit=r.head)
         self._salvar_tarefa(concluida, f"{spec_id}/{t.id}: sincronizada com a base ({(r.head or '')[:8]})")
+        with contextlib.suppress(GitErro):
+            publicar_commits(self.eventos, spec_id, "sincronizado", await self.integracao.registrados(spec_id))
         await self.fluxo.apos_mudanca_de_tarefa(spec_id)
         return f"{spec_id} sincronizada com a base (HEAD {(r.head or '')[:8]}). O PR segue automaticamente."
 
