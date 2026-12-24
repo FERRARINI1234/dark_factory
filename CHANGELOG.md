@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Lineage opens with a **Rastro** (trace): the spec, its pull request and, for each task, the commit that
+  implemented it, with links. The full commit list, superseded attempts included, moves to a collapsed
+  "Todos os commits" section. `GET /api/specs/{id}/lineage` gains a `rastro` field and
+  `dark-factory spec lineage` prints the trace as a tree.
+
 ## [0.6.0] - 2026-12-24
 
 ### Added

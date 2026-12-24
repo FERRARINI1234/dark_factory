@@ -246,3 +246,14 @@ a.btn{text-decoration:none;display:inline-block}
 .r-trilho{height:8px;background:var(--panel2);border-radius:4px}.r-trilho i{display:block;height:8px;background:#3fa6d9;border-radius:4px}
 .r-rolagem{overflow-x:auto}.r-tab{min-width:820px}.r-tab td small{display:block;color:var(--mut);font-size:12px}
 .r-tab .n{text-align:right;font-variant-numeric:tabular-nums}.r-tab a{text-decoration:none}.r-tab code{color:var(--blue)}
+.l-rastro{font-size:14px}.l-pr{margin:6px 0 0 14px;padding-left:12px;border-left:2px solid var(--line)}
+.l-rastro ul{list-style:none;margin:0 0 0 14px;padding:0 0 0 26px;border-left:2px solid var(--line)}
+.l-rastro li{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;padding:6px 0;position:relative}
+.l-rastro li::before{content:"";position:absolute;left:-26px;top:16px;width:20px;border-top:2px solid var(--line)}
+.l-tid{font-weight:600}.l-ttit{min-width:0}.l-pontos{flex:1;min-width:20px;border-bottom:1px dotted var(--line);transform:translateY(-4px)}
+.l-shas a{text-decoration:none}.l-rastro li small{flex-basis:100%}
+.l-sha{background:none;border:0;padding:0;cursor:pointer;font:inherit}.l-sha code{color:var(--blue)}.l-sha:hover code{text-decoration:underline}
+.l-hist summary{cursor:pointer;list-style:none}.l-hist summary::-webkit-details-marker{display:none}
+.l-hist summary h2{display:inline;margin:0}.l-hist summary::before{content:"▸ ";color:var(--mut)}.l-hist[open] summary::before{content:"▾ "}
+.l-hist[open] summary{margin-bottom:10px}
+.l-rastro li:last-child::after{content:"";position:absolute;left:-29px;top:17px;bottom:0;width:4px;background:var(--panel)}
