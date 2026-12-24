@@ -176,6 +176,8 @@ class Spec:
     """Soma das liberações do dono acima do `teto_por_spec_usd` da fábrica."""
     bloqueada_orcamento: bool = False
     """Atingiu o teto: nenhuma persona é acordada por mensagem desta spec até o dono liberar."""
+    issue: str | None = None
+    """Issue ou work item que o PR da spec fecha (vem da demanda)."""
 
     @property
     def branch(self) -> str:
@@ -241,6 +243,8 @@ class Demanda:
     criada_em: datetime
     prioridade: str = "normal"
     spec: str | None = None
+    issue: str | None = None
+    """Número da issue (GitHub) ou do work item (Azure DevOps) de onde a demanda veio."""
 
 
 def slugify(texto: str) -> str:

@@ -87,9 +87,12 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         return f.ver_tarefa(quem(ctx), spec_id, tarefa_id)
 
     @mcp.tool()
-    def criar_spec(titulo: str, demanda: str, objetivo: str, definicao_de_pronto: str, ctx: Context) -> str:
-        """Abre uma spec (1 spec = 1 PR) a partir de uma demanda."""
-        return f.criar_spec(quem(ctx), titulo, demanda, objetivo, definicao_de_pronto)
+    def criar_spec(
+        titulo: str, demanda: str, objetivo: str, definicao_de_pronto: str, ctx: Context, issue: str | None = None
+    ) -> str:
+        """Abre uma spec (1 spec = 1 PR) a partir de uma demanda. Se a demanda veio de uma issue, passe o número
+        em `issue`: o PR da spec fecha a issue."""
+        return f.criar_spec(quem(ctx), titulo, demanda, objetivo, definicao_de_pronto, issue)
 
     @mcp.tool()
     def criar_tarefa(

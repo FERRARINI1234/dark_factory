@@ -200,7 +200,15 @@ class FerramentasFabrica:
         return f"{t.id} [{t.status.value}] {t.titulo}\nResponsável: {t.responsavel}\nRevisor: {t.revisor}\n\n{t.corpo}"
 
     # ---------- specs e tarefas ----------
-    def criar_spec(self, ch: Persona, titulo: str, demanda: str, objetivo: str, definicao_de_pronto: str) -> str:
+    def criar_spec(
+        self,
+        ch: Persona,
+        titulo: str,
+        demanda: str,
+        objetivo: str,
+        definicao_de_pronto: str,
+        issue: str | None = None,
+    ) -> str:
         if ch.superior and not self.admin.subordinados(ch.uuid):
             raise Recusa("Só o Supervisor ou quem tem subordinados cria specs.")
         spec_id = self.store.proximo_id_spec()
@@ -215,6 +223,7 @@ class FerramentasFabrica:
             criada_em=agora(),
             pasta=FactoryStore.pasta_para_spec(spec_id, titulo),
             corpo=corpo,
+            issue=(issue or "").lstrip("#") or None,
         )
         self.store.salvar_spec(spec)
         self.store.commit(f"{spec_id}: cria spec '{titulo}'")

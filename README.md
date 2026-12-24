@@ -284,12 +284,31 @@ integra, e o PR é revisado e mergeado.
 | Canal | Como |
 |---|---|
 | **UI** | Botão **+ Nova demanda** |
-| **Terminal** | `dark-factory demanda "título" --texto "..."` ou `--arquivo pedido.md`; prioridade opcional com `--prioridade alta` |
+| **Terminal** | `dark-factory demanda "o que você precisa"`, com `--texto "..."` ou `--arquivo pedido.md` se quiser separar título e descrição; prioridade com `--prioridade alta` |
 | **Arquivo** | Solte um `.md` em `demandas/entrada/` da fábrica |
 | **Chat** | Converse com o Supervisor pela UI ou com `dark-factory chat Supervisor` |
 | **Seu Claude Code** | Ferramenta `registrar_demanda` do MCP de administração |
 
 A fábrica em execução recolhe as demandas novas, entrega ao Supervisor e as move para `demandas/aceitas/`.
+
+**Para qual fábrica.** Sem `-f`, `dark-factory demanda` escolhe nesta ordem: a fábrica citada no texto ("no
+Beta, corrigir o login"), a da pasta atual (o repositório alvo ou a pasta da fábrica) e a única registrada. Na
+dúvida, lista as opções e pergunta. O `/df-demanda` segue a mesma ordem e pergunta no chat.
+
+**Projeto novo.** Para algo que ainda não existe, a fábrica nasce junto:
+
+```bash
+dark-factory demanda "Criar uma loja com cadastro de produtos" --novo-projeto Loja            # repositório local
+dark-factory demanda "..." --novo-projeto Loja --host github                                   # ou no GitHub
+dark-factory demanda "..." --novo-projeto Loja --host azure --azure minha-org/meu-projeto      # ou no Azure DevOps
+```
+
+O comando cria o repositório (README, `.gitignore` e o commit inicial), a fábrica com os padrões do
+`quickstart` (`--modelo` escolhe a equipe) e registra a demanda. Depois é só subir com `dark-factory serve`.
+
+**Issue, quando houver.** Uma referência no texto (`#12`, a URL de uma issue do GitHub ou de um work item do Azure
+DevOps) é lida pelo `gh` ou pelo `az`: título e corpo entram na demanda, com o link. O PR da spec leva
+`Closes #12` (GitHub) ou o vínculo ao work item (Azure DevOps), e a fábrica comenta na issue quando abre o PR.
 
 ## Personas e agentes-base
 

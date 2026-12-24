@@ -24,9 +24,14 @@ class Intake:
         pendentes = self.store.demandas_pendentes()
         bootstrap = f"\n\n{AVISO_CEREBRO_VAZIO}" if pendentes and self._cerebro_vazio() else ""
         for d in pendentes:
+            vinculo = (
+                f'\n\nEla veio da issue {d.issue}: passe issue="{d.issue}" ao criar_spec, para o PR fechá-la.'
+                if d.issue
+                else ""
+            )
             texto = (
                 f"Demanda nova ({d.origem}, prioridade {d.prioridade}): {d.titulo}\n\n{d.texto}\n\n"
-                f"Transforme em spec (criar_spec), quebre em tarefas e delegue à equipe.{bootstrap}"
+                f"Transforme em spec (criar_spec), quebre em tarefas e delegue à equipe.{vinculo}{bootstrap}"
             )
             self.correio.entregar(
                 Mensagem(str(uuid.uuid4()), "usuario", supervisor, TipoMensagem.SISTEMA, texto, agora())

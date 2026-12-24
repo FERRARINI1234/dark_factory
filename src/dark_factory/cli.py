@@ -572,16 +572,94 @@ def doctor(fabrica: OpcFabrica = None) -> None:
 # ---------------------------------------------------------------- demandas
 @app.command()
 def demanda(
-    titulo: str,
-    texto: Annotated[str, typer.Option(help="Descrição da demanda.")] = "",
+    pedido: Annotated[str, typer.Argument(help="O pedido em texto livre; a primeira linha vira o título.")],
+    texto: Annotated[str, typer.Option(help="Descrição, se o pedido for só o título.")] = "",
     arquivo: Annotated[Path | None, typer.Option(help="Ler a descrição de um arquivo.")] = None,
     prioridade: Annotated[str, typer.Option(help="baixa, normal ou alta.")] = "normal",
     fabrica: OpcFabrica = None,
+    novo_projeto: Annotated[
+        str | None, typer.Option("--novo-projeto", help="Cria o repositório e a fábrica com este nome antes.")
+    ] = None,
+    host: Annotated[str, typer.Option(help="Com --novo-projeto: local, github ou azure.")] = "local",
+    azure: Annotated[str | None, typer.Option(help="Com --host azure: org/projeto.")] = None,
+    pasta_projeto: Annotated[
+        Path | None, typer.Option("--pasta-projeto", help="Onde criar o repositório (padrão: ~/projetos/<nome>).")
+    ] = None,
+    modelo: Annotated[str, typer.Option(help="Com --novo-projeto: modelo de equipe da fábrica.")] = "feature",
 ) -> None:
-    """Registra uma demanda em demandas/entrada/; a fábrica em execução entrega ao Supervisor."""
-    corpo = arquivo.read_text(encoding="utf-8") if arquivo else texto
-    d = AdminService(_fabrica(fabrica)).registrar_demanda(titulo, corpo, origem="cli", prioridade=prioridade)
-    typer.echo(f"Demanda registrada: {d.arquivo}")
+    """Registra uma demanda. Sem -f, vai para a fábrica citada no texto, a da pasta atual ou a única; na dúvida,
+    pergunta. Uma issue citada (#12, URL do GitHub ou do Azure DevOps) entra na demanda, e o PR a fecha."""
+    from dark_factory.admin.roteamento import FabricaAmbigua, resolver_destino
+    from dark_factory.host_svc import escolher_host
+    from dark_factory.host_svc.base import HostErro, issue_citada
+
+    descricao = arquivo.read_text(encoding="utf-8") if arquivo else texto
+    titulo = pedido.strip().splitlines()[0][:100] if pedido.strip() else "Demanda"
+    corpo = descricao or pedido
+    if novo_projeto:
+        store = _criar_projeto(novo_projeto, host, azure, pasta_projeto, modelo)
+    else:
+        try:
+            store = resolver_destino(f"{pedido}\n{descricao}", fabrica, Path.cwd())
+        except FabricaAmbigua as exc:
+            store = _perguntar_fabrica(exc.candidatas)
+        except LookupError as exc:
+            typer.secho(str(exc), fg="red", err=True)
+            raise typer.Exit(1) from exc
+    numero = issue_citada(f"{pedido}\n{descricao}")
+    if numero:
+        try:
+            issue = asyncio.run(escolher_host(store.carregar_fabrica()).ler_issue(numero))
+        except HostErro as exc:
+            typer.secho(f"Não li a issue {numero} ({exc}); a demanda segue sem vínculo.", fg="yellow", err=True)
+            numero = None
+        else:
+            if issue_citada(titulo) and len(titulo.split()) <= 2:  # o pedido era só a referência
+                titulo = issue.titulo[:100] or titulo
+            corpo = f"{corpo}\n\nIssue {numero}: {issue.url}\n\n{issue.titulo}\n\n{issue.corpo}".strip()
+    nome = store.carregar_fabrica().nome
+    d = AdminService(store).registrar_demanda(titulo, corpo, origem="cli", prioridade=prioridade, issue=numero)
+    vinculo = f" (issue {numero} vinculada: o PR vai fechá-la)" if numero else ""
+    typer.echo(f"Demanda registrada na fábrica {nome}{vinculo}: {d.arquivo}")
+
+
+def _perguntar_fabrica(candidatas: list[FactoryStore]) -> FactoryStore:
+    if not candidatas:
+        typer.secho(
+            "Nenhuma fábrica registrada. Crie uma com dark-factory quickstart, ou use --novo-projeto.",
+            fg="red",
+            err=True,
+        )
+        raise typer.Exit(1)
+    typer.echo("Mais de uma fábrica pode receber a demanda:")
+    for i, s in enumerate(candidatas, 1):
+        f = s.carregar_fabrica()
+        typer.echo(f"  {i}. {f.nome} ({f.repo_alvo})")
+    try:
+        escolha: int = typer.prompt("Qual delas", type=int)
+    except typer.Abort:  # sem terminal (ex.: chamado por um assistente): quem chamou pergunta e repete com -f
+        typer.secho("Repita com -f <nome da fábrica>.", fg="yellow", err=True)
+        raise typer.Exit(2) from None
+    if not 1 <= escolha <= len(candidatas):
+        typer.secho("Opção inválida.", fg="red", err=True)
+        raise typer.Exit(1)
+    return candidatas[escolha - 1]
+
+
+def _criar_projeto(nome: str, host: str, azure: str | None, pasta: Path | None, modelo: str) -> FactoryStore:
+    """Projeto novo: repositório (local, GitHub ou Azure DevOps) e a fábrica dele, com os padrões do quickstart."""
+    from dark_factory.admin import quickstart as qs
+    from dark_factory.admin.projeto_novo import ProjetoInvalido, criar_repositorio
+
+    destino = (pasta or Path.home() / "projetos" / qs.pasta_padrao(nome).name).expanduser()
+    try:
+        repo = criar_repositorio(nome, destino, host, azure)
+        store = asyncio.run(qs.executar(qs.Plano(repo=repo, nome=nome, pasta=qs.pasta_padrao(nome), modelo=modelo)))
+    except (ProjetoInvalido, FileExistsError, OSError, RuntimeError, ValueError, GestaoInvalida) as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"✓ repositório {repo}\n✓ fábrica {nome} em {store.raiz}; suba com: dark-factory serve -f {store.raiz}")
+    return store
 
 
 # ---------------------------------------------------------------- personas

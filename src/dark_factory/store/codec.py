@@ -191,6 +191,7 @@ def spec_para_meta(s: Spec) -> dict[str, Any]:
         "tokens": s.tokens,
         "teto_extra_usd": s.teto_extra_usd,
         "bloqueada_orcamento": s.bloqueada_orcamento,
+        "issue": s.issue,
     }
 
 
@@ -210,6 +211,7 @@ def spec_de_meta(meta: dict[str, Any], pasta: str, corpo: str) -> Spec:
         corpo=corpo,
         teto_extra_usd=float(meta.get("teto_extra_usd", 0.0)),
         bloqueada_orcamento=bool(meta.get("bloqueada_orcamento", False)),
+        issue=_texto_opcional(meta.get("issue")),
     )
 
 
@@ -282,6 +284,7 @@ def demanda_para_meta(d: Demanda) -> dict[str, Any]:
         "origem": d.origem,
         "criada_em": d.criada_em.isoformat(),
         "spec": d.spec,
+        "issue": d.issue,
     }
 
 
@@ -294,7 +297,12 @@ def demanda_de_meta(arquivo: str, meta: dict[str, Any], texto: str) -> Demanda:
         criada_em=_data(meta["criada_em"]) if meta.get("criada_em") else datetime.now().astimezone(),
         prioridade=meta.get("prioridade", "normal"),
         spec=meta.get("spec"),
+        issue=_texto_opcional(meta.get("issue")),
     )
+
+
+def _texto_opcional(valor: Any) -> str | None:
+    return None if valor in (None, "") else str(valor)
 
 
 def _opcional_float(valor: Any) -> float | None:

@@ -309,7 +309,11 @@ class FluxoDeSpec:
             if not pr.url:
                 commits = "\n".join(f"- {c}" for c in await self._commits(spec, fabrica.branch_base))
                 corpo = f"{spec.corpo.strip()}\n\n## Tarefas (1 commit cada)\n{commits}\n\n🏭 Aberto pelo dark_factory"
-                pr = await self.host.abrir_pr(PedidoPR(branch, fabrica.branch_base, f"{spec.id}: {spec.titulo}", corpo))
+                pedido = PedidoPR(branch, fabrica.branch_base, f"{spec.id}: {spec.titulo}", corpo, spec.issue)
+                pr = await self.host.abrir_pr(pedido)
+                await self._comentar_issue(
+                    spec, f"O dark_factory abriu o PR {pr.url} para a {spec.id} ({spec.titulo})."
+                )
         except (GitErro, HostErro) as exc:
             self._avisar(spec.supervisor, spec, f"Não consegui abrir o PR da {spec.id}: {exc}")
             return
@@ -325,6 +329,15 @@ class FluxoDeSpec:
             "negócio, decisão ou padrão novo ou alterado pela spec virou nota no cérebro (cerebro_buscar); se não "
             "virou, peça a mudança.",
         )
+
+    async def _comentar_issue(self, spec: Spec, texto: str) -> None:
+        """Avisa a issue de origem; uma falha aqui não impede o PR (o vínculo já vai no corpo do PR)."""
+        if not spec.issue:
+            return
+        try:
+            await self.host.comentar_issue(spec.issue, texto)
+        except HostErro as exc:
+            self._avisar(spec.supervisor, spec, f"Não consegui comentar na issue {spec.issue}: {exc}")
 
     async def _mergear(self, spec: Spec) -> None:
         base = self.store.carregar_fabrica().branch_base

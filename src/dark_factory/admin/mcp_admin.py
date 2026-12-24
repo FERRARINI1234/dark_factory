@@ -13,6 +13,8 @@ from dark_factory.admin.panorama import detalhe_spec, linha_do_tempo, panorama
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
+from dark_factory.host_svc import escolher_host
+from dark_factory.host_svc.base import HostErro
 from dark_factory.mcp_server.server import CABECALHO_TOKEN
 from dark_factory.mcp_server.tools import Recusa
 from dark_factory.orchestrator.orcamento import OrcamentoInvalido
@@ -241,12 +243,23 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         return f"Persona agora usa o agente {a.nome}."
 
     @mcp.tool()
-    def registrar_demanda(titulo: str, texto: str, ctx: Context, prioridade: str = "normal") -> str:
-        """Registra uma demanda de desenvolvimento; o Supervisor recebe e transforma em spec."""
+    async def registrar_demanda(
+        titulo: str, texto: str, ctx: Context, prioridade: str = "normal", issue: str | None = None
+    ) -> str:
+        """Registra uma demanda de desenvolvimento; o Supervisor recebe e transforma em spec. Com `issue` (número
+        da issue do GitHub ou do work item do Azure DevOps), o texto dela entra na demanda e o PR a fecha."""
         autorizar(ctx)
-        d = admin.registrar_demanda(titulo, texto, origem="mcp-admin", prioridade=prioridade)
+        numero = (issue or "").lstrip("#") or None
+        aviso = ""
+        if numero:
+            try:
+                lida = await escolher_host(orq.store.carregar_fabrica()).ler_issue(numero)
+                texto = f"{texto}\n\nIssue {numero}: {lida.url}\n\n{lida.titulo}\n\n{lida.corpo}".strip()
+            except HostErro as exc:
+                aviso, numero = f" Não li a issue ({exc}); a demanda segue sem vínculo.", None
+        d = admin.registrar_demanda(titulo, texto, origem="mcp-admin", prioridade=prioridade, issue=numero)
         orq.intake.entregar_pendentes()
-        return f"Demanda registrada ({d.arquivo}) e entregue ao Supervisor."
+        return f"Demanda registrada ({d.arquivo}) e entregue ao Supervisor.{aviso}"
 
     @mcp.tool()
     def admin_status(ctx: Context, todas_as_specs: bool = False) -> str:
