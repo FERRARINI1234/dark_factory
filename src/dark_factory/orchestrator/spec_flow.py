@@ -22,6 +22,10 @@ from dark_factory.telemetry.linha_do_tempo import marcos_da_spec
 REMETENTE = "dark_factory"
 
 
+class DecisaoInvalida(ValueError):
+    """A decisão do dono não cabe agora (modo de aprovação, status da spec ou motivo faltando)."""
+
+
 class FluxoDeSpec:
     """Transições automáticas da spec: tarefas → concluída → PR → revisão do agente → merge → limpeza."""
 
@@ -58,7 +62,18 @@ class FluxoDeSpec:
             spec = self.store.obter_spec(spec_id)
             await self.host.registrar_revisao(spec.pr, aprovado, comentarios)
             if aprovado:
-                await self._mergear(self._mudar(spec, StatusSpec.APROVADA))
+                spec = self._mudar(spec, StatusSpec.APROVADA)
+                modo = self.store.carregar_fabrica_commitada().aprovacao
+                if modo == "automatica":
+                    await self._mergear(spec)
+                    return
+                self._mudar(spec, StatusSpec.AGUARDANDO_DONO)
+                onde = (
+                    "o merge é dele no host; a fábrica segue quando detectar"
+                    if modo == "host"
+                    else "ele aprova ou reprova pela UI, pela CLI ou pelo MCP"
+                )
+                self._avisar(spec.supervisor, spec, f"O revisor aprovou o PR da {spec.id}; aguardando o dono ({onde}).")
                 return
             spec = self._mudar(self._mudar(spec, StatusSpec.MUDANCAS_PEDIDAS), StatusSpec.EM_ANDAMENTO)
             self._avisar(
@@ -67,6 +82,55 @@ class FluxoDeSpec:
                 f"O revisor pediu mudanças no PR da {spec.id}:\n\n{comentarios}\n\n"
                 "Crie as tarefas de correção (criar_tarefa) e delegue. Quando todas terminarem, o PR é atualizado.",
             )
+
+    async def apos_decisao_do_dono(self, spec_id: str, aprovado: bool, motivos: list[str]) -> list[str]:
+        """Modo `dono`: aprovado, mergeia; reprovado, cada motivo vira uma tarefa e a spec volta a em_andamento."""
+        motivos = [m.strip() for m in motivos if m.strip()]
+        async with self._locks[spec_id]:
+            spec = self.store.obter_spec(spec_id)
+            if self.store.carregar_fabrica_commitada().aprovacao != "dono":
+                raise DecisaoInvalida("a fábrica não está no modo de aprovação 'dono'")
+            if spec.status is not StatusSpec.AGUARDANDO_DONO:
+                raise DecisaoInvalida(f"{spec_id} não aguarda o dono (status {spec.status.value})")
+            if not aprovado and not motivos:
+                raise DecisaoInvalida("reprovar exige ao menos um motivo")
+            self.eventos.publicar(
+                "aprovacao", spec=spec_id, decisao="aprovar" if aprovado else "reprovar", motivos=motivos
+            )
+            if aprovado:
+                await self._mergear(spec)
+                return []
+            criadas = [self._tarefa_de_correcao(spec, m, "dono", "Dono") for m in motivos]
+            spec = self._mudar(self._mudar(spec, StatusSpec.MUDANCAS_PEDIDAS), StatusSpec.EM_ANDAMENTO)
+            lista = "\n".join(f"- {t}: {m}" for t, m in zip(criadas, motivos, strict=True))
+            self._avisar(
+                spec.dono or spec.supervisor,
+                spec,
+                f"O dono reprovou a {spec.id}. Tarefas de correção criadas, sem responsável:\n{lista}\n\n"
+                "Delegue cada uma. Quando todas forem integradas, o PR é atualizado e volta à revisão.",
+            )
+            return criadas
+
+    async def verificar_host(self) -> None:
+        """Modo `host`: segue com a spec cujo PR o dono mergeou ou fechou no host."""
+        if self.store.carregar_fabrica_commitada().aprovacao != "host":
+            return
+        for spec in self.store.listar_specs():
+            if spec.status is not StatusSpec.AGUARDANDO_DONO:
+                continue
+            async with self._locks[spec.id]:
+                try:
+                    estado = await self.host.estado(spec.pr)
+                except HostErro as exc:
+                    self._avisar(spec.supervisor, spec, f"Não consegui consultar o PR da {spec.id}: {exc}")
+                    continue
+                if estado == "mergeado":
+                    base = self.store.carregar_fabrica().branch_base
+                    await self._concluir_merge(spec, await self._entrega(spec, base))
+                elif estado == "fechado":
+                    spec = self._mudar(replace(spec, pr=replace(spec.pr, status="fechado")), StatusSpec.ARQUIVADA)
+                    await self.worktrees.remover_spec(spec.id)
+                    self._avisar(spec.supervisor, spec, f"O dono fechou o PR da {spec.id} sem merge; spec arquivada.")
 
     def _mudar(self, spec: Spec, novo: StatusSpec) -> Spec:
         validar_transicao_spec(spec.status, novo)
@@ -206,7 +270,7 @@ class FluxoDeSpec:
             if aprovado:
                 await self._abrir_pr(spec)
                 return []
-            criadas = [self._tarefa_de_correcao(spec, motivo, qa) for motivo in motivos]
+            criadas = [self._tarefa_de_correcao(spec, motivo, qa, "QA") for motivo in motivos]
             spec = self._mudar(spec, StatusSpec.EM_ANDAMENTO)
             lista = "\n".join(f"- {t}: {m}" for t, m in zip(criadas, motivos, strict=True))
             self._avisar(
@@ -217,21 +281,21 @@ class FluxoDeSpec:
             )
             return criadas
 
-    def _tarefa_de_correcao(self, spec: Spec, motivo: str, qa: str) -> str:
+    def _tarefa_de_correcao(self, spec: Spec, motivo: str, autor: str, origem: str) -> str:
         supervisor = spec.dono or spec.supervisor
         tarefa = Tarefa(
             id=self.store.proximo_id_tarefa(spec.id),
             spec=spec.id,
-            titulo=f"QA: {motivo.strip().splitlines()[0][:70]}",
+            titulo=f"{origem}: {motivo.strip().splitlines()[0][:70]}",
             status=StatusTarefa.TODO,
             responsavel=None,
             revisor=supervisor,
-            criada_por=qa,
-            corpo=f"## Descrição\nReprovado no QA: {motivo.strip()}\n\n"
-            "## Critério de pronto\nO QA aprova este ponto.\n\n## Histórico\n",
+            criada_por=autor,
+            corpo=f"## Descrição\nReprovado por {origem}: {motivo.strip()}\n\n"
+            f"## Critério de pronto\n{origem} aprova este ponto.\n\n## Histórico\n",
         )
         self.store.salvar_tarefa(tarefa)
-        self.store.commit(f"{spec.id}/{tarefa.id}: correção pedida pelo QA")
+        self.store.commit(f"{spec.id}/{tarefa.id}: correção pedida por {origem}")
         self.eventos.publicar(
             "tarefa", spec=spec.id, tarefa=tarefa.id, status=tarefa.status.value, acao="criada", titulo=tarefa.titulo
         )
@@ -278,6 +342,9 @@ class FluxoDeSpec:
             spec = self._mudar(spec, StatusSpec.AGUARDANDO_POLITICA)
             self._avisar(spec.supervisor, spec, f"PR da {spec.id} aprovado, mas uma política do host impediu o merge.")
             return
+        await self._concluir_merge(spec, entrega)
+
+    async def _concluir_merge(self, spec: Spec, entrega: Entrega) -> None:
         spec = self._mudar(replace(spec, pr=replace(spec.pr, status="mergeado")), StatusSpec.MERGEADA)
         await self.worktrees.remover_spec(spec.id)
         spec = self._mudar(spec, StatusSpec.ARQUIVADA)

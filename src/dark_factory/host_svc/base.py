@@ -32,6 +32,10 @@ class HostPR(Protocol):
         """True se mergeou; False se uma política do host impediu (aguardando_politica)."""
         ...
 
+    async def estado(self, pr: PullRequest) -> str:
+        """'aberto', 'mergeado' ou 'fechado' (sem merge): usado no modo de aprovação `host`."""
+        ...
+
 
 async def rodar(cwd: Path, *args: str) -> tuple[int, str, str]:
     proc = await asyncio.create_subprocess_exec(

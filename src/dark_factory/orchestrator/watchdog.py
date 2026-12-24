@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 from datetime import datetime
 
+from dark_factory.mcp_server.tools import FluxoSpec
 from dark_factory.orchestrator.ociosidade import Ociosidade
 from dark_factory.orchestrator.supervisor import SupervisorSessoes
 
@@ -20,3 +21,11 @@ async def vigiar_turnos(
         if ociosidade is not None:
             with contextlib.suppress(Exception):
                 ociosidade.verificar(agora)
+
+
+async def vigiar_host(fluxo: FluxoSpec, intervalo_s: float = 120.0) -> None:
+    """Modo de aprovação `host`: de tempos em tempos, confere se o dono mergeou ou fechou o PR no host."""
+    while True:
+        await asyncio.sleep(intervalo_s)
+        with contextlib.suppress(Exception):
+            await fluxo.verificar_host()

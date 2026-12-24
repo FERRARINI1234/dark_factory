@@ -34,6 +34,16 @@ class LocalHost:
         dados["revisoes"].append({"aprovado": aprovado, "comentarios": comentarios})
         self._arquivo(pr).write_text(json.dumps(dados, ensure_ascii=False, indent=2))
 
+    async def estado(self, pr: PullRequest) -> str:
+        """Mergeado quando a branch do PR já está contida na base do remoto (alguém fez o merge por fora)."""
+        dados = json.loads(self._arquivo(pr).read_text())
+        if dados.get("fechado"):
+            return "fechado"
+        base = dados["base"]
+        await git(self.repo, "fetch", "-q", "origin", f"+refs/heads/{base}:refs/heads/{base}")
+        codigo, _, _ = await rodar(self.repo, "git", "merge-base", "--is-ancestor", dados["branch"], base)
+        return "mergeado" if codigo == 0 else "aberto"
+
     async def merge(self, pr: PullRequest) -> bool:
         dados = json.loads(self._arquivo(pr).read_text())
         codigo, _, _ = await rodar(self.repo, "git", "push", "-q", "origin", f"{dados['branch']}:{dados['base']}")

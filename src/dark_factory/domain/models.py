@@ -31,6 +31,7 @@ class StatusSpec(StrEnum):
     EM_REVISAO = "em_revisao"
     MUDANCAS_PEDIDAS = "mudancas_pedidas"
     APROVADA = "aprovada"
+    AGUARDANDO_DONO = "aguardando_dono"
     AGUARDANDO_POLITICA = "aguardando_politica"
     MERGEADA = "mergeada"
     ARQUIVADA = "arquivada"
@@ -101,6 +102,7 @@ class Sandbox:
 
 
 TIPOS_DE_DESTINO = ("slack", "discord", "teams", "ntfy", "webhook")
+MODOS_DE_APROVACAO = ("automatica", "dono", "host")
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +124,9 @@ class Fabrica:
     host: str = "auto"
     supervisor: str | None = None
     revisor_pr: str | None = None
+    aprovacao: str = "automatica"
+    """automatica: a fábrica mergeia o que o revisor aprova. dono: espera o dono aprovar (card, CLI ou MCP).
+    host: o PR fica aberto e o merge é do dono no GitHub ou no Azure DevOps; a fábrica detecta e segue."""
     qa: str | None = None
     """Persona de QA: aprova ou reprova a spec antes do PR. Sem ela, só o `comando_qa` (se houver) roda."""
     comando_qa: str | None = None

@@ -140,6 +140,11 @@ repete até a aprovação.
   se a base andou durante a revisão.
 - **Gate de merge.** Depois da sincronização, o gate roda de novo. Se falhar, a spec volta para "em
   andamento" com a tarefa "Corrigir falha do gate de merge".
+- **Aprovação do merge.** Com `aprovacao: automatica` (padrão), a fábrica mergeia o que o revisor aprova,
+  sem ninguém. Com `dono`, a spec aprovada fica `aguardando_dono` até você decidir pelos botões do card, por
+  `dark-factory aprovar SPEC-003 [--reprovar "motivo"]` ou por `admin_aprovar_spec`; cada motivo de
+  reprovação vira uma tarefa. Com `host`, o PR fica aberto e o merge é seu no GitHub ou no Azure DevOps; a
+  fábrica confere a cada 2 minutos e, mergeado, faz a limpeza e a nota no cérebro (fechado sem merge, arquiva).
 - **QA (opcional).** Depois do gate de merge e antes do PR. Só com `comando_qa`, ele é mais um gate: se
   falhar, vira a tarefa "Corrigir falha do comando de QA". Com a persona `qa`, a spec vai para `em_qa`, e
   ela recebe o worktree da integração e a saída do comando. Ela decide com `qa_aprovar` (o PR abre) ou
@@ -444,7 +449,7 @@ Ferramentas disponíveis:
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
 - Acompanhamento: `admin_status`, `admin_ver_spec`, `admin_metricas`, `admin_falar_com_persona`
-- Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`
+- Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`, `admin_aprovar_spec`
 - Cérebro: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
 
 ## Configuração da fábrica
@@ -476,6 +481,7 @@ gates:                     # opcional, mas recomendado
   timeout_s: 600
   integracao: true         # antes de cada commit de tarefa
   merge: true              # depois da sincronização com a base, antes do PR e do merge
+aprovacao: automatica      # automatica | dono | host (quem decide o merge depois do revisor)
 qa: <uuid>                 # opcional: persona que aprova ou reprova a spec antes do PR
 comando_qa: uv run python -m app --smoke   # opcional: smoke na integração antes do PR
 isolamento: regras         # nenhum | regras | sandbox (ver docs/ISOLATION.md)

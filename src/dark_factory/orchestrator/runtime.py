@@ -41,6 +41,7 @@ class Orquestrador:
     intake: Intake = field(init=False)
     ociosidade: Ociosidade = field(init=False)
     notificador: Notificador = field(init=False)
+    fluxo: FluxoSpec = field(init=False)
 
     @classmethod
     def montar(
@@ -89,8 +90,9 @@ class Orquestrador:
             lambda: {p.uuid: p.nome for p in store.listar_personas()},
         )
         eventos.ouvir(orq.notificador.ouvir)
+        orq.fluxo = fluxo(orq)
         orq.ferramentas = FerramentasFabrica(
-            store, worktrees, integracao, mailbox, fluxo(orq), eventos, encerrar_sessao=supervisor.encerrar
+            store, worktrees, integracao, mailbox, orq.fluxo, eventos, encerrar_sessao=supervisor.encerrar
         )
         return orq
 

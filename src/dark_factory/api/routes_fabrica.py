@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from dark_factory.admin.service import AdminService
 from dark_factory.api.deps import orquestrador
 from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.orchestrator.spec_flow import DecisaoInvalida
 from dark_factory.store.codec import spec_para_meta, tarefa_para_meta
 from dark_factory.store.factory_store import NaoEncontrado
 from dark_factory.telemetry.linha_do_tempo import linha_com_custo
@@ -36,6 +37,7 @@ async def fabrica(orq: Orq) -> dict[str, Any]:
         "branch_base": f.branch_base,
         "supervisor": f.supervisor,
         "revisor_pr": f.revisor_pr,
+        "aprovacao": f.aprovacao,
         "qa": f.qa,
         "comando_qa": f.comando_qa,
         "paralelismo_max": f.paralelismo_max,
@@ -57,6 +59,24 @@ async def linha_do_tempo(orq: Orq, spec_id: str) -> list[dict[str, Any]]:
     except NaoEncontrado as exc:
         raise HTTPException(404, f"spec {spec_id} não existe") from exc
     return linha_com_custo(orq.store.runtime, spec_id.upper())
+
+
+class DecisaoDono(BaseModel):
+    aprovar: bool
+    motivos: list[str] = []
+
+
+@router.post("/specs/{spec_id}/aprovacao")
+async def aprovacao(orq: Orq, spec_id: str, d: DecisaoDono) -> dict[str, Any]:
+    """Modo de aprovação `dono`: aprova (merge) ou reprova (cada motivo vira uma tarefa)."""
+    try:
+        orq.store.obter_spec(spec_id.upper())
+        criadas = await orq.fluxo.apos_decisao_do_dono(spec_id.upper(), d.aprovar, d.motivos)
+    except NaoEncontrado as exc:
+        raise HTTPException(404, f"spec {spec_id} não existe") from exc
+    except DecisaoInvalida as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"status": orq.store.obter_spec(spec_id.upper()).status.value, "tarefas": criadas}
 
 
 @router.get("/metricas")

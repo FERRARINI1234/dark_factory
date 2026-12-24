@@ -14,7 +14,7 @@ from mcp.server import MCPServer
 from dark_factory.api import events, routes_cerebro, routes_fabrica, routes_personas
 from dark_factory.mcp_server.server import ASGIApp, Escopo, app_mcp
 from dark_factory.orchestrator.runtime import Orquestrador
-from dark_factory.orchestrator.watchdog import vigiar_turnos
+from dark_factory.orchestrator.watchdog import vigiar_host, vigiar_turnos
 
 
 def _pasta_ui() -> Path:
@@ -35,6 +35,7 @@ def criar_app(orq: Orquestrador, mcps: tuple[MCPServer, ...] = (), intervalo_dem
     async def ciclo(_: FastAPI) -> AsyncIterator[None]:
         vigia = asyncio.create_task(_vigiar_demandas(orq, intervalo_demandas))
         watchdog = asyncio.create_task(vigiar_turnos(orq.supervisor, orq.ociosidade))
+        host = asyncio.create_task(vigiar_host(orq.fluxo))
         async with contextlib.AsyncExitStack() as pilha:
             for mcp in mcps:
                 await pilha.enter_async_context(mcp.session_manager.run())
@@ -44,6 +45,7 @@ def criar_app(orq: Orquestrador, mcps: tuple[MCPServer, ...] = (), intervalo_dem
             finally:
                 vigia.cancel()
                 watchdog.cancel()
+                host.cancel()
                 await orq.parar()
 
     app = FastAPI(title="dark_factory", lifespan=ciclo)

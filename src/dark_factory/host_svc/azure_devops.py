@@ -66,6 +66,25 @@ class AzureDevOpsHost:
         if codigo != 0:
             raise HostErro(f"az repos pr set-vote: {err or out}")
 
+    async def estado(self, pr: PullRequest) -> str:
+        codigo, out, err = await rodar(
+            self.cwd,
+            "az",
+            "repos",
+            "pr",
+            "show",
+            "--id",
+            numero_do_pr(pr.url),
+            "--query",
+            "status",
+            "-o",
+            "tsv",
+            *self._comuns(),
+        )
+        if codigo != 0:
+            raise HostErro(f"az repos pr show: {err or out}")
+        return {"completed": "mergeado", "abandoned": "fechado"}.get(out.strip(), "aberto")
+
     async def merge(self, pr: PullRequest) -> bool:
         codigo, _, _ = await rodar(
             self.cwd,

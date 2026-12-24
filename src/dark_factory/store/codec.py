@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from dark_factory.domain.models import (
+    MODOS_DE_APROVACAO,
     TIPOS_DE_DESTINO,
     CatalogoAgentes,
     Demanda,
@@ -76,6 +77,7 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "host": f.host,
         "supervisor": f.supervisor,
         "revisor_pr": f.revisor_pr,
+        "aprovacao": f.aprovacao,
         "qa": f.qa,
         "comando_qa": f.comando_qa,
         "catalogos_agentes": [{"provedor": c.provedor.value, "caminho": c.caminho} for c in f.catalogos_agentes],
@@ -115,6 +117,12 @@ def _gate(bruto: Any) -> Gate | None:
     )
 
 
+def _escolha(valor: Any, campo: str, opcoes: tuple[str, ...]) -> str:
+    if valor not in opcoes:
+        raise ValueError(f"{campo}: {valor!r} inválido (use {', '.join(opcoes)})")
+    return str(valor)
+
+
 def _destino(bruto: Any) -> Destino:
     if not isinstance(bruto, dict) or bruto.get("tipo") not in TIPOS_DE_DESTINO or not bruto.get("url_env"):
         raise ValueError(
@@ -142,6 +150,7 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         host=meta.get("host", "auto"),
         supervisor=meta.get("supervisor"),
         revisor_pr=meta.get("revisor_pr"),
+        aprovacao=_escolha(meta.get("aprovacao", "automatica"), "aprovacao", MODOS_DE_APROVACAO),
         qa=meta.get("qa"),
         comando_qa=meta.get("comando_qa"),
         catalogos_agentes=tuple(

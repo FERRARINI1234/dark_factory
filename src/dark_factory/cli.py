@@ -254,6 +254,31 @@ def metricas(
     typer.echo(relatorio(Metricas(store.runtime, store.listar_personas()).calcular(corte)))
 
 
+@app.command()
+def aprovar(
+    spec: Annotated[str, typer.Argument(help="Spec aguardando o dono, ex.: SPEC-003.")],
+    fabrica: OpcFabrica = None,
+    reprovar: Annotated[
+        list[str] | None, typer.Option("--reprovar", help="Reprova com este motivo (repita para vários).")
+    ] = None,
+) -> None:
+    """Modo de aprovação 'dono': aprova o merge da spec ou reprova com motivos. Precisa da fábrica no ar."""
+    from dark_factory.orchestrator.processos import RegistroServe
+
+    store = _fabrica(fabrica)
+    if (ativo := RegistroServe(store.runtime).ativo()) is None:
+        typer.secho("A fábrica precisa estar no ar (dark-factory serve).", fg="red", err=True)
+        raise typer.Exit(1)
+    corpo = {"aprovar": not reprovar, "motivos": reprovar or []}
+    r = httpx.post(f"http://127.0.0.1:{ativo.porta}/api/specs/{spec}/aprovacao", json=corpo, timeout=120)
+    if r.status_code != 200:
+        typer.secho(r.json().get("detail", r.text), fg="red", err=True)
+        raise typer.Exit(1)
+    dados = r.json()
+    extra = f" · tarefas de correção: {', '.join(dados['tarefas'])}" if dados["tarefas"] else ""
+    typer.echo(f"{spec.upper()}: {dados['status']}{extra}")
+
+
 @app.command("notificar-teste")
 def notificar_teste(fabrica: OpcFabrica = None) -> None:
     """Manda um aviso de exemplo a cada destino de notificações da fábrica e diz o que aconteceu com cada um."""

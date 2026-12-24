@@ -31,3 +31,10 @@ class FluxoNulo:
     async def apos_qa(self, spec_id: str, aprovado: bool, motivos: list[str], qa: str) -> list[str]:
         self.revisoes.append((spec_id, aprovado, "; ".join(motivos)))
         return []
+
+    async def apos_decisao_do_dono(self, spec_id: str, aprovado: bool, motivos: list[str]) -> list[str]:
+        self.revisoes.append((spec_id, aprovado, "; ".join(motivos)))
+        return []
+
+    async def verificar_host(self) -> None:
+        return None

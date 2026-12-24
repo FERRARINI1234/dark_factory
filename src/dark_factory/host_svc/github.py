@@ -60,6 +60,14 @@ class GitHubHost:
         if codigo != 0:
             raise HostErro(f"gh pr comment: {err or out}")
 
+    async def estado(self, pr: PullRequest) -> str:
+        codigo, out, err = await rodar(
+            self.cwd, "gh", "pr", "view", numero_do_pr(pr.url), "--repo", self.repo, "--json", "state", "-q", ".state"
+        )
+        if codigo != 0:
+            raise HostErro(f"gh pr view: {err or out}")
+        return {"MERGED": "mergeado", "CLOSED": "fechado"}.get(out.strip(), "aberto")
+
     async def merge(self, pr: PullRequest) -> bool:
         codigo, _, _ = await rodar(self.cwd, "gh", "pr", "merge", numero_do_pr(pr.url), "--repo", self.repo, "--merge")
         return codigo == 0

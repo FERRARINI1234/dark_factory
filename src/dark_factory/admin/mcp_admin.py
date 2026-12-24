@@ -16,6 +16,7 @@ from dark_factory.domain.models import Mensagem, TipoMensagem
 from dark_factory.mcp_server.server import CABECALHO_TOKEN
 from dark_factory.mcp_server.tools import Recusa
 from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.orchestrator.spec_flow import DecisaoInvalida
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 from dark_factory.telemetry.metricas import Metricas, intervalo, relatorio
@@ -263,6 +264,20 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         except ValueError as exc:
             raise Recusa(str(exc)) from exc
         return relatorio(Metricas(orq.store.runtime, orq.store.listar_personas()).calcular(corte))
+
+    @mcp.tool()
+    async def admin_aprovar_spec(spec_id: str, decisao: str, ctx: Context, motivos: list[str] | None = None) -> str:
+        """Modo de aprovação 'dono': decisao = 'aprovar' (a fábrica mergeia) ou 'reprovar' (cada motivo vira uma
+        tarefa de correção e o PR volta à revisão quando elas forem integradas)."""
+        autorizar(ctx)
+        if decisao not in ("aprovar", "reprovar"):
+            raise Recusa("decisao deve ser 'aprovar' ou 'reprovar'.")
+        try:
+            criadas = await orq.fluxo.apos_decisao_do_dono(spec_id.upper(), decisao == "aprovar", motivos or [])
+        except (NaoEncontrado, DecisaoInvalida) as exc:
+            raise tratar(exc) from exc
+        status = orq.store.obter_spec(spec_id.upper()).status.value
+        return f"{spec_id.upper()}: {status}." + (f" Tarefas de correção: {', '.join(criadas)}." if criadas else "")
 
     @mcp.tool()
     def admin_ver_spec(spec_id: str, ctx: Context) -> str:
