@@ -73,6 +73,30 @@ function commitsHTML(d, esc) {
   }).join("");
 }
 
+// A visão macro: a spec virou estas tarefas, cada uma implementada neste commit, dentro deste PR.
+function rastroHTML(d, esc) {
+  const r = d.rastro;
+  const pr = r.pr;
+  const indice = new Map(d.commits.map((c, i) => [c.sha, i]));
+  const SITUACAO = { aberto: "aberto", mergeado: "mergeado", fechado: "fechado sem merge" };
+  const nome = pr.numero ? `PR #${esc(pr.numero)}` : "PR";
+  const prHTML = !pr.url ? `<span class="mut">PR ainda não aberto</span>`
+    : (/^https?:/.test(pr.url) ? `<a href="${esc(pr.url)}" target="_blank" rel="noopener noreferrer">${nome}</a>` : `<b>${nome}</b>`)
+      + (pr.status ? ` <span class="tag${pr.status === "mergeado" ? " ok" : ""}">${esc(SITUACAO[pr.status] || pr.status)}</span>` : "")
+      + (r.merge_sha ? ` <span class="mut">merge <code>${esc(r.merge_sha.slice(0, 7))}</code></span>` : "");
+  const tarefas = r.tarefas.map((t) => {
+    const shas = t.commits.map((c) => `<button class="l-sha" data-commit="${indice.get(c.sha)}" title="Detalhes do commit"><code>${esc(c.curto)}</code></button>`
+      + (c.url ? ` <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir ${esc(c.curto)} no host">↗</a>` : "")
+      + (c.situacao === "pendente" ? ` <span class="tag">em revisão</span>` : "")).join(" ");
+    return `<li><span class="l-tid">${esc(t.id)}</span> <span class="l-ttit">${esc(t.titulo)}</span>
+      <span class="l-pontos" aria-hidden="true"></span><span class="l-shas">${shas || `<span class="mut">${t.status === "done" ? "sem commit registrado" : "sem commit ainda"}</span>`}</span>
+      ${t.devolucoes ? `<small class="mut">${t.devolucoes} devolução(ões)</small>` : ""}</li>`;
+  }).join("");
+  return `<div class="l-rastro"><div><b>${esc(d.spec.id)}</b> · ${esc(d.spec.titulo)}</div>
+    <div class="l-pr">${prHTML}</div>
+    <ul>${tarefas || `<li class="mut">Nenhuma tarefa ainda.</li>`}</ul></div>`;
+}
+
 function abrirMarca(t, m, esc) {
   const d = document.querySelector("#drawer");
   d.innerHTML = `<button class="btn" style="float:right" id="fechar" aria-label="Fechar">✕</button>
@@ -112,11 +136,12 @@ export async function telaLineage(ctx) {
     <div class="mut">${esc(s.status.replaceAll("_", " "))} · demanda de ${esc(data(d.inicio))}${merge ? ` · merge em ${esc(data(merge.inicio))}` : d.encerrada ? "" : " · em andamento"}
       ${s.pr && /^https?:/.test(s.pr) ? ` · <a href="${esc(s.pr)}" target="_blank" rel="noopener noreferrer">PR</a>` : ""}</div>
     ${d.aviso ? `<div class="l-aviso">${esc(d.aviso)}</div>` : ""}
+    <section class="card l-sec"><h2>Rastro <small class="mut">spec → PR → tarefas → commit de cada tarefa</small></h2>${rastroHTML(d, esc)}</section>
     ${numerosHTML(d, esc)}
     <section class="card l-sec"><h2>Caminho da spec</h2>${etapasHTML(d, esc)}</section>
     <section class="card l-sec"><h2>Tarefas ao longo do tempo <small class="mut">${esc(hora(d.inicio))} → ${esc(hora(d.fim))}</small></h2>${tarefasHTML(d, esc)}</section>
-    <section class="card l-sec"><h2>Commits <small class="mut">${d.numeros.commits.vigentes} vigente(s), um por tarefa${d.numeros.commits.substituidos ? `; ${d.numeros.commits.substituidos} substituído(s)` : ""}</small></h2>
-      ${commitsHTML(d, esc)}</section>`;
+    <details class="card l-sec l-hist"><summary><h2>Todos os commits <small class="mut">${d.numeros.commits.vigentes} vigente(s)${d.numeros.commits.substituidos ? `, ${d.numeros.commits.substituidos} substituído(s)` : ""}</small></h2></summary>
+      ${commitsHTML(d, esc)}</details>`;
   app.querySelectorAll("[data-marca]").forEach((b) => (b.onclick = () => {
     const [i, j] = b.dataset.marca.split(":").map(Number);
     abrirMarca(d.tarefas[i], d.tarefas[i].marcas[j], esc);

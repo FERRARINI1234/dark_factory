@@ -223,3 +223,26 @@ def test_nova_tentativa_sem_devolucao_tem_motivo() -> None:
 def test_spec_antiga_com_tarefa_de_sincronizacao_e_sem_eventos_nao_quebra() -> None:
     d = montar([], [tarefa("T-01"), tarefa("T-02", sistema="sincronizacao")])
     assert [et["nome"] for et in d["etapas"]] == ["Demanda"] and d["aviso"] == AVISO_ANTIGA
+
+
+def test_rastro_liga_tarefa_ao_commit_e_ao_pr() -> None:
+    eventos = [
+        ev_commit(10, "tentativa", [c("aaa1111", "T-01")], tarefa="T-01"),
+        ev_tarefa(20, "T-01", "devolvida"),
+        ev_commit(30, "integrado", [c("bbb2222", "T-01")], tarefa="T-01"),
+        ev_commit(40, "integrado", [c("ccc3333", "T-02")], tarefa="T-02"),
+        ev_commit(50, "sincronizado", [c("ddd4444", "T-01"), c("eee5555", "T-02")]),
+        ev_commit(60, "tentativa", [c("fff6666", "T-03")], tarefa="T-03"),
+    ]
+    tarefas = [tarefa("T-01"), tarefa("T-02"), tarefa("T-03", StatusTarefa.DOING), tarefa("T-04", StatusTarefa.TODO)]
+    tarefas.append(tarefa("T-05", sistema="sincronizacao"))
+    r = montar(eventos, tarefas)["rastro"]
+    assert r["pr"] == {"url": PR, "numero": "18", "status": None}
+    assert [(t["id"], [x["curto"] for x in t["commits"]], t["devolucoes"]) for t in r["tarefas"]] == [
+        ("T-01", ["ddd4444"], 1),
+        ("T-02", ["eee5555"], 0),
+        ("T-03", ["fff6666"], 0),
+        ("T-04", [], 0),
+    ]
+    assert r["tarefas"][2]["commits"][0]["situacao"] == "pendente"
+    assert "└─ PR #18" in texto_do_lineage(montar(eventos, tarefas))

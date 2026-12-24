@@ -52,6 +52,7 @@ def montar_lineage(e: EntradaLineage, agora: datetime) -> dict[str, Any]:
         "fim": fim.isoformat(),
         "encerrada": encerrada,
         "numeros": _numeros(e, commits, _duracao(e, fim)),
+        "rastro": _rastro(e, commits, merge_sha),
         "etapas": _etapas(e, merge_sha),
         "tarefas": _tarefas(e),
         "commits": commits,
@@ -298,6 +299,35 @@ def _nome_do_pr(url: str | None) -> str:
 # ---------- tarefas ao longo do tempo ----------
 
 
+def _rastro(e: EntradaLineage, commits: Sequence[dict[str, Any]], merge_sha: str | None) -> dict[str, Any]:
+    """A visão macro: a spec virou estas tarefas, cada uma implementada neste(s) commit(s), dentro deste PR.
+    Só os commits vigentes (e os em revisão); os substituídos ficam no histórico. Tarefa de sistema sem commit
+    (sincronização, por exemplo) fica de fora."""
+    por_tarefa: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
+    for c in commits:
+        if c["situacao"] != "substituido" and c["tarefa"]:
+            por_tarefa[c["tarefa"]].append({k: c[k] for k in ("sha", "curto", "url", "situacao")})
+    devolucoes = Counter(
+        ev.get("tarefa") for ev in e.eventos if ev["tipo"] == "tarefa" and ev.get("acao") == "devolvida"
+    )
+    return {
+        "pr": {"url": e.spec.pr.url, "numero": numero_do_pr(e.spec.pr.url), "status": e.spec.pr.status},
+        "merge_sha": merge_sha,
+        "tarefas": [
+            {
+                "id": t.id,
+                "titulo": t.titulo,
+                "sistema": t.sistema,
+                "status": t.status.value,
+                "devolucoes": devolucoes[t.id],
+                "commits": por_tarefa.get(t.id, []),
+            }
+            for t in e.tarefas
+            if not t.sistema or por_tarefa.get(t.id)
+        ],
+    }
+
+
 def _tarefas(e: EntradaLineage) -> list[dict[str, Any]]:
     custos = custo_por_tarefa(e.spans)
     por_tarefa: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -373,6 +403,7 @@ def texto_do_lineage(d: Mapping[str, Any]) -> str:
     ]
     if d["aviso"]:
         linhas.append(f"Aviso: {d['aviso']}")
+    linhas += ["", *_texto_do_rastro(d)]
     linhas.append(
         "\nCaminho: " + " → ".join(f"{et['nome']}" + (f" ({et['nota']})" if et["nota"] else "") for et in d["etapas"])
     )
@@ -380,10 +411,30 @@ def texto_do_lineage(d: Mapping[str, Any]) -> str:
     for t in d["tarefas"]:
         quem = t["responsavel"] or "sem responsável"
         linhas.append(f"  {t['id']} {t['titulo']} · {quem} · {t['resumo']} · US$ {t['custo_usd']:.2f}")
-    linhas.append("\nCommits:")
+    linhas.append("\nTodos os commits:")
     for c in d["commits"]:
         situacao = {"vigente": "", "pendente": " [em revisão]"}.get(c["situacao"], f" [substituído: {c['motivo']}]")
         linhas.append(
             f"  {c['curto']} {c['tarefa'] or '—'} {c['mensagem']} (+{c['adicionadas']} -{c['removidas']}){situacao}"
         )
     return "\n".join(linhas)
+
+
+def _texto_do_rastro(d: Mapping[str, Any]) -> list[str]:
+    r, s = d["rastro"], d["spec"]
+    pr = r["pr"]
+    situacao = {"aberto": "aberto", "mergeado": "mergeado", "fechado": "fechado sem merge"}.get(pr["status"] or "", "")
+    if pr["url"]:
+        nome = f"PR #{pr['numero']}" if pr["numero"] else "PR"
+        cabeca = f"{nome}{f' · {situacao}' if situacao else ''}" + (
+            f" (merge {r['merge_sha'][:7]})" if r["merge_sha"] else ""
+        )
+    else:
+        cabeca = "PR ainda não aberto"
+    linhas = ["Rastro:", f"{s['id']} · {s['titulo']}", f"└─ {cabeca}"]
+    for i, t in enumerate(r["tarefas"]):
+        ramo = "└─" if i == len(r["tarefas"]) - 1 else "├─"
+        shas = ", ".join(c["curto"] + (" (em revisão)" if c["situacao"] == "pendente" else "") for c in t["commits"])
+        dev = f" ({t['devolucoes']} devolução(ões))" if t["devolucoes"] else ""
+        linhas.append(f"   {ramo} {t['id']} {t['titulo']} · {shas or 'sem commit'}{dev}")
+    return linhas
