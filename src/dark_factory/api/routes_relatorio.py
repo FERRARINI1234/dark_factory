@@ -32,13 +32,15 @@ async def relatorio(orq: Orq, desde: str | None = None, ate: str | None = None) 
 @router.get("/relatorio.csv")
 async def relatorio_csv(orq: Orq, desde: str | None = None, ate: str | None = None) -> Response:
     d = await asyncio.to_thread(ler_relatorio, orq.store, _periodo(desde, ate), agora())
-    return _anexo(csv_do_relatorio(d), "text/csv", "relatorio.csv")
+    # BOM: sem ele, o Excel abre o CSV como latin-1 e estraga os acentos dos títulos
+    return _anexo("\ufeff" + csv_do_relatorio(d), "text/csv", "relatorio.csv")
 
 
 @router.get("/relatorio.md")
 async def relatorio_md(orq: Orq, desde: str | None = None, ate: str | None = None) -> Response:
     d = await asyncio.to_thread(ler_relatorio, orq.store, _periodo(desde, ate), agora())
-    return _anexo(markdown_do_relatorio(d, orq.store.carregar_fabrica().nome), "text/markdown", "relatorio.md")
+    fabrica = await asyncio.to_thread(orq.store.carregar_fabrica)
+    return _anexo(markdown_do_relatorio(d, fabrica.nome), "text/markdown", "relatorio.md")
 
 
 def _anexo(texto: str, tipo: str, nome: str) -> Response:

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -165,5 +166,46 @@ def test_csv_e_markdown() -> None:
     assert linhas[1].startswith("SPEC-001,Spec SPEC-001,") and linhas[1].endswith(",https://github.com/o/r/pull/1")
     md = markdown_do_relatorio(r, "loja")
     assert md.startswith("# Relatório de entregas · loja") and "- Specs entregues: 2" in md
-    assert "Aprovados na 1ª revisão: 50% (1 de 2)" in md and "[#1](https://github.com/o/r/pull/1)" in md
+    assert "Aprovados na 1ª revisão: 50% (1 de 2)" in md and "[#1](<https://github.com/o/r/pull/1>)" in md
     assert "Nenhuma spec entregue" in markdown_do_relatorio(montar_relatorio([], periodo(7), AGORA))
+
+
+def test_semanas_com_eventos_em_outro_fuso() -> None:
+    """Merge gravado em UTC cai na semana certa de um período em -03:00 (antes, sumia do gráfico)."""
+    brasil = timezone(timedelta(hours=-3))
+    agora = AGORA.astimezone(brasil)
+    e = entregue("SPEC-001", datetime(2026, 12, 14, 10, 0, tzinfo=UTC))
+    r = montar_relatorio([e], Periodo(agora - timedelta(days=14), agora, "x"), agora)
+    assert {s["inicio"]: s["mergeados"] for s in r["semanas"]}["2026-12-14"] == 1
+
+
+def test_pr_fechado_de_spec_reaberta_nao_conta_como_fechado_agora() -> None:
+    reaberta = entrada("SPEC-005", dia(40), [ev(dia(39), "SPEC-005", status="pr_aberto")], pr_status="fechado")
+    reaberta = replace(reaberta, spec=replace(reaberta.spec, status=StatusSpec.EM_ANDAMENTO))
+    assert montar_relatorio([reaberta], periodo(7), AGORA)["numeros"]["prs"]["fechados"] == 0
+
+
+def test_spec_com_dado_estragado_sai_sozinha() -> None:
+    boa = entregue("SPEC-001", dia(1))
+    estragada = entregue("SPEC-002", dia(2))
+    estragada = replace(estragada, eventos=[*estragada.eventos, {"tipo": "spec", "em": "ontem", "status": "x"}])
+    r = montar_relatorio([boa, estragada], periodo(7), AGORA)
+    assert [s["id"] for s in r["specs"]] == ["SPEC-001"] and r["ignoradas"] == ["SPEC-002"]
+
+
+def test_titulos_nao_viram_formula_nem_markdown_ativo() -> None:
+    e = entregue("SPEC-001", dia(1))
+    e = replace(e, spec=replace(e.spec, titulo='=HYPERLINK("http://x") ![p](http://t/p.png) a|b'))
+    r = montar_relatorio([e], periodo(7), AGORA)
+    assert csv_do_relatorio(r).splitlines()[1].split(",", 2)[1].startswith("\"'=HYPERLINK")
+    md = markdown_do_relatorio(r)
+    assert "![p](" not in md and "\\!\\[p\\]" in md and "a\\|b" in md
+
+
+def test_periodo_limites() -> None:
+    p = periodo_de("2026-12-01", "2026-12-10", AGORA)
+    assert p.contem(p.ate.replace(microsecond=999999)) and p.rotulo == ""
+    assert periodo_de("1d", None, AGORA).rotulo == "último dia"
+    assert periodo_de("24h", None, AGORA).rotulo == "últimas 24 horas"
+    with pytest.raises(ValueError, match="longo demais"):
+        periodo_de("999999999d", None, AGORA)

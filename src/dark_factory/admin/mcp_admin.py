@@ -306,7 +306,8 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         except ValueError as exc:
             raise Recusa(str(exc)) from exc
         dados = await asyncio.to_thread(ler_relatorio, orq.store, janela, agora())
-        return markdown_do_relatorio(dados, orq.store.carregar_fabrica().nome)
+        fabrica = await asyncio.to_thread(orq.store.carregar_fabrica)
+        return markdown_do_relatorio(dados, fabrica.nome)
 
     @mcp.tool()
     async def admin_aprovar_spec(spec_id: str, decisao: str, ctx: Context, motivos: list[str] | None = None) -> str:

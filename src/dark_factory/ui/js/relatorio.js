@@ -21,7 +21,9 @@ function duracao(s) {
 
 function intervalo(p) {
   const ate = diaAno(p.ate);
-  return p.desde ? `${p.rotulo} · ${diaAno(p.desde)} a ${ate}` : `tudo, até ${ate}`;
+  if (!p.desde) return `tudo, até ${ate}`;
+  const datas = `${diaAno(p.desde)} a ${ate}`;
+  return p.rotulo ? `${p.rotulo} · ${datas}` : datas;
 }
 
 function numerosHTML(n) {
@@ -86,9 +88,10 @@ export async function telaRelatorio({ app, api, esc }) {
       <span class="sp"></span><div class="r-periodos" role="group" aria-label="Período">${botoes}</div>
       <a class="btn" href="/api/relatorio.csv${consulta}" download>Exportar CSV</a>
       <a class="btn" href="/api/relatorio.md${consulta}" download>Exportar Markdown</a></div>
+    ${d.ignoradas.length ? `<div class="l-aviso">Fora do relatório por dados ilegíveis: ${esc(d.ignoradas.join(", "))}. Veja o log do serve.</div>` : ""}
     ${numerosHTML(d.numeros)}
     <div class="r-lado">
-      <section class="card l-sec r-sem"><h2>Pull requests por semana</h2>
+      <section class="card l-sec r-sem"><h2>Pull requests por semana${d.semanas_omitidas ? ` <small class="mut">últimas ${d.semanas.length} semanas</small>` : ""}</h2>
         <div class="r-legenda"><span><i class="r-b a"></i>abertos</span><span><i class="r-b m"></i>mergeados</span></div>
         ${semanasHTML(d.semanas)}</section>
       <section class="card l-sec r-tempo"><h2>Onde o tempo das specs vai</h2>

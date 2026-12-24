@@ -37,7 +37,7 @@ class EntradaLineage:
 
 def montar_lineage(e: EntradaLineage, agora: datetime) -> dict[str, Any]:
     commits, merge_sha = _commits(e)
-    encerrada, fim = _fim(e, agora)
+    encerrada, fim = fim_da_spec(e, agora)
     return {
         "spec": {
             "id": e.spec.id,
@@ -51,7 +51,7 @@ def montar_lineage(e: EntradaLineage, agora: datetime) -> dict[str, Any]:
         "inicio": e.spec.criada_em.isoformat(),
         "fim": fim.isoformat(),
         "encerrada": encerrada,
-        "numeros": _numeros(e, commits, (fim - e.spec.criada_em).total_seconds()),
+        "numeros": _numeros(e, commits, _duracao(e, fim)),
         "etapas": _etapas(e, merge_sha),
         "tarefas": _tarefas(e),
         "commits": commits,
@@ -199,7 +199,20 @@ def custo_por_tarefa(spans: Sequence[dict[str, Any]]) -> dict[str, float]:
     return dict(soma)
 
 
-def _fim(e: EntradaLineage, agora: datetime) -> tuple[bool, datetime]:
+def numeros_da_spec(e: EntradaLineage, agora: datetime) -> dict[str, Any]:
+    """Só os números do lineage (os mesmos de `montar_lineage`), sem marcas, etapas nem textos: para agregar
+    muitas specs, como no relatório."""
+    commits, _ = _commits(e)
+    _, fim = fim_da_spec(e, agora)
+    return _numeros(e, commits, _duracao(e, fim))
+
+
+def _duracao(e: EntradaLineage, fim: datetime) -> float:
+    """Da demanda até `fim`; nunca negativa (spec com `criada_em` depois do primeiro evento)."""
+    return max(0.0, (fim - e.spec.criada_em).total_seconds())
+
+
+def fim_da_spec(e: EntradaLineage, agora: datetime) -> tuple[bool, datetime]:
     """Até o merge (evento `spec` mergeada) ou até agora. Spec fechada sem o evento: até o último evento."""
     merge = next((ev for ev in e.eventos if ev["tipo"] == "spec" and ev.get("status") == "mergeada"), None)
     if merge:
