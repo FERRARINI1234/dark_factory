@@ -412,6 +412,11 @@ function aoVivo() {
       estado.feed.push({ em: d.em, persona: d.persona, texto });
       if ($("#feed")) $("#feed").innerHTML = feedHTML();
     }
+    if (tipo === "fabrica" && estado.fabrica && "pausada" in d) {
+      // o botão do cabeçalho vale para toda tela, mesmo as que tratam os próprios eventos
+      Object.assign(estado.fabrica, { pausada: d.pausada, motivo: d.motivo });
+      $("#bt-pausa").textContent = d.pausada ? "Retomar fábrica" : "Pausar fábrica";
+    }
     if (estado.aoEvento) { estado.aoEvento(tipo, d); return; }
     if (["persona", "spec", "tarefa", "fabrica"].includes(tipo)) {
       clearTimeout(redesenho);

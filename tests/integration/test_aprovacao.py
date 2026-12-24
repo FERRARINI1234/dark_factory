@@ -35,29 +35,43 @@ async def _ate_aprovada_pelo_revisor(b: Bancada, titulo: str) -> str:
     return s
 
 
-async def test_modo_dono_reprova_com_tarefas_e_depois_aprova_o_merge(bancada: Bancada) -> None:
+async def test_modo_dono_segura_o_merge_depois_do_revisor(bancada: Bancada) -> None:
+    _modo(bancada, "dono")
+    s = await _ate_aprovada_pelo_revisor(bancada, "Relatório")
+    assert bancada.store.obter_spec(s).status is StatusSpec.AGUARDANDO_DONO
+    assert "T-01: A" not in bancada.log_remoto()
+
+
+async def test_dono_nao_reprova_sem_motivo(bancada: Bancada) -> None:
+    _modo(bancada, "dono")
+    s = await _ate_aprovada_pelo_revisor(bancada, "Relatório")
+    with pytest.raises(DecisaoInvalida, match="ao menos um motivo"):
+        await bancada.fluxo.apos_decisao_do_dono(s, False, [" "])
+
+
+async def test_reprovacao_do_dono_vira_tarefa_e_reabre_a_spec(bancada: Bancada) -> None:
     b = bancada
     _modo(b, "dono")
     s = await _ate_aprovada_pelo_revisor(b, "Relatório")
-    assert b.store.obter_spec(s).status is StatusSpec.AGUARDANDO_DONO
-    assert "T-01: A" not in b.log_remoto()
-    with pytest.raises(DecisaoInvalida, match="ao menos um motivo"):
-        await b.fluxo.apos_decisao_do_dono(s, False, [" "])
-
     criadas = await b.fluxo.apos_decisao_do_dono(s, False, ["falta o total no rodapé"])
-
     t = b.store.obter_tarefa(s, criadas[0])
     assert t.titulo == "Dono: falta o total no rodapé" and t.status is StatusTarefa.TODO and t.criada_por == "dono"
     assert b.store.obter_spec(s).status is StatusSpec.EM_ANDAMENTO
-    b.f.delegar_tarefa(b.sofia, "Diego", "corrija", s, t.id)
-    await b.executar(s, t.id, "rodape.py", "total = 1\n")
-    assert b.store.obter_spec(s).status is StatusSpec.EM_REVISAO
+
+
+async def test_correcao_volta_ao_dono_e_a_aprovacao_faz_o_merge(bancada: Bancada) -> None:
+    b = bancada
+    _modo(b, "dono")
+    s = await _ate_aprovada_pelo_revisor(b, "Relatório")
+    (tid,) = await b.fluxo.apos_decisao_do_dono(s, False, ["falta o total no rodapé"])
+    b.f.delegar_tarefa(b.sofia, "Diego", "corrija", s, tid)
+    await b.executar(s, tid, "rodape.py", "total = 1\n")
     await b.f.revisar_pr(b.otto, s, "aprovar", "ok")
     assert b.store.obter_spec(s).status is StatusSpec.AGUARDANDO_DONO
 
     await b.fluxo.apos_decisao_do_dono(s, True, [])
     assert b.store.obter_spec(s).status is StatusSpec.ARQUIVADA
-    assert b.log_remoto()[:2] == [f"{t.id}: Dono: falta o total no rodapé", "T-01: A"]
+    assert b.log_remoto()[:2] == [f"{tid}: Dono: falta o total no rodapé", "T-01: A"]
     with pytest.raises(DecisaoInvalida, match="não aguarda o dono"):
         await b.fluxo.apos_decisao_do_dono(s, True, [])
 
@@ -184,3 +198,7 @@ async def test_dono_reprova_pela_api_e_cada_motivo_vira_tarefa(montar_cena: Mont
         r = await c.post(f"/api/specs/{s}/aprovacao", json={"aprovar": False, "motivos": ["faltou o filtro"]})
     assert r.status_code == 200 and r.json()["status"] == "em_andamento"
     assert b.store.obter_tarefa(s, r.json()["tarefas"][0]).titulo == "Dono: faltou o filtro"
+
+
+def test_o_lock_da_spec_nao_depende_da_caixa_do_id(bancada: Bancada) -> None:
+    assert bancada.fluxo._lock("spec-001") is bancada.fluxo._lock("SPEC-001")
