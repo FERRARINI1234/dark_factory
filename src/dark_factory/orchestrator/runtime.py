@@ -19,6 +19,7 @@ from dark_factory.orchestrator.supervisor import SupervisorSessoes
 from dark_factory.providers.base import ProviderAdapter
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.index import Telemetria
+from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo
 
 
 @dataclass
@@ -51,6 +52,7 @@ class Orquestrador:
             store.commit("cerebro: migra adr/, notes/ e knowledgebase/ para o cérebro")
         fabrica = store.carregar_fabrica()
         eventos = EventBus()
+        eventos.ouvir(LinhaDoTempo(store.runtime).gravar)
         telemetria = Telemetria.carregar(store.runtime)
         tokens = Tokens()
         worktrees = Worktrees(store.raiz)
@@ -71,6 +73,7 @@ class Orquestrador:
             lambda: freios.pausada or (freios.teto_usd is not None and telemetria.custo_total >= freios.teto_usd),
             ociosidade.rotulo,
         )
+        eventos.ouvir(supervisor.anotar_tarefa)
         agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos)
         agendador_ref.append(agendador)
         mailbox.ao_entregar = agendador.ao_entregar

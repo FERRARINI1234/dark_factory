@@ -1,5 +1,6 @@
 // dark_factory UI — telas do mock validado, com dados de /api e eventos ao vivo de /api/events.
 import { telaCerebro } from "./cerebro.js";
+import { telaMetricas } from "./metricas.js";
 
 const $ = (sel) => document.querySelector(sel);
 const app = $("#app");
@@ -32,6 +33,10 @@ async function recarregar() {
 
 // ---------- telas ----------
 const telas = {
+  async metricas(arg) {
+    await telaMetricas({ app, api, esc, arg });
+  },
+
   async cerebro(arg) {
     await telaCerebro({ app, api, esc, arg });
   },

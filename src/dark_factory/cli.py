@@ -220,6 +220,24 @@ def status(
 
 
 @app.command()
+def metricas(
+    fabrica: OpcFabrica = None,
+    desde: Annotated[str | None, typer.Option(help="Janela: 7d, 24h ou 30m. Sem ela, desde o começo.")] = None,
+) -> None:
+    """Métricas por persona, modelo e provedor: concluídas, devoluções, aprovações, custo e tempo por tarefa.
+    Lê os arquivos da fábrica; funciona com ela fora do ar."""
+    from dark_factory.telemetry.metricas import Metricas, intervalo, relatorio
+
+    store = _fabrica(fabrica)
+    try:
+        corte = intervalo(desde)
+    except ValueError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(2) from None
+    typer.echo(relatorio(Metricas(store.runtime, store.listar_personas()).calcular(corte)))
+
+
+@app.command()
 def stop(fabrica: OpcFabrica = None) -> None:
     """Para o serve desta fábrica (SIGTERM, com SIGKILL após 15 s) e encerra sessões que tenham sobrado."""
     from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas

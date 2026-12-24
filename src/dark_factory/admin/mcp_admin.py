@@ -17,6 +17,7 @@ from dark_factory.mcp_server.tools import Recusa
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
+from dark_factory.telemetry.metricas import Metricas, intervalo, relatorio
 
 
 def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
@@ -237,6 +238,17 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         aberto (com tarefas por status e PR) e demandas esperando. Comece por aqui."""
         autorizar(ctx)
         return panorama(orq.store, orq.ao_vivo(), todas_as_specs)
+
+    @mcp.tool()
+    def admin_metricas(ctx: Context, desde: str | None = None) -> str:
+        """Métricas por persona, modelo e provedor: tarefas concluídas, devoluções, aprovações do revisor, custo e
+        tempo por tarefa e tokens. `desde`: 7d, 24h ou 30m (vazio = desde o começo)."""
+        autorizar(ctx)
+        try:
+            corte = intervalo(desde)
+        except ValueError as exc:
+            raise Recusa(str(exc)) from exc
+        return relatorio(Metricas(orq.store.runtime, orq.store.listar_personas()).calcular(corte))
 
     @mcp.tool()
     def admin_ver_spec(spec_id: str, ctx: Context) -> str:

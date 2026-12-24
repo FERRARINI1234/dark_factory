@@ -10,6 +10,7 @@ from dark_factory.admin.service import AdminService
 from dark_factory.api.deps import orquestrador
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store.codec import spec_para_meta, tarefa_para_meta
+from dark_factory.telemetry.metricas import Metricas, intervalo
 from dark_factory.telemetry.pricing import modelos_sugeridos
 
 router = APIRouter(prefix="/api")
@@ -42,6 +43,16 @@ async def fabrica(orq: Orq) -> dict[str, Any]:
         "mcps_disponiveis": sorted(f.mcps_disponiveis),
         "modelos_sugeridos": modelos_sugeridos(f.precos_usd_por_mtok),
     }
+
+
+@router.get("/metricas")
+async def metricas(orq: Orq, desde: str | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Por persona, modelo e provedor; `desde` como 7d, 24h ou 30m."""
+    try:
+        corte = intervalo(desde)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Metricas(orq.store.runtime, orq.store.listar_personas()).calcular(corte)
 
 
 @router.post("/pausar")

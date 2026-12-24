@@ -134,13 +134,24 @@ class FerramentasFabrica:
         )
         self.correio.entregar(msg)
 
-    def _salvar_tarefa(self, tarefa: Tarefa, mensagem_commit: str) -> None:
+    def _salvar_tarefa(self, tarefa: Tarefa, mensagem_commit: str, acao: str | None = None, **detalhes: str) -> None:
+        """Grava, commita e publica. `acao` (criada, iniciada, concluida, devolvida, integrada...) alimenta a
+        linha do tempo da spec e as métricas."""
         try:
             self.store.salvar_tarefa(tarefa)
         except TransicaoInvalida as exc:
             raise Recusa(str(exc)) from exc
         self.store.commit(mensagem_commit)
-        self.eventos.publicar("tarefa", spec=tarefa.spec, tarefa=tarefa.id, status=tarefa.status.value)
+        self.eventos.publicar(
+            "tarefa",
+            spec=tarefa.spec,
+            tarefa=tarefa.id,
+            status=tarefa.status.value,
+            acao=acao,
+            responsavel=tarefa.responsavel,
+            titulo=tarefa.titulo,
+            **detalhes,
+        )
 
     # ---------- equipe ----------
     def ver_minha_equipe(self, ch: Persona) -> str:
@@ -233,7 +244,7 @@ class FerramentasFabrica:
             depende_de=tuple(depende_de or ()),
             corpo=f"## Descrição\n{descricao}\n\n## Critério de pronto\n{definicao_de_pronto}\n\n## Histórico\n",
         )
-        self._salvar_tarefa(tarefa, f"{spec.id}/{tarefa.id}: cria tarefa '{titulo}'")
+        self._salvar_tarefa(tarefa, f"{spec.id}/{tarefa.id}: cria tarefa '{titulo}'", "criada")
         return f"Tarefa {tarefa.id} criada em todo/."
 
     def delegar_tarefa(
@@ -295,7 +306,9 @@ class FerramentasFabrica:
                     "iniciar_tarefa antes de editar arquivos."
                 )
         if t.status is StatusTarefa.TODO:
-            self._salvar_tarefa(replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}")
+            self._salvar_tarefa(
+                replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}", "iniciada"
+            )
         elif not retomando:
             raise Recusa(f"{tarefa_id} está em {t.status.value}.")
         base = self.store.carregar_fabrica().branch_base
@@ -318,6 +331,7 @@ class FerramentasFabrica:
         self._salvar_tarefa(
             replace(t, aguardando_revisao=True, corpo=corpo),
             f"{spec_id}/{tarefa_id}: concluída por {ch.nome}, aguardando revisão",
+            "concluida",
         )
         revisor = self.store.obter_persona(t.revisor)
         branch = self.worktrees.branch(spec_id, _nome_wt(ch))
@@ -332,7 +346,13 @@ class FerramentasFabrica:
         t = self._tarefa(spec_id, tarefa_id)
         if t.revisor != ch.uuid or not t.aguardando_revisao:
             raise Recusa(f"{tarefa_id} não está aguardando a sua revisão.")
-        self._salvar_tarefa(replace(t, aguardando_revisao=False), f"{spec_id}/{tarefa_id}: devolvida por {ch.nome}")
+        self._salvar_tarefa(
+            replace(t, aguardando_revisao=False),
+            f"{spec_id}/{tarefa_id}: devolvida por {ch.nome}",
+            "devolvida",
+            por=ch.uuid,
+            motivo=motivo,
+        )
         assert t.responsavel
         self._enviar(
             ch,
@@ -349,7 +369,10 @@ class FerramentasFabrica:
         if t.responsavel != ch.uuid:
             raise Recusa(f"{tarefa_id} não é sua.")
         self._salvar_tarefa(
-            replace(t, status=StatusTarefa.BLOCK, bloqueio=motivo), f"{spec_id}/{tarefa_id}: bloqueada ({motivo})"
+            replace(t, status=StatusTarefa.BLOCK, bloqueio=motivo),
+            f"{spec_id}/{tarefa_id}: bloqueada ({motivo})",
+            "bloqueada",
+            motivo=motivo,
         )
         if ch.superior:
             self._enviar(
@@ -422,7 +445,11 @@ class FerramentasFabrica:
     def _devolver_por_gate(self, ch: Persona, t: Tarefa, executor: Persona, gate: ResultadoGate) -> str:
         corpo = t.corpo.rstrip() + f"\n- {agora():%Y-%m-%d %H:%M} gate de integração falhou ({gate.log.name})\n"
         self._salvar_tarefa(
-            replace(t, aguardando_revisao=False, corpo=corpo), f"{t.spec}/{t.id}: devolvida pelo gate de integração"
+            replace(t, aguardando_revisao=False, corpo=corpo),
+            f"{t.spec}/{t.id}: devolvida pelo gate de integração",
+            "devolvida",
+            por="gate",
+            motivo="gate de integração falhou",
         )
         self._enviar(
             ch,
@@ -447,7 +474,7 @@ class FerramentasFabrica:
                 "faça git add dos arquivos e chame concluir_integracao. Registre o aprendizado."
             )
         concluida = replace(t, status=StatusTarefa.DONE, commit=r.commit, aguardando_revisao=False)
-        self._salvar_tarefa(concluida, f"{t.spec}/{t.id}: integrada ({(r.commit or '')[:8]})")
+        self._salvar_tarefa(concluida, f"{t.spec}/{t.id}: integrada ({(r.commit or '')[:8]})", "integrada", por=ch.uuid)
         self.store.acrescentar_historico(
             executor.uuid, f"{agora():%Y-%m-%d} · {t.spec} {t.id} {t.titulo} · ✓ · commit {(r.commit or '')[:8]}"
         )
@@ -654,6 +681,7 @@ class FerramentasFabrica:
             raise Recusa(f"{spec_id} não está em revisão (status {spec.status.value}).")
         if decisao not in ("aprovar", "pedir_mudancas"):
             raise Recusa("decisao deve ser 'aprovar' ou 'pedir_mudancas'.")
+        self.eventos.publicar("revisao", spec=spec_id, decisao=decisao, revisor=ch.uuid, comentarios=comentarios)
         await self.fluxo.apos_revisao_de_pr(spec_id, decisao == "aprovar", comentarios)
         return "Revisão registrada."
 

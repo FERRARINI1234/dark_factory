@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -19,9 +19,16 @@ class EventBus:
 
     def __init__(self) -> None:
         self._assinantes: set[asyncio.Queue[Evento]] = set()
+        self._ouvintes: list[Callable[[Evento], None]] = []
+
+    def ouvir(self, ouvinte: Callable[[Evento], None]) -> None:
+        """Ouvinte síncrono, chamado na hora da publicação (para gravar, não para trabalho demorado)."""
+        self._ouvintes.append(ouvinte)
 
     def publicar(self, tipo: str, **dados: Any) -> None:
         evento = Evento(tipo, dados)
+        for ouvinte in self._ouvintes:
+            ouvinte(evento)
         for fila in self._assinantes:
             fila.put_nowait(evento)
 

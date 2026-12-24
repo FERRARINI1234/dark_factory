@@ -203,7 +203,9 @@ dark-factory stop --fabrica ~/fabricas/alfa    # para o serve e encerra as sess�
 ```
 
 `dark-factory status` mostra o panorama no terminal (equipe, specs em aberto, personas travadas e demandas
-esperando), mesmo com a fábrica fora do ar.
+esperando), mesmo com a fábrica fora do ar. `dark-factory metricas --desde 7d` mostra, por persona, modelo e
+provedor, as tarefas concluídas, as devoluções, a taxa de aprovação de quem revisa, o custo e o tempo por
+tarefa e os tokens.
 
 **Desligar não perde nada.** Specs, tarefas, personas, memórias, ADRs e notas são `.md` commitados no git
 da fábrica, e o código fica nos worktrees e no repositório alvo. Ao subir de novo, quem tinha trabalho em
@@ -310,6 +312,7 @@ O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serv
 | **Execução** | A árvore hierárquica ao vivo: quem está trabalhando, em qual tarefa, há quanto tempo, tokens, custo e uso do contexto |
 | **Equipe** | A hierarquia em árvore, com **+ Nova persona** e, em cada linha, **Editar** e **Desativar/Reativar**. O formulário sugere modelos conforme o provedor e oferece as skills e os MCPs do catálogo da fábrica. Clicar na persona mostra a memória dela (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
 | **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |
+| **Métricas** | Tabela ordenável por persona, modelo ou provedor (concluídas, devoluções, aprovação do revisor, custo e tempo por tarefa, tokens), com janela de tempo e o custo por tarefa de cada modelo |
 | **Cérebro** | O grafo navegável do cérebro: busca, filtro por região, leitura da nota com as relações clicáveis e o resumo das lacunas de curadoria |
 | **Arquivos** | Navegação pelos `.md` da fábrica: specs, cérebro, memórias |
 | **Chat** | Clique numa persona para abrir o chat dela numa nova aba; a mensagem entra na sessão dela. Persona travada mostra o botão **Retomar persona** |
@@ -422,7 +425,7 @@ Ferramentas disponíveis:
 - Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
-- Acompanhamento: `admin_status`, `admin_ver_spec`, `admin_falar_com_persona`
+- Acompanhamento: `admin_status`, `admin_ver_spec`, `admin_metricas`, `admin_falar_com_persona`
 - Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`
 - Cérebro: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
 

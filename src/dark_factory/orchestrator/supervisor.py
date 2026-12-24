@@ -14,7 +14,7 @@ from dark_factory.domain.models import Mensagem, Persona, TipoMensagem, nome_do_
 from dark_factory.isolamento import Nivel, fronteira, nivel_efetivo, temporario_de
 from dark_factory.mcp_server.server import Tokens
 from dark_factory.orchestrator.context_guard import RETOMADA, GuardaContexto
-from dark_factory.orchestrator.events import EventBus
+from dark_factory.orchestrator.events import EventBus, Evento
 from dark_factory.orchestrator.retry import PoliticaDeRetry
 from dark_factory.orchestrator.session_state import EstadoSessoes
 from dark_factory.prompting.compose import ContextoSessao, compor_contexto
@@ -82,6 +82,8 @@ class SupervisorSessoes:
         self.avisar = avisar
         self.pausada = pausada
         self.rotulo_ocioso = rotulo_ocioso
+        self.tarefa_corrente: dict[str, tuple[str, str]] = {}
+        """Persona → (spec, tarefa) iniciada por último: vai nos spans, para as métricas por tarefa."""
         """Estado de quem acabou o turno: `ociosa` (tem tarefa) ou `aguardando_ordens` (sem tarefa)."""
         self.sessoes: dict[str, Sessao] = {}
         self.estados = EstadoSessoes(store.runtime)
@@ -323,6 +325,11 @@ class SupervisorSessoes:
         else:
             self.ao_ficar_ociosa(uuid)
 
+    def anotar_tarefa(self, evento: Evento) -> None:
+        """Ouvinte do barramento: a tarefa que a persona iniciou passa a ser a corrente dela."""
+        if evento.tipo == "tarefa" and evento.dados.get("acao") == "iniciada" and evento.dados.get("responsavel"):
+            self.tarefa_corrente[evento.dados["responsavel"]] = (evento.dados["spec"], evento.dados["tarefa"])
+
     async def verificar_turnos(self, agora: datetime) -> None:
         """Watchdog: turno acima do tempo recebe um pedido de status; sem resposta no mesmo tempo, trava."""
         limite = self.store.carregar_fabrica().timeout_turno_s
@@ -349,6 +356,9 @@ class SupervisorSessoes:
             {
                 "persona": persona.uuid,
                 "tipo": "turno",
+                "modelo": persona.modelo,
+                "provedor": persona.provedor.value,
+                **dict(zip(("spec", "tarefa"), self.tarefa_corrente.get(persona.uuid, ()), strict=False)),
                 "tokens_in": sessao.turno_in + sessao.turno_cache,
                 "tokens_out": sessao.turno_out,
                 "custo_usd": custo,
