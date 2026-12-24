@@ -209,3 +209,24 @@ def test_periodo_limites() -> None:
     assert periodo_de("24h", None, AGORA).rotulo == "últimas 24 horas"
     with pytest.raises(ValueError, match="longo demais"):
         periodo_de("999999999d", None, AGORA)
+
+
+def test_compara_com_o_periodo_anterior_de_mesmo_tamanho() -> None:
+    specs = [entregue("SPEC-001", dia(2)), entregue("SPEC-002", dia(9)), entregue("SPEC-003", dia(12))]
+    r = montar_relatorio(specs, periodo(7), AGORA)
+    a = r["anterior"]
+    assert datetime.fromisoformat(a["desde"]) == AGORA - timedelta(days=14)
+    assert datetime.fromisoformat(a["ate"]) < AGORA - timedelta(days=7)
+    assert (r["numeros"]["entregues"], a["numeros"]["entregues"]) == (1, 2)
+    assert "Período anterior (10/12/2026 a 17/12/2026): 2 spec(s) entregue(s)" in markdown_do_relatorio(r)
+
+
+def test_tudo_nao_tem_periodo_anterior() -> None:
+    r = montar_relatorio([entregue("SPEC-001", dia(2))], periodo(None), AGORA)
+    assert r["anterior"] is None and "Período anterior" not in markdown_do_relatorio(r)
+
+
+def test_merge_na_fronteira_conta_so_no_periodo_atual() -> None:
+    inicio = AGORA - timedelta(days=7)
+    r = montar_relatorio([entregue("SPEC-001", inicio)], periodo(7), AGORA)
+    assert (r["numeros"]["entregues"], r["anterior"]["numeros"]["entregues"]) == (1, 0)

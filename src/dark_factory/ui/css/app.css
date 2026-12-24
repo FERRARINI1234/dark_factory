@@ -257,3 +257,4 @@ a.btn{text-decoration:none;display:inline-block}
 .l-hist summary h2{display:inline;margin:0}.l-hist summary::before{content:"▸ ";color:var(--mut)}.l-hist[open] summary::before{content:"▾ "}
 .l-hist[open] summary{margin-bottom:10px}
 .l-rastro li:last-child::after{content:"";position:absolute;left:-29px;top:17px;bottom:0;width:4px;background:var(--panel)}
+.r-var{display:block;margin-top:6px;font-style:normal;font-size:12px;color:var(--mut)}

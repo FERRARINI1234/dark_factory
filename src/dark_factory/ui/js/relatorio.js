@@ -26,17 +26,28 @@ function intervalo(p) {
   return p.rotulo ? `${p.rotulo} · ${datas}` : datas;
 }
 
-function numerosHTML(n) {
+// "▲ 2 vs. anterior": a diferença para o período anterior de mesmo tamanho, sem juízo de bom ou ruim
+function variacao(atual, antes, formato) {
+  if (atual == null || antes == null) return "";
+  const dif = atual - antes;
+  const texto = Math.abs(dif) < 1e-9 ? "= igual ao anterior" : `${dif > 0 ? "▲" : "▼"} ${formato(Math.abs(dif))} vs. anterior`;
+  return `<em class="r-var" title="período anterior: ${formato(antes)}">${texto}</em>`;
+}
+
+function numerosHTML(n, a) {
   const r = n.primeira_revisao;
+  const pct = (f) => (f == null ? null : Math.round(f * 100));
+  const qtd = (v) => String(v);
   const cartoes = [
-    ["Specs entregues", n.entregues, `mergeadas no período · ${n.abertas} aberta(s)`],
-    ["PRs abertos", n.prs.abertos, `${n.prs.ainda_abertos} ainda aberto(s)`],
-    ["PRs mergeados", n.prs.mergeados, `${n.prs.fechados} fechado(s) sem merge`],
-    ["Aprovados na 1ª revisão", r.fracao == null ? "—" : `${Math.round(r.fracao * 100)}%`, r.com_revisao ? `${r.aprovadas} de ${r.com_revisao}` : "sem revisão no período"],
-    ["Demanda → merge", duracao(n.mediana_s), "mediana"],
-    ["Custo", usd(n.custo_usd), n.custo_por_spec_usd == null ? "das specs entregues" : `${usd(n.custo_por_spec_usd)} por spec`],
+    ["Specs entregues", n.entregues, `mergeadas no período · ${n.abertas} aberta(s)`, a && variacao(n.entregues, a.entregues, qtd)],
+    ["PRs abertos", n.prs.abertos, `${n.prs.ainda_abertos} ainda aberto(s)`, a && variacao(n.prs.abertos, a.prs.abertos, qtd)],
+    ["PRs mergeados", n.prs.mergeados, `${n.prs.fechados} fechado(s) sem merge`, a && variacao(n.prs.mergeados, a.prs.mergeados, qtd)],
+    ["Aprovados na 1ª revisão", r.fracao == null ? "—" : `${pct(r.fracao)}%`, r.com_revisao ? `${r.aprovadas} de ${r.com_revisao}` : "sem revisão no período",
+      a && variacao(pct(r.fracao), pct(a.primeira_revisao.fracao), (v) => `${v} p.p.`)],
+    ["Demanda → merge", duracao(n.mediana_s), "mediana", a && variacao(n.mediana_s, a.mediana_s, duracao)],
+    ["Custo", usd(n.custo_usd), n.custo_por_spec_usd == null ? "das specs entregues" : `${usd(n.custo_por_spec_usd)} por spec`, a && variacao(n.custo_usd, a.custo_usd, usd)],
   ];
-  return `<div class="l-numeros r-numeros">${cartoes.map(([rot, v, nota]) => `<div><small>${rot}</small><b>${v}</b><span>${nota}</span></div>`).join("")}</div>`;
+  return `<div class="l-numeros r-numeros">${cartoes.map(([rot, v, nota, vari]) => `<div><small>${rot}</small><b>${v}</b><span>${nota}</span>${vari || ""}</div>`).join("")}</div>`;
 }
 
 function escala(max) {
@@ -89,7 +100,7 @@ export async function telaRelatorio({ app, api, esc }) {
       <a class="btn" href="/api/relatorio.csv${consulta}" download>Exportar CSV</a>
       <a class="btn" href="/api/relatorio.md${consulta}" download>Exportar Markdown</a></div>
     ${d.ignoradas.length ? `<div class="l-aviso">Fora do relatório por dados ilegíveis: ${esc(d.ignoradas.join(", "))}. Veja o log do serve.</div>` : ""}
-    ${numerosHTML(d.numeros)}
+    ${numerosHTML(d.numeros, d.anterior && d.anterior.numeros)}
     <div class="r-lado">
       <section class="card l-sec r-sem"><h2>Pull requests por semana${d.semanas_omitidas ? ` <small class="mut">últimas ${d.semanas.length} semanas</small>` : ""}</h2>
         <div class="r-legenda"><span><i class="r-b a"></i>abertos</span><span><i class="r-b m"></i>mergeados</span></div>

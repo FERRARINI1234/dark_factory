@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Delivery report compares each number with the previous period of the same length (▲/▼ on the cards, an
+  `anterior` field in `GET /api/relatorio` and a line in the Markdown export). "Tudo" has no previous period.
+
 ### Changed
 - The brain's history note of a merged spec (`historico/<spec>.md`) lists the commit of each task, the PR and
   the merge commit, so a persona can find where something was done.
