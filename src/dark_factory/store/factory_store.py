@@ -13,6 +13,7 @@ from dark_factory.store.frontmatter_io import acrescentar_secao, gravar_md, ler_
 
 GITIGNORE = "repo/\nworktrees/\n.runtime/\n"
 PASTAS = ("agentes", "personas", "specs", "cerebro", "demandas/entrada", "demandas/aceitas")
+SECOES_MEMORIA = ("Sobre o projeto", "Preferências do dono", "Aprendizados", "Erros a evitar")
 PASTAS_ANTIGAS = {"adr": "cerebro/arquitetura/decisoes", "notes": "cerebro/notas", "knowledgebase": "cerebro/notas"}
 """Fábricas criadas antes do cérebro: o conteúdo destas pastas migra para o cérebro (`migrar_para_cerebro`)."""
 MAPA_INICIAL = """# Mapa do projeto
@@ -99,7 +100,7 @@ class FactoryStore:
 
     def obter_persona(self, uuid: str) -> Persona:
         meta, corpo = ler_md(self._pasta_persona(uuid) / "PERSONA.md")
-        return codec.persona_de_meta(meta, _secao(corpo, "Quem sou"))
+        return codec.persona_de_meta(meta, _secao(corpo, "Quem sou"), _secao(corpo, "Personalidade"))
 
     def salvar_persona(self, persona: Persona) -> Path:
         try:
@@ -107,9 +108,11 @@ class FactoryStore:
         except NaoEncontrado:
             pasta = self.raiz / "personas" / persona.slug
         corpo = f"## Quem sou\n{persona.quem_sou.strip()}\n\n## Função\n{persona.funcao}\n"
+        if persona.personalidade.strip():
+            corpo += f"\n## Personalidade\n{persona.personalidade.strip()}\n"
         gravar_md(pasta / "PERSONA.md", codec.persona_para_meta(persona), corpo)
         if not (pasta / "MEMORIA.md").exists():
-            gravar_md(pasta / "MEMORIA.md", {"persona": persona.uuid}, "## Aprendizados\n")
+            gravar_md(pasta / "MEMORIA.md", {"persona": persona.uuid}, "".join(f"## {s}\n\n" for s in SECOES_MEMORIA))
         if not (pasta / "TAREFAS.md").exists():
             gravar_md(pasta / "TAREFAS.md", {"persona": persona.uuid}, "## Tarefas realizadas\n")
         return pasta
@@ -117,8 +120,25 @@ class FactoryStore:
     def ler_memoria(self, uuid: str) -> str:
         return ler_md(self._pasta_persona(uuid) / "MEMORIA.md")[1]
 
-    def acrescentar_memoria(self, uuid: str, texto: str) -> None:
-        acrescentar_secao(self._pasta_persona(uuid) / "MEMORIA.md", f"- ({agora():%Y-%m-%d}) {texto.strip()}")
+    def acrescentar_memoria(self, uuid: str, texto: str, secao: str = "Aprendizados") -> None:
+        """Acrescenta uma linha datada no fim da seção (criada se faltar, como em memórias antigas)."""
+        if secao not in SECOES_MEMORIA:
+            raise ValueError(f"seção de memória '{secao}' não existe: {', '.join(SECOES_MEMORIA)}")
+        caminho = self._pasta_persona(uuid) / "MEMORIA.md"
+        meta, corpo = ler_md(caminho)
+        linha = f"- ({agora():%Y-%m-%d}) {texto.strip()}"
+        gravar_md(caminho, meta, _inserir_na_secao(corpo, secao, linha))
+
+    def reescrever_memoria(self, uuid: str, texto: str) -> int:
+        """Troca a memória pela versão consolidada, mantendo as quatro seções. Devolve o número de linhas."""
+        caminho = self._pasta_persona(uuid) / "MEMORIA.md"
+        meta, _ = ler_md(caminho)
+        corpo = texto.strip() + "\n"
+        for secao in SECOES_MEMORIA:
+            if not re.search(rf"^## {re.escape(secao)}\s*$", corpo, re.M):
+                corpo += f"\n## {secao}\n"
+        gravar_md(caminho, meta, corpo)
+        return len(corpo.splitlines())
 
     def acrescentar_historico(self, uuid: str, linha: str) -> None:
         acrescentar_secao(self._pasta_persona(uuid) / "TAREFAS.md", f"- {linha.strip()}")
@@ -294,6 +314,16 @@ class FactoryStore:
 
     def _git(self, *args: str) -> str:
         return subprocess.run(["git", *args], cwd=self.raiz, check=True, capture_output=True, text=True).stdout
+
+
+def _inserir_na_secao(corpo: str, secao: str, linha: str) -> str:
+    m = re.search(rf"^## {re.escape(secao)}[ \t]*(?:\n|\Z)(.*?)(?=^## |\Z)", corpo, re.S | re.M)
+    if not m:
+        return corpo.rstrip() + f"\n\n## {secao}\n{linha}\n"
+    conteudo = m.group(1).rstrip()
+    novo = (conteudo + "\n" if conteudo else "") + linha + "\n\n"
+    cabecalho = corpo[: m.start(1)]
+    return cabecalho + ("" if cabecalho.endswith("\n") else "\n") + novo + corpo[m.end(1) :].lstrip("\n")
 
 
 def _secao(corpo: str, titulo: str) -> str:

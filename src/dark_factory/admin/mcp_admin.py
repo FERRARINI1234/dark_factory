@@ -89,6 +89,7 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         janela_contexto_max: int = 120_000,
         pode_criar_personas: bool = False,
         quem_sou: str = "",
+        personalidade: str = "",
     ) -> str:
         """Contrata uma persona. agente_base = nome do catálogo ou caminho de um .md; chefe = nome ou UUID."""
         autorizar(ctx)
@@ -105,6 +106,7 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
                 janela_contexto_max=janela_contexto_max,
                 pode_criar_personas=pode_criar_personas,
                 quem_sou=quem_sou,
+                personalidade=personalidade,
             )
         except (GestaoInvalida, AgenteNaoEncontrado, ValueError) as exc:
             raise tratar(exc) from exc
@@ -125,8 +127,10 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         janela_contexto_max: int | None = None,
         pode_criar_personas: bool | None = None,
         quem_sou: str | None = None,
+        personalidade: str | None = None,
     ) -> str:
-        """Edita campos de uma persona (só os informados). A memória dela é preservada."""
+        """Edita campos de uma persona (só os informados). A memória dela é preservada. personalidade = tom,
+        valores, estilo de trabalho e colaboração."""
         autorizar(ctx)
         mudancas = {
             k: v
@@ -141,6 +145,7 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
                 "janela_contexto_max": janela_contexto_max,
                 "pode_criar_personas": pode_criar_personas,
                 "quem_sou": quem_sou,
+                "personalidade": personalidade,
             }.items()
             if v is not None
         }

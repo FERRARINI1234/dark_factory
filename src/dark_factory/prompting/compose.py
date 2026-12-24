@@ -60,7 +60,8 @@ def compor_contexto(ctx: ContextoSessao) -> str:
     p = ctx.persona
     partes = [
         regras_da_fabrica(),
-        f"# Quem você é\n\nVocê é **{p.nome}**, {p.funcao}. Seu identificador é `{p.uuid}`.\n\n{p.quem_sou}".rstrip(),
+        f"# Quem você é\n\nVocê é **{p.nome}**, {p.funcao}. Seu identificador é `{p.uuid}`.\n\n{p.quem_sou}".rstrip()
+        + (f"\n\n## Sua personalidade\n{p.personalidade.strip()}" if p.personalidade.strip() else ""),
         f"## Sua equipe\n{_equipe(ctx)}",
         f"## Habilidades declaradas\nSkills: {', '.join(p.skills) or '—'}. MCPs: {', '.join(p.mcps) or '—'}.",
         f"# Seu agente-base: {ctx.agente.nome}\n\n{ctx.agente.corpo.strip()}",

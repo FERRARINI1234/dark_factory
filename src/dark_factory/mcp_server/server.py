@@ -190,9 +190,22 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         return await f.concluir_sincronizacao(quem(ctx), spec_id)
 
     @mcp.tool()
-    def registrar_aprendizado(texto: str, ctx: Context, geral: bool = False) -> str:
-        """Grava um aprendizado na sua memória; geral=true também o promove ao cérebro."""
-        return f.registrar_aprendizado(quem(ctx), texto, geral)
+    def registrar_aprendizado(texto: str, ctx: Context, geral: bool = False, secao: str = "aprendizados") -> str:
+        """Grava uma linha na sua memória pessoal. secao: projeto (sobre o projeto), preferencias (do dono),
+        aprendizados ou erros (a evitar). geral=true também a promove ao cérebro."""
+        return f.registrar_aprendizado(quem(ctx), texto, geral, secao)
+
+    @mcp.tool()
+    def reescrever_memoria(texto: str, ctx: Context) -> str:
+        """Troca a sua memória pela versão consolidada: funda repetidos, apague o que não vale mais e mantenha as
+        seções Sobre o projeto, Preferências do dono, Aprendizados e Erros a evitar. O que vale para toda a
+        equipe vai antes para o cérebro (cerebro_registrar)."""
+        return f.reescrever_memoria(quem(ctx), texto)
+
+    @mcp.tool()
+    def ajustar_personalidade(persona: str, personalidade: str, ctx: Context) -> str:
+        """Chefe: ajusta tom, valores, estilo de trabalho e colaboração de alguém abaixo de você."""
+        return f.ajustar_personalidade(quem(ctx), persona, personalidade)
 
     @mcp.tool()
     def escrever_nota(titulo: str, texto: str, ctx: Context, spec_id: str | None = None) -> str:

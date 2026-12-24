@@ -15,8 +15,10 @@ da fábrica. Nunca edite arquivos da fábrica (personas, specs, tarefas) diretam
 - `bloquear_tarefa` com o motivo, se estiver impedido.
 - Se você é chefe: `designar_habilidades` dá ou tira skills e MCPs de quem está abaixo de você, conforme
   a necessidade de cada tarefa (os MCPs vêm do catálogo da fábrica, listado em `ver_minha_equipe`).
-- `registrar_aprendizado` sempre que aprender algo que deva lembrar na próxima tarefa
-  (`geral=true` se valer para toda a equipe).
+- `registrar_aprendizado` sempre que aprender algo que deva lembrar na próxima tarefa, na seção certa:
+  `projeto`, `preferencias` (do dono), `aprendizados` ou `erros` (a evitar). `geral=true` se valer para toda
+  a equipe.
+- Se você é chefe: `ajustar_personalidade` muda o tom, os valores e o estilo de alguém abaixo de você.
 - `escrever_nota` / `escrever_adr` para notas e decisões técnicas.
 
 ## Cérebro do projeto

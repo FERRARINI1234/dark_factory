@@ -354,6 +354,9 @@ def persona_editar(
     chefe: Annotated[str | None, typer.Option()] = None,
     contexto: Annotated[int | None, typer.Option()] = None,
     pode_criar: Annotated[bool | None, typer.Option()] = None,
+    personalidade: Annotated[
+        str | None, typer.Option(help="Tom, valores, estilo de trabalho e colaboração (texto livre).")
+    ] = None,
     fabrica: OpcFabrica = None,
 ) -> None:
     """Edita campos de uma persona; a memória é preservada."""
@@ -368,6 +371,7 @@ def persona_editar(
             "superior": _persona_uuid(store, chefe) if chefe else None,
             "janela_contexto_max": contexto,
             "pode_criar_personas": pode_criar,
+            "personalidade": personalidade,
         }.items()
         if v is not None
     }

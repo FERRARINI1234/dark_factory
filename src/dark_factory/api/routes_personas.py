@@ -32,6 +32,7 @@ class DadosPersona(BaseModel):
     max_subordinados: int | None = None
     ativo: bool | None = None
     quem_sou: str | None = None
+    personalidade: str | None = None
 
 
 class TextoAgente(BaseModel):
@@ -50,7 +51,7 @@ class MensagemChat(BaseModel):
 def _persona_api(orq: Orquestrador, uuid_persona: str) -> dict[str, Any]:
     p = orq.store.obter_persona(uuid_persona)
     estado = orq.telemetria.foto().get(p.uuid, {})
-    return {**persona_para_meta(p), "quem_sou": p.quem_sou, "estado": estado}
+    return {**persona_para_meta(p), "quem_sou": p.quem_sou, "personalidade": p.personalidade, "estado": estado}
 
 
 @router.get("/personas")
