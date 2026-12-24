@@ -21,6 +21,7 @@ ou a fábrica estiver fora do ar, use a CLI `dark-factory` no terminal. A tabela
 | Ver o quadro de tarefas (o que está em andamento, bloqueado ou parado, em todas as specs) | `admin_quadro` (`so_andamento=true` só a coluna Em andamento) | `dark-factory quadro [--so-andamento]` |
 | Ver as tarefas de uma spec | `admin_ver_spec(spec_id="SPEC-003")` | `dark-factory status --spec SPEC-003` |
 | Ver tudo o que aconteceu numa spec, aberta ou entregue (números, etapas, tarefas, commits) | `admin_lineage_spec(spec_id="SPEC-003")` | `dark-factory spec lineage SPEC-003` |
+| Ver quanto a fábrica entregou num período (specs, PRs, 1ª revisão, tempo, custo) | `admin_relatorio(periodo="30d")` | `dark-factory relatorio --periodo 30d [--csv]` |
 | Pedir trabalho novo | `registrar_demanda(titulo, texto, prioridade, issue)` | `dark-factory demanda "pedido"` (escolhe a fábrica; `--novo-projeto` para algo do zero) |
 | Falar com uma persona | `admin_falar_com_persona(persona, texto, urgente)` | `dark-factory chat <persona>` (interativo) |
 | Pausar / retomar a fábrica | `admin_pausar` / `admin_retomar` | botões na UI |

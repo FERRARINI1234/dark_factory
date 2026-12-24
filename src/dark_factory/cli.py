@@ -365,6 +365,34 @@ def metricas(
     typer.echo(relatorio(Metricas(store.runtime, store.listar_personas()).calcular(corte)))
 
 
+@app.command("relatorio")
+def relatorio_de_entregas(
+    fabrica: OpcFabrica = None,
+    periodo: Annotated[str | None, typer.Option(help="7d, 30d, 90d ou uma data (AAAA-MM-DD). Sem ele, tudo.")] = "30d",
+    ate: Annotated[str | None, typer.Option(help="Fim do período (AAAA-MM-DD). Sem ele, agora.")] = None,
+    como_json: Annotated[bool, typer.Option("--json", help="Sai em JSON (a forma da API).")] = False,
+    como_csv: Annotated[bool, typer.Option("--csv", help="Sai em CSV: uma linha por spec entregue.")] = False,
+) -> None:
+    """Relatório de entregas do período, em Markdown: specs entregues (pela data do merge), PRs, aprovação na 1ª
+    revisão, mediana demanda → merge, custo, onde o tempo das specs vai e a tabela das specs. Lê os arquivos da
+    fábrica; funciona com ela fora do ar. Para tudo, use --periodo tudo."""
+    from dark_factory.admin.relatorio import csv_do_relatorio, ler_relatorio, markdown_do_relatorio, periodo_de
+
+    store = _fabrica(fabrica)
+    try:
+        janela = periodo_de(None if periodo in (None, "", "tudo") else periodo, ate, agora())
+    except ValueError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(2) from None
+    dados = ler_relatorio(store, janela, agora())
+    if como_json:
+        typer.echo(json.dumps(dados, ensure_ascii=False, indent=2))
+    elif como_csv:
+        typer.echo(csv_do_relatorio(dados), nl=False)
+    else:
+        typer.echo(markdown_do_relatorio(dados, store.carregar_fabrica().nome), nl=False)
+
+
 @app.command()
 def quadro(
     fabrica: OpcFabrica = None,

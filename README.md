@@ -262,6 +262,10 @@ each task has been in its column and what is stalled; `--so-andamento` keeps onl
 `dark-factory spec lineage SPEC-001` shows everything that happened in a spec, open or merged: its numbers, its
 stages, each task and the commits, including the replaced ones (an attempt sent back, a commit rewritten by a
 rebase on the base branch).
+`dark-factory relatorio --periodo 30d` prints the delivery report of the period in Markdown (`--csv` for one line
+per delivered spec, `--json` for the API shape): specs delivered (by merge date) and opened, pull requests opened,
+merged and closed without merge, approval on the first review, median time from demand to merge, cost, where the
+time of the specs goes and the table of delivered specs.
 `dark-factory metricas --desde 7d` shows, per persona, model and
 provider, the completed tasks, the tasks sent back, the approval rate of reviewers, the cost and time per
 task and the tokens.
@@ -398,6 +402,7 @@ The address is `http://127.0.0.1:7800`, served by `dark-factory serve` itself:
 | **Equipe** (Team) | The hierarchy as a tree, with **+ Nova persona** and, on each row, **Editar** and **Desativar/Reativar** (edit, disable/re-enable). The form suggests models based on the provider and offers the skills and MCPs from the factory catalog. Clicking a persona shows its memory (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
 | **Agentes** (Agents) | Base agents in `.md`, with editing, duplication and a shared-agent warning |
 | **Métricas** (Metrics) | Table sortable by persona, model or provider (completed, sent back, reviewer approval, cost and time per task, tokens), with a time window and the cost per task of each model |
+| **Relatório** (Report) | How much the factory delivered in 7, 30 or 90 days or all time: specs delivered and opened, pull requests opened, merged and closed, approval on the first review, median demand → merge, cost, pull requests per week, where the time of the specs goes (tasks, sync and PR, QA, PR review, waiting for the owner) and the delivered specs, each one linked to its lineage. Exports to CSV and Markdown |
 | **Cérebro** (Brain) | The browsable graph of the brain: search, filter by region, reading a note with clickable relations and the summary of curation gaps |
 | **Arquivos** (Files) | Browsing of the factory's `.md` files: specs, brain, memories |
 | **Chat** | Click a persona to open its chat in a new tab; the message goes into its session. A stuck persona shows the **Retomar persona** (resume persona) button |
@@ -510,7 +515,7 @@ Available tools:
 - Factories: `admin_listar_fabricas`, `admin_criar_fabrica` (with `modelo`), `admin_aplicar_modelo`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Base agents: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
-- Monitoring: `admin_status`, `admin_quadro`, `admin_ver_spec`, `admin_lineage_spec`, `admin_metricas`, `admin_falar_com_persona`
+- Monitoring: `admin_status`, `admin_quadro`, `admin_ver_spec`, `admin_lineage_spec`, `admin_metricas`, `admin_relatorio`, `admin_falar_com_persona`
 - Operations: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`, `admin_aprovar_spec`
 - Brain: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
 

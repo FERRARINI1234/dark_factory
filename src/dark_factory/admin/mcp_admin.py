@@ -13,6 +13,7 @@ from dark_factory.admin.lineage import ler_lineage, texto_do_lineage
 from dark_factory.admin.modelos import aplicar_modelo
 from dark_factory.admin.panorama import detalhe_spec, linha_do_tempo, panorama
 from dark_factory.admin.quadro import ler_quadro, texto_do_quadro
+from dark_factory.admin.relatorio import ler_relatorio, markdown_do_relatorio, periodo_de
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
@@ -293,6 +294,19 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         except ValueError as exc:
             raise Recusa(str(exc)) from exc
         return relatorio(Metricas(orq.store.runtime, orq.store.listar_personas()).calcular(corte))
+
+    @mcp.tool()
+    async def admin_relatorio(ctx: Context, periodo: str | None = "30d") -> str:
+        """Relatório de entregas em Markdown: specs entregues no período (pela data do merge) e abertas, PRs abertos,
+        mergeados e fechados sem merge, aprovação na 1ª revisão, mediana demanda → merge, custo, onde o tempo das
+        specs vai e a tabela das specs entregues. `periodo`: 7d, 30d, 90d, uma data AAAA-MM-DD ou 'tudo'."""
+        autorizar(ctx)
+        try:
+            janela = periodo_de(None if periodo in (None, "", "tudo") else periodo, None, agora())
+        except ValueError as exc:
+            raise Recusa(str(exc)) from exc
+        dados = await asyncio.to_thread(ler_relatorio, orq.store, janela, agora())
+        return markdown_do_relatorio(dados, orq.store.carregar_fabrica().nome)
 
     @mcp.tool()
     async def admin_aprovar_spec(spec_id: str, decisao: str, ctx: Context, motivos: list[str] | None = None) -> str:
