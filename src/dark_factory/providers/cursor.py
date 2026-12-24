@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.base import AdapterEvent, SessaoSpec
+from dark_factory.providers.isolamento import Fronteira, Nivel
 from dark_factory.providers.por_turno import AdaptadorPorTurno
 
 _CHAVES_SESSAO = ("session_id", "sessionId", "chat_id", "chatId")

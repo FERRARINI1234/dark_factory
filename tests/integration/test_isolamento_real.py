@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 from dark_factory import cli
 from dark_factory.domain.models import Gate
 from dark_factory.git_svc.worktrees import Worktrees
-from dark_factory.isolamento import Nivel, verificar_sandbox_disponivel
+from dark_factory.providers.isolamento import Nivel, verificar_sandbox_disponivel
 from dark_factory.quality.gates import Gates
 from dark_factory.store.factory_store import FactoryStore
 
@@ -75,7 +75,7 @@ def test_serve_recusa_subir_em_sandbox_sem_sandbox_do_sistema(
     fabrica.salvar_fabrica(replace(fabrica.carregar_fabrica(), isolamento="sandbox"))
     fabrica.commit("sandbox")
     monkeypatch.setattr(
-        "dark_factory.isolamento.verificar_sandbox_disponivel", lambda: "o bubblewrap não está instalado"
+        "dark_factory.providers.isolamento.verificar_sandbox_disponivel", lambda: "o bubblewrap não está instalado"
     )
     r = CliRunner().invoke(cli.app, ["serve", "-f", str(fabrica.raiz)])
     assert r.exit_code == 1 and "isolamento 'sandbox' indisponível" in r.output and "bubblewrap" in r.output

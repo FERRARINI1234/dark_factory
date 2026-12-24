@@ -17,7 +17,7 @@ from dark_factory.admin.fabricas import criar_fabrica
 from dark_factory.admin.modelos import listar_modelos
 from dark_factory.admin.service import AdminService
 from dark_factory.domain.models import Gate
-from dark_factory.isolamento import Nivel, verificar_sandbox_disponivel
+from dark_factory.providers.isolamento import Nivel, verificar_sandbox_disponivel
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.pricing import modelos_sugeridos

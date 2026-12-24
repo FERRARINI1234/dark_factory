@@ -11,7 +11,6 @@ from uuid import uuid4
 
 from dark_factory.catalog.agents import Catalogo
 from dark_factory.domain.models import Mensagem, Persona, TipoMensagem, nome_do_worktree
-from dark_factory.isolamento import Nivel, fronteira, nivel_efetivo, temporario_de
 from dark_factory.mcp_server.server import Tokens
 from dark_factory.orchestrator.context_guard import RETOMADA, GuardaContexto
 from dark_factory.orchestrator.events import EventBus, Evento
@@ -19,6 +18,7 @@ from dark_factory.orchestrator.retry import PoliticaDeRetry
 from dark_factory.orchestrator.session_state import EstadoSessoes
 from dark_factory.prompting.compose import ContextoSessao, compor_contexto
 from dark_factory.providers.base import AdapterEvent, ProviderAdapter, SessaoSpec
+from dark_factory.providers.isolamento import Nivel, fronteira, nivel_efetivo, temporario_de
 from dark_factory.store import jsonl_io
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry import pricing

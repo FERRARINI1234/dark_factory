@@ -6,8 +6,8 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.cursor import CursorAdapter, traduzir
+from dark_factory.providers.isolamento import Fronteira, Nivel
 from tests.support.sessao import sessao_spec
 
 CHAMADA_SHELL = {"type": "tool_call", "subtype": "started", "tool_call": {"shellToolCall": {"args": {"command": "ls"}}}}

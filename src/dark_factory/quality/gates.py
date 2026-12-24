@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from dark_factory.domain.models import Gate
-from dark_factory.isolamento import Nivel, comando_do_gate, fronteira, temporario_de
 from dark_factory.orchestrator.events import Evento
+from dark_factory.providers.isolamento import Nivel, comando_do_gate, fronteira, temporario_de
 from dark_factory.store.factory_store import FactoryStore
 
 

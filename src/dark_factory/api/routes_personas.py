@@ -10,8 +10,8 @@ from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.api.deps import orquestrador
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
-from dark_factory.isolamento import Nivel, nivel_efetivo
 from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.providers.isolamento import Nivel, nivel_efetivo
 from dark_factory.store.codec import persona_para_meta
 from dark_factory.store.factory_store import NaoEncontrado, agora
 

@@ -25,9 +25,9 @@ the orchestrator wakes them when a message arrives and enforces the rules (gates
 │ store/       │  │ providers/        │ │ git_svc/     │ │ host_svc/            │
 │ Markdown +   │  │ claude · cursor · │ │ worktrees ·  │ │ local · github ·     │
 │ front matter │  │ fake (tests)      │ │ integration  │ │ azure_devops (PRs)   │
-│ in git       │  │ contract check    │ └──────────────┘ └──────────────────────┘
+│ in git       │  │ contract · sandbox│ └──────────────┘ └──────────────────────┘
 └──────────────┘  └───────────────────┘
-   domain/ (models, state machines) · quality/ (gates) · isolamento.py · telemetry/ · brain/ · notify/
+   domain/ (models, state machines) · quality/ (gates) · telemetry/ · brain/ · notify/
 ```
 
 - **domain/** holds the dataclasses (`Fabrica`, `Persona`, `Spec`, `Tarefa`, `Mensagem`) and the allowed state

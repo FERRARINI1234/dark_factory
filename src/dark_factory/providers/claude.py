@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any
 
-from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.base import (
     AdapterEvent,
     FilaDeEventos,
@@ -16,6 +15,7 @@ from dark_factory.providers.base import (
     iniciar_processo,
     ler_ndjson,
 )
+from dark_factory.providers.isolamento import Fronteira, Nivel
 
 
 def traduzir(evento: dict[str, Any], custo_acumulado: float) -> tuple[list[AdapterEvent], float]:

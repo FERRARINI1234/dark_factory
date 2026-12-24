@@ -20,14 +20,14 @@ from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.cli_cerebro import cerebro_app
 from dark_factory.domain.models import CatalogoAgentes, Provedor
 from dark_factory.git_svc.worktrees import Worktrees
-from dark_factory.isolamento import (
+from dark_factory.providers.base import VARIAVEL_PERSONA
+from dark_factory.providers.isolamento import (
     IsolamentoIndisponivel,
     Nivel,
     exigir,
     nivel_efetivo,
     verificar_sandbox_disponivel,
 )
-from dark_factory.providers.base import VARIAVEL_PERSONA
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
 
