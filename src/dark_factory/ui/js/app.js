@@ -43,7 +43,7 @@ const telas = {
   },
 
   async quadro() {
-    await telaQuadro({ app, api, esc, estado, abrirTarefa: (spec) => abrirLinhaDoTempo(spec) });
+    await telaQuadro({ app, api, esc, estado, abrirLinhaDoTempo });
   },
 
   async fabrica() {

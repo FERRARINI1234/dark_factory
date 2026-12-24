@@ -75,12 +75,44 @@ function raiasHTML(q, specs, agora, esc) {
   }).join("");
 }
 
+const ROTULO_STATUS = { todo: "A fazer", doing: "Em andamento", block: "Bloqueada", done: "Feita" };
+
+async function abrirTarefa({ api, esc, abrirLinhaDoTempo }, spec, tarefa) {
+  const t = await api(`/specs/${encodeURIComponent(spec)}/tarefas/${encodeURIComponent(tarefa)}`);
+  const d = document.querySelector("#drawer");
+  const r = t.responsavel;
+  d.innerHTML = `<button class="btn" style="float:right" id="fechar" aria-label="Fechar">✕</button>
+    <h2>${esc(t.spec)} / ${esc(t.tarefa)}</h2><div class="q-titulo">${esc(t.titulo)}</div>
+    <div class="toolbar">
+      ${r ? `<button class="btn pri" id="q-chat">Conversar com ${esc(r.nome)}</button>` : ""}
+      <button class="btn" id="q-linha">Linha do tempo da spec</button>
+    </div>
+    <div class="kv"><span>Status</span><span>${esc(ROTULO_STATUS[t.status] || t.status)}${t.desde ? ` · ${esc(ha(t.desde, new Date()))}` : ""}</span>
+      <span>Responsável</span><span>${r ? `${esc(r.nome)} · ${esc(r.provedor)} · ${esc(r.modelo)}` : "—"}</span>
+      ${t.sistema ? `<span>Sistema</span><span>${esc(t.sistema)}</span>` : ""}
+      ${t.depende_de.length ? `<span>Depende de</span><span>${esc(t.depende_de.join(", "))}</span>` : ""}
+      ${t.commit ? `<span>Commit</span><span><code>${esc(t.commit.slice(0, 12))}</code></span>` : ""}
+      ${t.gate_rodando ? `<span>Gate</span><span class="st live">rodando · ${esc(t.gate_rodando)}</span>` : ""}
+      ${t.motivo_parada ? `<span>Parada</span><span class="st wait">${esc(t.motivo_parada)}</span>` : ""}
+      ${t.bloqueio ? `<span>Bloqueio</span><span class="st err">${esc(t.bloqueio)}</span>` : ""}</div>
+    <h3>Histórico</h3>
+    ${t.eventos.length ? `<ol class="linha">${t.eventos.map((ev) => `<li><small>${esc(ev.em.slice(5, 16).replace("T", " "))}</small>
+      <span class="tag">${esc(ev.tipo)}</span> ${esc(ev.texto)}</li>`).join("")}</ol>`
+      : `<div class="vazio">Sem eventos gravados para esta tarefa.</div>`}
+    <h3>Descrição</h3><pre class="md">${esc(t.corpo || "—")}</pre>`;
+  d.classList.add("open");
+  d.querySelector("#fechar").onclick = () => d.classList.remove("open");
+  d.querySelector("#q-linha").onclick = () => abrirLinhaDoTempo(t.spec);
+  if (r) d.querySelector("#q-chat").onclick = () => window.open(location.pathname + "#/chat/" + r.uuid, "_blank");
+  d.querySelector("#fechar").focus();
+}
+
 function opcoes(lista, atual, esc) {
   return lista.map(([v, r]) => `<option value="${esc(v)}"${v === atual ? " selected" : ""}>${esc(r)}</option>`).join("");
 }
 
 export async function telaQuadro(ctx) {
-  const { app, api, esc, estado, abrirTarefa } = ctx;
+  const { app, api, esc, estado } = ctx;
   const q = await api("/quadro");
   if (!location.hash.startsWith("#/quadro")) return;
   const agora = new Date();
@@ -111,7 +143,7 @@ export async function telaQuadro(ctx) {
   app.querySelector("#q-resp").onchange = (e) => { sel.responsavel = e.target.value; redesenhar(); };
   app.querySelectorAll("[data-alterna]").forEach((b) => (b.onclick = () => { sel[b.dataset.alterna] = !sel[b.dataset.alterna]; redesenhar(); }));
   app.querySelectorAll("[data-feitas]").forEach((b) => (b.onclick = () => { sel.mostrarFeitas = b.dataset.feitas === "1"; redesenhar(); }));
-  app.querySelectorAll(".q-cartao").forEach((b) => (b.onclick = () => abrirTarefa(b.dataset.spec, b.dataset.tarefa)));
+  app.querySelectorAll(".q-cartao").forEach((b) => (b.onclick = () => abrirTarefa(ctx, b.dataset.spec, b.dataset.tarefa)));
 
   estado.aoEvento = (tipo) => {
     if (!["tarefa", "gate", "gate_inicio", "persona", "spec"].includes(tipo)) return;
