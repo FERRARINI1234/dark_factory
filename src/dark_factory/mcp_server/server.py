@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import secrets
 from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
@@ -270,6 +271,13 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         confirmar, órfãs e sem descrição. É a lista de trabalho da curadoria."""
         quem(ctx)
         return f.cerebro.lacunas()
+
+    @mcp.tool()
+    async def cerebro_mapear_codigo(ctx: Context) -> str:
+        """Monta ou atualiza a região codigo/ do cérebro a partir do Graphify (se instalado): uma nota por módulo
+        com o que ele define e de quem depende. Sem o Graphify, devolve como fazer pela habilidade."""
+        autor = quem(ctx).nome
+        return await asyncio.to_thread(f.cerebro.mapear_codigo, autor)
 
     @mcp.tool()
     def cerebro_ligar(de: str, relacao: str, ate: str, ctx: Context) -> str:

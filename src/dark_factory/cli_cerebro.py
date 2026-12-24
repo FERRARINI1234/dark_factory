@@ -74,6 +74,12 @@ def lint(fabrica: OpcFabrica = None) -> None:
         raise typer.Exit(1)
 
 
+@cerebro_app.command("mapear-codigo")
+def mapear_codigo(fabrica: OpcFabrica = None) -> None:
+    """Monta a região codigo/ a partir do Graphify, se ele estiver instalado (uv tool install graphifyy)."""
+    _executar(lambda c: c.mapear_codigo("dono"), fabrica)
+
+
 @cerebro_app.command("promover")
 def promover(
     no: str,

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from dark_factory.brain import graphify
 from dark_factory.brain.consulta import Indice, caminho, contexto, descrever, vizinhos
 from dark_factory.brain.escrita import EscritaInvalida, EscritorCerebro
 from dark_factory.brain.grafo import Cerebro, Grafo
@@ -152,6 +153,16 @@ class FerramentasCerebro:
         self.store.commit(f"cerebro: liga {feito} ({autor})")
         self._publicar("cerebro", acao="ligar", por=autor)
         return f"Ligado: {feito}."
+
+    def mapear_codigo(self, autor: str) -> str:
+        """Região codigo/ a partir do Graphify (opcional). Sem ele, diz como fazer pelo caminho nativo."""
+        try:
+            resultado = graphify.mapear_codigo(self.store.raiz, self.store.carregar_fabrica().branch_base)
+        except graphify.GraphifyIndisponivel as exc:
+            raise RecusaCerebro(str(exc)) from exc
+        self.store.commit(f"cerebro: mapa de código pelo Graphify ({autor})")
+        self._publicar("cerebro", acao="mapear_codigo", por=autor)
+        return resultado.texto() + " Enriqueça as descrições e ligue regras aos módulos com implementada_em."
 
     def promover(self, autor: str, no: str, kb: str) -> str:
         pasta = Path(kb).expanduser()

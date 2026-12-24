@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from dark_factory.brain.grafo import Cerebro
 from tests.support.cerebro import nota
@@ -63,3 +66,42 @@ def test_lint_aponta_nota_cuja_fonte_mudou_depois_dela(tmp_path: Path, repo_remo
     )
     r = verificar(Cerebro(fab).recarregar(), fab / "repo")
     assert len(r.vencidas) == 1 and r.vencidas[0].startswith("`arquitetura/componentes/api`: docs/arquitetura.md mudou")
+
+
+def test_mapear_codigo_roda_o_graphify_sobre_a_base_do_alvo(
+    tmp_path: Path, repo_remoto: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import stat
+
+    from dark_factory.brain.graphify import mapear_codigo
+
+    fab = _alvo_com_docs(tmp_path, repo_remoto)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    falso = bin_ / "graphify"
+    grafo = {"nodes": [{"id": "app", "label": "app.py", "file_type": "code", "source_file": "app.py"}], "links": []}
+    falso.write_text(
+        "#!/bin/sh\n"
+        "# extract <alvo> --code-only --out <saida>: confere que o alvo é a base exportada e grava o graph.json\n"
+        'test -f "$2/app.py" || exit 3\n'
+        'mkdir -p "$5/graphify-out"\n'
+        f"echo '{json.dumps(grafo)}' > \"$5/graphify-out/graph.json\"\n"
+    )
+    falso.chmod(falso.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
+
+    r = mapear_codigo(fab, "main")
+
+    assert r.criadas == 1 and Cerebro(fab).recarregar().nos["codigo/app"].tipo == "modulo"
+
+
+def test_sem_graphify_a_recusa_explica_o_caminho_nativo(
+    tmp_path: Path, repo_remoto: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dark_factory.brain.graphify import GraphifyIndisponivel, mapear_codigo
+
+    fab = _alvo_com_docs(tmp_path, repo_remoto)
+    monkeypatch.setattr("dark_factory.brain.graphify.shutil.which", lambda _: None)
+    with pytest.raises(GraphifyIndisponivel, match="cerebro-mapear-codigo"):
+        mapear_codigo(fab, "main")
