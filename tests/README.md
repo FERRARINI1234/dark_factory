@@ -31,8 +31,8 @@ uv run ruff check src tests && uv run ruff format --check src tests && uv run my
 Marcadores (registrados no `pyproject.toml`, com `--strict-markers`):
 
 - `unit`, `integration` e `e2e` são aplicados pela pasta; não precisa anotar.
-- `posix` marca testes que usam sinais e grupos de processo, e `linux` marca o que lê `/proc`. Fora dessas
-  plataformas esses testes são pulados, com o motivo.
+- `posix` marca testes que usam sinais e grupos de processo. Fora de sistemas POSIX esses testes são pulados,
+  com o motivo. A conferência de processos usa `psutil` e roda no Linux e no macOS (o CI roda nos dois).
 
 ## Fixtures e helpers principais
 

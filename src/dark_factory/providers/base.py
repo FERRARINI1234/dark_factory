@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+import psutil
+
 TipoEvento = Literal["sessao", "texto", "ferramenta", "uso", "fim_turno", "erro", "encerrada"]
 
 
@@ -98,8 +100,15 @@ async def iniciar_processo(spec: SessaoSpec, *args: str, cwd: Path, **kw: Any) -
         *args, cwd=cwd, env=ambiente_da_sessao(spec), start_new_session=True, limit=16 * 1024 * 1024, **kw
     )
     spec.dir_runtime.mkdir(parents=True, exist_ok=True)
-    (spec.dir_runtime / "pid").write_text(str(proc.pid), encoding="utf-8")
+    (spec.dir_runtime / "pid").write_text(identidade_do_processo(proc.pid), encoding="utf-8")
     return proc
+
+
+def identidade_do_processo(pid: int) -> str:
+    """`<pid> <criado_em>`: o instante de criação distingue o processo de outro que reaproveite o pid."""
+    with contextlib.suppress(psutil.Error):
+        return f"{pid} {psutil.Process(pid).create_time()}"
+    return str(pid)
 
 
 def _sinalizar_grupo(proc: asyncio.subprocess.Process, sinal: int) -> None:

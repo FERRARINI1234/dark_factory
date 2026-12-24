@@ -149,6 +149,7 @@ repete até a aprovação.
 
 **Requisitos**
 
+- Linux (inclusive WSL) ou macOS
 - Python 3.12+ e [uv](https://docs.astral.sh/uv/)
 - git
 - [Claude Code](https://code.claude.com) autenticado (`claude`)
@@ -524,9 +525,7 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
 ## Limitações conhecidas
 
 - **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
-- **Sistemas:** feito e testado no Linux (inclusive WSL). No macOS deve funcionar, porque o encerramento de
-  processos usa grupos POSIX, mas a limpeza de sessões órfãs e a conferência de processos leem `/proc` e
-  não rodam lá. No Windows, use o WSL.
+- **Sistemas:** Linux (inclusive WSL) e macOS, os dois testados no CI. No Windows, use o WSL.
 - **Sandbox parcial:** a lista de comandos negados bloqueia o que está nela, mas as personas ainda rodam com
   as permissões do seu usuário (podem ler e escrever fora do worktree, e um comando pode ser escrito de
   outra forma). Isolamento real, com container por sessão, é um próximo passo.

@@ -82,6 +82,8 @@ class SupervisorSessoes:
         self.sessoes: dict[str, Sessao] = {}
         self.estados = EstadoSessoes(store.runtime)
         self._retomadas: set[asyncio.Task[None]] = set()
+        self.retomadas_pendentes: set[str] = set()
+        """Personas com retomada agendada (call_later) que ainda não disparou."""
         self._reabrir: set[str] = set()
         for uuid in self.estados.travadas():
             self.telemetria.personas[uuid].status = "travada"
@@ -219,9 +221,11 @@ class SupervisorSessoes:
         self.estados.atualizar(uuid, tentativas=tentativa)
         self.telemetria.personas[uuid].status = "retomando"
         self.eventos.publicar("persona", persona=uuid, status="retomando", tentativa=tentativa, atraso_s=atraso)
+        self.retomadas_pendentes.add(uuid)
         asyncio.get_running_loop().call_later(atraso, self._disparar_retomada, uuid)
 
     def _disparar_retomada(self, uuid: str) -> None:
+        self.retomadas_pendentes.discard(uuid)
         tarefa = asyncio.get_running_loop().create_task(self._retomar(uuid, AVISO_QUEDA))
         self._retomadas.add(tarefa)
         tarefa.add_done_callback(self._retomadas.discard)

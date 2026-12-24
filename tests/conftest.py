@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 
@@ -23,17 +22,14 @@ CAMADAS = ("unit", "integration", "e2e")
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Marca cada teste com a camada da pasta (`-m unit`, `-m "not e2e"`) e pula `posix`/`linux` fora deles."""
+    """Marca cada teste com a camada da pasta (`-m unit`, `-m "not e2e"`) e pula `posix` fora de POSIX."""
     fora_de_posix = pytest.mark.skip(reason="usa sinais e grupos de processo POSIX")
-    fora_de_linux = pytest.mark.skip(reason="lê /proc, que só existe no Linux")
     for item in items:
         camada = item.path.relative_to(PASTA_TESTES).parts[0]
         if camada in CAMADAS:
             item.add_marker(camada)
         if "posix" in item.keywords and os.name != "posix":
             item.add_marker(fora_de_posix)
-        if "linux" in item.keywords and not sys.platform.startswith("linux"):
-            item.add_marker(fora_de_linux)
 
 
 @pytest.fixture(autouse=True)

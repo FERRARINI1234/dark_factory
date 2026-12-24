@@ -137,4 +137,5 @@ class Agendador:
 
     @property
     def em_andamento(self) -> bool:
-        return bool(self._tarefas) or self.supervisor.quantidade_ocupadas > 0
+        """Algo ainda vai acontecer sem estímulo de fora: turno em curso, entrega pendente ou retomada agendada."""
+        return bool(self._tarefas or self.supervisor.retomadas_pendentes) or self.supervisor.quantidade_ocupadas > 0

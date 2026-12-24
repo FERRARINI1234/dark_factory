@@ -53,7 +53,7 @@ class Orquestrador:
         tokens = Tokens()
         worktrees = Worktrees(store.raiz)
         integracao = Integracao(worktrees)
-        mailbox = Mailbox(store.runtime)
+        mailbox = Mailbox(store.runtime, existe=store.persona_existe)
         freios = Freios(teto_usd=fabrica.teto_gasto_usd)
         agendador_ref: list[Agendador] = []
         supervisor = SupervisorSessoes(
