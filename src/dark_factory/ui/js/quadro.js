@@ -138,7 +138,7 @@ export async function telaQuadro(ctx) {
     </div></div>
     ${q.specs.length ? wipHTML(q.colunas, esc) + (sel.raias ? raiasHTML(q, specs, agora, esc) : gradeHTML(q.colunas, specs, agora, esc))
       : `<div class="vazio">Nenhuma spec aberta. Mande uma demanda: o Supervisor transforma em spec e tarefas, e elas aparecem aqui.</div>`}
-    <p class="mut q-nota">Parada: em andamento sem mudança há mais de ${horas(q.limites.andamento_s)}, bloqueada há mais de ${horas(q.limites.bloqueada_s)},
+    <p class="mut q-nota">Parada: em andamento sem atividade (da tarefa ou da persona dona) há mais de ${horas(q.limites.andamento_s)}, bloqueada há mais de ${horas(q.limites.bloqueada_s)},
       ou responsável travado. O quadro não move tarefas: quem muda o status é o fluxo. Clique num cartão para ver o histórico e falar com o responsável.</p>`;
 
   const redesenhar = () => telaQuadro(ctx).catch((e) => console.error("quadro:", e));

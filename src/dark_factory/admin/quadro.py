@@ -5,15 +5,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from dark_factory.domain.models import Fabrica, Persona, Spec, StatusSpec, StatusTarefa, Tarefa
 from dark_factory.orchestrator.session_state import EstadoSessoes
 from dark_factory.store.factory_store import FactoryStore
-from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo
+from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo, ultimo_turno_por_persona
 
 FECHADAS = frozenset({StatusSpec.MERGEADA, StatusSpec.ARQUIVADA})
 ORDEM = (StatusTarefa.TODO, StatusTarefa.DOING, StatusTarefa.BLOCK, StatusTarefa.DONE)
@@ -110,6 +110,8 @@ class EntradaQuadro:
     gates_em_curso: Mapping[tuple[str, str], str]
     travadas: frozenset[str]
     limites: Limites
+    atividade: Mapping[str, datetime] = field(default_factory=dict)
+    """Última atividade de cada persona: fim do último turno, ou agora para quem está no meio de um turno."""
 
 
 def montar_quadro(entrada: EntradaQuadro, agora: datetime) -> Quadro:
@@ -137,16 +139,23 @@ def _desde(eventos: Sequence[dict[str, Any]], t: Tarefa) -> datetime | None:
     return desde
 
 
-def _ultimo(eventos: Sequence[dict[str, Any]], t: Tarefa) -> datetime | None:
-    """O último evento da tarefa, de qualquer tipo (devolução, gate, revisão...): a última vez que algo mudou."""
-    ems = [ev["em"] for ev in eventos if ev.get("tarefa") == t.id]
-    return max((datetime.fromisoformat(em) for em in ems), default=None)
+def _ultima_atividade(
+    eventos: Sequence[dict[str, Any]], t: Tarefa, atividade: Mapping[str, datetime]
+) -> datetime | None:
+    """A última vez que algo aconteceu com a tarefa: um evento dela (devolução, gate, revisão...) ou um turno da
+    persona dona. Quem trabalha muito tempo sem reportar não aparece como parado."""
+    ems = [datetime.fromisoformat(ev["em"]) for ev in eventos if ev.get("tarefa") == t.id]
+    if t.responsavel and t.responsavel in atividade:
+        ems.append(atividade[t.responsavel])
+    return max(ems, default=None)
 
 
 def _cartao(entrada: EntradaQuadro, t: Tarefa, agora: datetime) -> Cartao:
     eventos = entrada.eventos.get(t.spec, ())
     desde = _desde(eventos, t)
     travada = t.status == StatusTarefa.DOING and t.responsavel in entrada.travadas
+    gate = entrada.gates_em_curso.get((t.spec.upper(), t.id))
+    ultima = agora if gate else _ultima_atividade(eventos, t, entrada.atividade)
     return Cartao(
         spec=t.spec,
         tarefa=t.id,
@@ -155,11 +164,11 @@ def _cartao(entrada: EntradaQuadro, t: Tarefa, agora: datetime) -> Cartao:
         responsavel=entrada.personas.get(t.responsavel) if t.responsavel else None,
         sistema=t.sistema,
         desde=desde,
-        gate_rodando=entrada.gates_em_curso.get((t.spec.upper(), t.id)),
+        gate_rodando=gate,
         bloqueio=t.bloqueio,
         aguardando_revisao=t.aguardando_revisao,
         persona_travada=travada,
-        motivo_parada=_motivo_parada(t.status, _ultimo(eventos, t), agora, entrada.limites, travada),
+        motivo_parada=_motivo_parada(t.status, ultima, agora, entrada.limites, travada),
     )
 
 
@@ -174,7 +183,7 @@ def _motivo_parada(
     if ultimo is None or limite is None:
         return None
     parado = (agora - ultimo).total_seconds()
-    return f"sem mudança há {duracao(parado)}" if parado > limite else None
+    return f"sem atividade há {duracao(parado)}" if parado > limite else None
 
 
 def duracao(segundos: float) -> str:
@@ -191,8 +200,16 @@ def _em_ordem(eventos: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(eventos, key=lambda e: datetime.fromisoformat(e["em"]))
 
 
+def _atividade(store: FactoryStore, em_turno: Collection[str], agora: datetime) -> dict[str, datetime]:
+    return {**ultimo_turno_por_persona(store.runtime), **dict.fromkeys(em_turno, agora)}
+
+
 def cartao_da_tarefa(
-    store: FactoryStore, gates_em_curso: Mapping[tuple[str, str], str], t: Tarefa, agora: datetime
+    store: FactoryStore,
+    gates_em_curso: Mapping[tuple[str, str], str],
+    t: Tarefa,
+    agora: datetime,
+    em_turno: Collection[str] = (),
 ) -> Cartao:
     """O cartão de uma tarefa, de spec aberta ou não (a gaveta abre também tarefas de specs já mergeadas)."""
     entrada = EntradaQuadro(
@@ -203,11 +220,18 @@ def cartao_da_tarefa(
         gates_em_curso=gates_em_curso,
         travadas=frozenset(EstadoSessoes(store.runtime).travadas()),
         limites=Limites.da_fabrica(store.carregar_fabrica()),
+        atividade=_atividade(store, em_turno, agora),
     )
     return _cartao(entrada, t, agora)
 
 
-def ler_quadro(store: FactoryStore, gates_em_curso: Mapping[tuple[str, str], str], agora: datetime) -> Quadro:
+def ler_quadro(
+    store: FactoryStore,
+    gates_em_curso: Mapping[tuple[str, str], str],
+    agora: datetime,
+    em_turno: Collection[str] = (),
+) -> Quadro:
+    """`em_turno`: personas no meio de um turno agora (só o serve sabe); contam como ativas."""
     specs = store.listar_specs()
     abertas = [s for s in specs if s.status not in FECHADAS]
     linha = LinhaDoTempo(store.runtime)
@@ -219,6 +243,7 @@ def ler_quadro(store: FactoryStore, gates_em_curso: Mapping[tuple[str, str], str
         gates_em_curso=gates_em_curso,
         travadas=frozenset(EstadoSessoes(store.runtime).travadas()),
         limites=Limites.da_fabrica(store.carregar_fabrica()),
+        atividade=_atividade(store, em_turno, agora),
     )
     return montar_quadro(entrada, agora)
 

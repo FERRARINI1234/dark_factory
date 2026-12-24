@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
   implemented it, with links. The full commit list, superseded attempts included, moves to a collapsed
   "Todos os commits" section. `GET /api/specs/{id}/lineage` gains a `rastro` field and
   `dark-factory spec lineage` prints the trace as a tree.
+- Board: a task is stalled when neither the task nor its owner shows activity past the limit (a turn in
+  progress or a finished turn counts) and never while its gate runs; long silent work no longer shows as
+  stalled.
 
 ## [0.6.0] - 2026-12-24
 

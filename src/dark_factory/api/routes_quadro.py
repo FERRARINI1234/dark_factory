@@ -21,7 +21,7 @@ Orq = Annotated[Orquestrador, Depends(orquestrador)]
 async def quadro(orq: Orq) -> dict[str, Any]:
     """Todas as tarefas das specs abertas, por status, com tempo na coluna, gate rodando e o que está parado."""
     em_curso = orq.gates_em_curso.agora()  # cópia feita no laço; a leitura dos arquivos vai para uma thread
-    quadro = await asyncio.to_thread(ler_quadro, orq.store, em_curso, agora())
+    quadro = await asyncio.to_thread(ler_quadro, orq.store, em_curso, agora(), orq.em_turno())
     return quadro.como_dict()
 
 
@@ -34,7 +34,9 @@ async def tarefa(orq: Orq, spec_id: str, tarefa_id: str) -> dict[str, Any]:
         t = orq.store.obter_tarefa(spec_id, tarefa_id)
     except NaoEncontrado as exc:
         raise HTTPException(404, f"tarefa {spec_id}/{tarefa_id} não existe") from exc
-    cartao = await asyncio.to_thread(cartao_da_tarefa, orq.store, orq.gates_em_curso.agora(), t, agora())
+    cartao = await asyncio.to_thread(
+        cartao_da_tarefa, orq.store, orq.gates_em_curso.agora(), t, agora(), orq.em_turno()
+    )
     nomes = {p.uuid: p.nome for p in orq.store.listar_personas()}
     eventos = sorted(
         (ev for ev in LinhaDoTempo(orq.store.runtime).da_spec(spec_id) if ev.get("tarefa") == tarefa_id),
