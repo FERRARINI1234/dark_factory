@@ -4,21 +4,23 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:  # o macos.yml reaproveita estes passos no macOS
+    inputs:
+      os:
+        type: string
+        default: ubuntu-latest
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ inputs.os || 'ubuntu-latest' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   testes:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15-intel]  # macOS Intel: a fila do macOS ARM gratuito vive sem vaga
-    runs-on: ${{ matrix.os }}
+    # Só Linux nos PRs: a fila do macOS gratuito vive sem vaga e travava o merge. O macOS roda no macos.yml.
+    runs-on: ${{ inputs.os || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
