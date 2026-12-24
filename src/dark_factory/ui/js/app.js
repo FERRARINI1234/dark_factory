@@ -1,6 +1,7 @@
 // dark_factory UI — telas do mock validado, com dados de /api e eventos ao vivo de /api/events.
 import { telaCerebro } from "./cerebro.js";
 import { telaMetricas } from "./metricas.js";
+import { telaQuadro } from "./quadro.js";
 
 const $ = (sel) => document.querySelector(sel);
 const app = $("#app");
@@ -39,6 +40,10 @@ const telas = {
 
   async cerebro(arg) {
     await telaCerebro({ app, api, esc, arg });
+  },
+
+  async quadro() {
+    await telaQuadro({ app, api, esc, estado, abrirTarefa: (spec) => abrirLinhaDoTempo(spec) });
   },
 
   async fabrica() {
@@ -406,7 +411,7 @@ function aoVivo() {
       redesenho = setTimeout(async () => { await recarregar(); rotear(); }, 400);
     }
   });
-  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao"].forEach(tratar);
+  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao", "gate", "gate_inicio"].forEach(tratar);
 }
 
 $("#bt-demanda").onclick = abrirDemanda;
