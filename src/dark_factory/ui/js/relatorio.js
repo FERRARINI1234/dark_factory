@@ -89,16 +89,39 @@ function specsHTML(specs, esc) {
     <tbody>${linhas}</tbody></table></div>`;
 }
 
+// Baixa a exportação só se a resposta for boa; um erro (422, 500) aparece na tela em vez de virar o arquivo
+async function exportar(url, nome, esc) {
+  const aviso = document.querySelector("#r-erro");
+  aviso.hidden = true;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) {
+      const corpo = await r.json().catch(() => ({}));
+      throw new Error(corpo.detail || `HTTP ${r.status}`);
+    }
+    const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await r.blob()), download: nome });
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (e) {
+    aviso.innerHTML = `Não consegui exportar: ${esc(String(e.message || e))}`;
+    aviso.hidden = false;
+  }
+}
+
 export async function telaRelatorio({ app, api, esc }) {
   const n = ++pedido;
-  const consulta = sel.desde ? `?desde=${encodeURIComponent(sel.desde)}` : "";
+  // o fuso do navegador: as semanas e as datas sem hora no fuso de quem olha, não no do servidor
+  const params = new URLSearchParams({ fuso: Intl.DateTimeFormat().resolvedOptions().timeZone || "" });
+  if (sel.desde) params.set("desde", sel.desde);
+  const consulta = "?" + params.toString();
   const d = await api("/relatorio" + consulta);
   if (n !== pedido || !location.hash.startsWith("#/relatorio")) return;
   const botoes = PERIODOS.map(([v, r]) => `<button class="btn ${v === sel.desde ? "pri" : ""}" data-p="${v}" aria-pressed="${v === sel.desde}">${r}</button>`).join("");
   app.innerHTML = `<div class="r-topo"><div><h1>Relatório de entregas</h1><div class="mut">${esc(intervalo(d.periodo))}</div></div>
       <span class="sp"></span><div class="r-periodos" role="group" aria-label="Período">${botoes}</div>
-      <a class="btn" href="/api/relatorio.csv${consulta}" download>Exportar CSV</a>
-      <a class="btn" href="/api/relatorio.md${consulta}" download>Exportar Markdown</a></div>
+      <button class="btn" data-exportar="csv">Exportar CSV</button>
+      <button class="btn" data-exportar="md">Exportar Markdown</button></div>
+    <div class="l-aviso" id="r-erro" role="alert" hidden></div>
     ${d.ignoradas.length ? `<div class="l-aviso">Fora do relatório por dados ilegíveis: ${esc(d.ignoradas.join(", "))}. Veja o log do serve.</div>` : ""}
     ${numerosHTML(d.numeros, d.anterior && d.anterior.numeros)}
     <div class="r-lado">
@@ -110,6 +133,10 @@ export async function telaRelatorio({ app, api, esc }) {
     </div>
     <section class="card l-sec"><h2>Specs entregues no período <small class="mut">clique numa spec para abrir o lineage</small></h2>
       ${specsHTML(d.specs, esc)}</section>`;
+  app.querySelectorAll("[data-exportar]").forEach((b) => (b.onclick = () => {
+    const ext = b.dataset.exportar;
+    exportar(`/api/relatorio.${ext}${consulta}`, `relatorio.${ext}`, esc);
+  }));
   app.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => {
     sel.desde = b.dataset.p;
     telaRelatorio({ app, api, esc }).catch((e) => console.error("relatorio:", e));

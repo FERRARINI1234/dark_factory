@@ -16,7 +16,7 @@ import statistics
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from dark_factory.admin.lineage import EntradaLineage, entrada_da_spec, fim_da_spec, numero_do_pr, numeros_da_spec
@@ -57,10 +57,12 @@ class Periodo:
         return quando is not None and (self.desde is None or quando >= self.desde) and quando <= self.ate
 
 
-def periodo_de(desde: str | None, ate: str | None, agora: datetime) -> Periodo:
+def periodo_de(desde: str | None, ate: str | None, agora: datetime, fuso: tzinfo | None = None) -> Periodo:
     """`desde`: 7d, 30d, 90d (como nas Métricas), uma data ISO, ou vazio para tudo. `ate`: data ISO ou agora.
-    `ValueError` com a explicação se algum não fizer sentido."""
-    fim = _data(ate, fim_do_dia=True) if ate else agora
+    `fuso`: o de quem pede (a tela manda o do navegador); vale para as datas sem hora e para as semanas. Sem ele, o
+    da máquina. `ValueError` com a explicação se algum não fizer sentido."""
+    agora = agora.astimezone(fuso)
+    fim = _data(ate, fim_do_dia=True, fuso=fuso) if ate else agora
     if not desde:
         return Periodo(None, fim, "tudo")
     numero, unidade = desde[:-1], desde[-1:].lower()
@@ -72,18 +74,20 @@ def periodo_de(desde: str | None, ate: str | None, agora: datetime) -> Periodo:
         assert inicio is not None
         um, varios = UNIDADES[unidade]
         return Periodo(inicio, fim, um if int(numero) == 1 else varios.format(int(numero)))
-    inicio = _data(desde, fim_do_dia=False)
+    inicio = _data(desde, fim_do_dia=False, fuso=fuso)
     if inicio > fim:
         raise ValueError("o início do período vem depois do fim")
     return Periodo(inicio, fim, "")
 
 
-def _data(texto: str, fim_do_dia: bool) -> datetime:
+def _data(texto: str, fim_do_dia: bool, fuso: tzinfo | None = None) -> datetime:
     try:
         d = datetime.fromisoformat(texto)
         if len(texto) <= 10 and fim_do_dia:
             d = d.replace(hour=23, minute=59, second=59, microsecond=999999)
-        return d if d.tzinfo else d.astimezone()
+        if d.tzinfo:
+            return d
+        return d.replace(tzinfo=fuso) if fuso else d.astimezone()
     except (ValueError, OverflowError):
         raise ValueError(f"data inválida: {texto!r} (use AAAA-MM-DD)") from None
 
@@ -103,8 +107,10 @@ class _Marcos:
     """Quando cada coisa aconteceu numa spec, pelos eventos `spec` da linha do tempo."""
 
     entregue_em: datetime | None
-    pr_aberto_em: datetime | None
-    pr_fechado_em: datetime | None
+    prs_abertos_em: tuple[datetime, ...]
+    """Cada abertura de PR: a primeira, um PR novo (outra URL) ou o mesmo reaberto depois de fechado."""
+    prs_fechados_em: tuple[datetime, ...]
+    """Cada PR fechado sem merge."""
 
 
 def montar_relatorio(entradas: Sequence[EntradaLineage], periodo: Periodo, agora: datetime) -> dict[str, Any]:
@@ -147,9 +153,8 @@ def _montar(entradas: Sequence[EntradaLineage], periodo: Periodo, agora: datetim
             log.warning("relatório: ignorei a %s", e.spec.id, exc_info=True)
             ignoradas.append(e.spec.id)
             continue
-        if m.pr_aberto_em is not None and periodo.contem(m.pr_aberto_em):
-            abertos.append(m.pr_aberto_em)
-        fechados += periodo.contem(m.pr_fechado_em)
+        abertos += [quando for quando in m.prs_abertos_em if periodo.contem(quando)]
+        fechados += sum(periodo.contem(quando) for quando in m.prs_fechados_em)
         if linha is not None and tempo is not None and m.entregue_em is not None:
             entregues.append((e, m.entregue_em))
             linhas.append(linha)
@@ -179,8 +184,33 @@ def _marcos(e: EntradaLineage, agora: datetime) -> _Marcos:
     encerrada, fim = fim_da_spec(e, agora)
     ultimo = fim if encerrada else None  # spec antiga, sem o evento: o último evento, só se ela já acabou
     entregue = primeiro("mergeada") or (ultimo if e.spec.pr.status == "mergeado" else None)
-    fechado = (primeiro("arquivada") or ultimo) if e.spec.pr.status == "fechado" else None
-    return _Marcos(entregue, primeiro("pr_aberto"), fechado)
+    abertos, fechados = _ciclos_do_pr(e.eventos)
+    if not fechados and e.spec.pr.status == "fechado" and ultimo is not None:
+        fechados = [ultimo]  # spec antiga, sem o evento de arquivamento
+    return _Marcos(entregue, tuple(abertos), tuple(fechados))
+
+
+def _ciclos_do_pr(eventos: Sequence[dict[str, Any]]) -> tuple[list[datetime], list[datetime]]:
+    """Aberturas e fechamentos sem merge, pelos eventos `spec`. Voltar a `pr_aberto` depois de pedir mudanças, com o
+    mesmo PR aberto, não é abertura nova; arquivar sem ter mergeado é fechar sem merge."""
+    abertos: list[datetime] = []
+    fechados: list[datetime] = []
+    aberto: str | None = None  # URL do PR aberto agora ("" se o evento não traz a URL)
+    mergeado = False
+    for ev in eventos:
+        if ev["tipo"] != "spec":
+            continue
+        status, em = ev.get("status"), datetime.fromisoformat(ev["em"])
+        if status == "pr_aberto" and (aberto is None or (ev.get("pr") or "") != aberto):
+            abertos.append(em)
+            aberto, mergeado = ev.get("pr") or "", False
+        elif status == "mergeada":
+            mergeado = True
+        elif status == "arquivada" and aberto is not None:
+            if not mergeado:
+                fechados.append(em)
+            aberto = None
+    return abertos, fechados
 
 
 def _linha(e: EntradaLineage, n: dict[str, Any], entregue_em: datetime) -> dict[str, Any]:

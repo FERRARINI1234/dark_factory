@@ -106,3 +106,10 @@ async def test_mcp_admin_relatorio(orq: Orquestrador) -> None:
         assert not erro and "# Relatório de entregas" in texto and "SPEC-001" in texto
         erro, _ = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_relatorio", periodo="ontem")
         assert erro
+
+
+async def test_fuso_desconhecido_da_422(api: httpx.AsyncClient) -> None:
+    r = await api.get("/api/relatorio", params={"desde": "7d", "fuso": "Marte/Olympus"})
+    assert r.status_code == 422 and "fuso desconhecido" in r.json()["detail"]
+    ok = await api.get("/api/relatorio.csv", params={"desde": "7d", "fuso": "America/Sao_Paulo"})
+    assert ok.status_code == 200
