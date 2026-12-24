@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -44,6 +44,9 @@ class Entrega:
     pr_url: str | None
     marcos: Sequence[str] = ()
     """Resumo de como foi, da linha do tempo da spec: devoluções, gates, QA, revisões, travamentos e custo."""
+    commits: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    """Tarefa → shas dos commits que a implementaram (o rastro do lineage), para achar depois onde foi feito X."""
+    merge_sha: str | None = None
 
 
 def _nos_tocados(grafo: Grafo, arquivos: Sequence[str]) -> list[str]:
@@ -63,6 +66,19 @@ def _nos_tocados(grafo: Grafo, arquivos: Sequence[str]) -> list[str]:
     return tocados
 
 
+def _tarefa_com_commit(tarefa: str, commits: Mapping[str, Sequence[str]]) -> str:
+    """`T-01 Título` ganha o commit em que foi feita: `T-01 Título · commit abc1234def0`."""
+    shas = commits.get(tarefa.split(" ", 1)[0], ())
+    return f"- {tarefa}" + (" · commit " + ", ".join(f"`{s[:12]}`" for s in shas) if shas else "")
+
+
+def _linha_do_pr(entrega: Entrega) -> list[str]:
+    if not entrega.pr_url:
+        return []
+    merge = f" (merge `{entrega.merge_sha[:12]}`)" if entrega.merge_sha else ""
+    return ["", f"PR: {entrega.pr_url}{merge}"]
+
+
 def registrar_entrega(raiz_fabrica: Path, grafo: Grafo, entrega: Entrega) -> tuple[str, list[str]]:
     """Grava historico/<spec>.md e liga a ela, com `mudou_em`, cada nó do cérebro que a spec tocou.
     Devolve (id da nota, nós tocados)."""
@@ -74,7 +90,8 @@ def registrar_entrega(raiz_fabrica: Path, grafo: Grafo, entrega: Entrega) -> tup
         entrega.objetivo.strip() or "(sem objetivo registrado)",
         "",
         "## Tarefas",
-        *(f"- {t}" for t in entrega.tarefas),
+        *(_tarefa_com_commit(t, entrega.commits) for t in entrega.tarefas),
+        *_linha_do_pr(entrega),
         "",
         "## Arquivos mudados",
         *(f"- `{a}`" for a in entrega.arquivos[:200]),

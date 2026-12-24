@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -66,6 +67,10 @@ async def test_tres_tarefas_mergeadas_batem_com_o_git_log_da_main(b: Bancada, ap
     assert depois["numeros"]["commits"]["vigentes"] == 3 and depois["numeros"]["commits"]["adicionadas"] == 6
     assert [et["nome"] for et in depois["etapas"]][-1] == "Merge"
     assert all(len(t["marcas"]) >= 4 for t in depois["tarefas"])  # criada, iniciada, tentativa, commit (+ gate)
+    historico = (b.store.raiz / "cerebro" / "historico" / "spec-001.md").read_text(encoding="utf-8")
+    for tid, sha in zip(["T-01", "T-02", "T-03"], na_main, strict=True):
+        assert re.search(rf"^- {tid} .* · commit `{sha[:12]}`$", historico, re.M), historico
+    assert f"(merge `{na_main[-1][:12]}`)" in historico
     rastro = depois["rastro"]
     assert rastro["pr"]["status"] == "mergeado" and rastro["merge_sha"] == na_main[-1]
     assert [(t["id"], [c["sha"] for c in t["commits"]]) for t in rastro["tarefas"]] == [

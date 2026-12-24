@@ -429,7 +429,7 @@ cerebro/
   e um pacote de contexto com limite de tokens.
 - **Ciclo de vida:** na primeira demanda com o cérebro vazio, a Supervisora é orientada a montá-lo; o revisor
   do PR confere que regra nova virou nota; o merge grava `historico/<spec>.md` e liga a ela, com `mudou_em`,
-  cada nó cujas fontes a spec tocou.
+  cada nó cujas fontes a spec tocou. A nota traz o commit de cada tarefa, o PR e o commit de merge.
 - **Curadoria:** a Bibliotecária (agente-base embutido `bibliotecaria`, com as habilidades `cerebro-curar` e
   `cerebro-mapear-codigo`) monta e mantém o cérebro; sem ela, a curadoria fica com a Supervisora.
 - **Graphify (opcional):** com o [Graphify](https://github.com/graphify-labs/graphify) instalado
