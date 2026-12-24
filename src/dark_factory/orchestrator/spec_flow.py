@@ -5,6 +5,9 @@ import uuid
 from collections import defaultdict
 from dataclasses import replace
 
+from dark_factory.brain.grafo import Cerebro
+from dark_factory.brain.historico import Entrega, objetivo_da_spec, registrar_entrega
+from dark_factory.brain.lint import verificar
 from dark_factory.domain.models import Mensagem, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem
 from dark_factory.domain.states import status_derivado_da_spec, validar_transicao_spec
 from dark_factory.git_svc.integration import Integracao
@@ -178,7 +181,9 @@ class FluxoDeSpec:
             spec,
             f"Revise o PR {pr.url} da {spec.id} ({spec.titulo}). O código está em {integracao} "
             f"(compare com `git diff {fabrica.branch_base}...HEAD`). Leia a spec com ver_spec e decida com revisar_pr "
-            "(decisao = 'aprovar' ou 'pedir_mudancas', com comentários objetivos).",
+            "(decisao = 'aprovar' ou 'pedir_mudancas', com comentários objetivos). Confira também que regra de "
+            "negócio, decisão ou padrão novo ou alterado pela spec virou nota no cérebro (cerebro_buscar); se não "
+            "virou, peça a mudança.",
         )
 
     async def _mergear(self, spec: Spec) -> None:
@@ -192,6 +197,7 @@ class FluxoDeSpec:
         except GitErro as exc:
             self._avisar(spec.supervisor, spec, f"Não consegui atualizar a {spec.id} antes do merge: {exc}")
             return
+        entrega = await self._entrega(spec, base)
         if not await self.host.merge(spec.pr):
             spec = self._mudar(spec, StatusSpec.AGUARDANDO_POLITICA)
             self._avisar(spec.supervisor, spec, f"PR da {spec.id} aprovado, mas uma política do host impediu o merge.")
@@ -199,4 +205,42 @@ class FluxoDeSpec:
         spec = self._mudar(replace(spec, pr=replace(spec.pr, status="mergeado")), StatusSpec.MERGEADA)
         await self.worktrees.remover_spec(spec.id)
         spec = self._mudar(spec, StatusSpec.ARQUIVADA)
-        self._avisar(spec.supervisor, spec, f"{spec.id} mergeada e arquivada. Worktrees e branches removidos.")
+        sobre_cerebro = self._registrar_no_cerebro(spec, entrega)
+        self._avisar(
+            spec.supervisor, spec, f"{spec.id} mergeada e arquivada. Worktrees e branches removidos.{sobre_cerebro}"
+        )
+
+    async def _entrega(self, spec: Spec, base: str) -> Entrega:
+        pasta = self.worktrees.pasta(spec.id, "integracao")
+        arquivos = (await git(pasta, "diff", "--name-only", f"{base}...HEAD")).split()
+        tarefas = [f"{t.id} {t.titulo}" for t in self.store.listar_tarefas(spec.id) if not t.sistema]
+        return Entrega(spec.id, spec.titulo, objetivo_da_spec(spec.corpo), tarefas, arquivos, spec.pr.url)
+
+    def _registrar_no_cerebro(self, spec: Spec, entrega: Entrega) -> str:
+        """Nota de histórico da spec e pedido de curadoria. Devolve o que dizer ao Supervisor."""
+        fabrica = self.store.carregar_fabrica()
+        cerebro = Cerebro(self.store.raiz, fabrica.kbs_externas, fabrica.branch_base)
+        try:
+            nota, tocados = registrar_entrega(self.store.raiz, cerebro.recarregar(), entrega)
+        except (OSError, ValueError) as exc:
+            return f"\n\nNão consegui registrar a {spec.id} no cérebro: {exc}"
+        self.store.commit(f"cerebro: histórico da {spec.id} ({len(tocados)} nó(s) tocado(s))")
+        self.eventos.publicar("cerebro", acao="historico", no=nota, spec=spec.id)
+        relatorio = verificar(cerebro.recarregar(), self.store.raiz / "repo", fabrica.branch_base)
+        bibliotecaria = next(
+            (p for p in self.store.listar_personas() if p.ativo and p.agente_base == "bibliotecaria"), None
+        )
+        if bibliotecaria:
+            self._avisar(
+                bibliotecaria.uuid,
+                spec,
+                f"A {spec.id} foi mergeada; o histórico está em `{nota}`. Rode cerebro_lacunas e cuide do que "
+                "puder (habilidade cerebro-curar); o que só o dono sabe, pergunte a quem lhe chefia.",
+            )
+            return f"\n\nHistórico no cérebro: `{nota}`. A Bibliotecária vai fazer a curadoria."
+        if relatorio.erros or relatorio.lacunas:
+            return (
+                f"\n\nHistórico no cérebro: `{nota}`. O cérebro tem {len(relatorio.erros)} erro(s) e "
+                f"{relatorio.lacunas} lacuna(s): rode cerebro_lacunas quando puder."
+            )
+        return f"\n\nHistórico no cérebro: `{nota}`."

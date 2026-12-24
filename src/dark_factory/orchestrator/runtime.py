@@ -45,6 +45,8 @@ class Orquestrador:
         criar_adaptador: Callable[[Persona], ProviderAdapter],
         fluxo: Callable[[Orquestrador], FluxoSpec],
     ) -> Orquestrador:
+        if store.migrar_para_cerebro():
+            store.commit("cerebro: migra adr/, notes/ e knowledgebase/ para o cérebro")
         fabrica = store.carregar_fabrica()
         eventos = EventBus()
         telemetria = Telemetria.carregar(store.runtime)

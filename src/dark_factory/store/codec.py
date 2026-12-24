@@ -45,7 +45,7 @@ def persona_para_meta(p: Persona) -> dict[str, Any]:
     }
 
 
-def persona_de_meta(meta: dict[str, Any], quem_sou: str = "") -> Persona:
+def persona_de_meta(meta: dict[str, Any], quem_sou: str = "", personalidade: str = "") -> Persona:
     return Persona(
         uuid=str(meta["uuid"]),
         nome=meta["nome"],
@@ -62,6 +62,7 @@ def persona_de_meta(meta: dict[str, Any], quem_sou: str = "") -> Persona:
         criado_por=meta.get("criado_por"),
         ativo=bool(meta.get("ativo", True)),
         quem_sou=quem_sou,
+        personalidade=personalidade,
     )
 
 
@@ -84,6 +85,7 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "sandbox": {"negar": list(f.sandbox.negar)},
         "timeout_turno_s": f.timeout_turno_s,
         "retries_provedor": list(f.retries_provedor),
+        "limite_memoria_linhas": f.limite_memoria_linhas,
         "gates": None
         if f.gates is None
         else {
@@ -135,6 +137,7 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         sandbox=_sandbox(meta.get("sandbox")),
         timeout_turno_s=int(meta.get("timeout_turno_s", 1800)),
         retries_provedor=tuple(float(x) for x in meta.get("retries_provedor", (10, 60, 300))),
+        limite_memoria_linhas=int(meta.get("limite_memoria_linhas", 200)),
         descricao=descricao,
     )
 

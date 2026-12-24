@@ -57,8 +57,9 @@ def test_criar_fabrica_gera_as_pastas_e_um_git_que_ignora_repo_e_runtime(loja: F
     raiz = loja.raiz
     assert (raiz / ".git").is_dir()
     assert (raiz / ".gitignore").read_text() == "repo/\nworktrees/\n.runtime/\n"
-    for pasta in ("personas", "specs", "adr", "notes", "knowledgebase", "demandas/entrada", "agentes"):
+    for pasta in ("personas", "specs", "cerebro", "demandas/entrada", "agentes"):
         assert (raiz / pasta).is_dir()
+    assert "tipo: mapa" in (raiz / "cerebro" / "MAPA.md").read_text()
     assert loja.carregar_fabrica().nome == "Teste"
 
 

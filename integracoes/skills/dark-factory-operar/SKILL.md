@@ -23,6 +23,9 @@ ou a fábrica estiver fora do ar, use a CLI `dark-factory` no terminal. A tabela
 | Falar com uma persona | `admin_falar_com_persona(persona, texto, urgente)` | `dark-factory chat <persona>` (interativo) |
 | Pausar / retomar a fábrica | `admin_pausar` / `admin_retomar` | botões na UI |
 | Destravar uma persona | `admin_retomar_persona(persona)` | `dark-factory persona retomar <persona>` |
+| Perguntar ao cérebro do projeto (regras, decisões, módulos) | `admin_cerebro_contexto(tema)`, `admin_cerebro_buscar`, `admin_cerebro_ler(no)` | `dark-factory cerebro buscar "..."` / `cerebro ver <nó>` |
+| Registrar ou corrigir uma regra de negócio | `admin_cerebro_registrar(tipo, titulo, descricao, ...)` | edite a nota em `cerebro/` |
+| Ver o que falta curar no cérebro | `admin_cerebro_lacunas` | `dark-factory cerebro lint` |
 
 A UI fica em `http://127.0.0.1:7800`, ou na porta usada no `serve`. Ofereça o link quando o usuário quiser
 ver a árvore da equipe ao vivo ou o kanban.
@@ -42,6 +45,8 @@ ver a árvore da equipe ao vivo ou o kanban.
 - Não edite à mão os arquivos da fábrica (`specs/`, `personas/`, `.runtime/`) nem o repositório alvo
   enquanto ela roda: o orquestrador é o único que escreve neles. Peça pelas ferramentas.
 - Antes de pausar, confirme com o usuário: pausar segura todas as personas.
+- Quando o usuário explicar uma regra de negócio ou uma decisão, registre no cérebro
+  (`admin_cerebro_registrar`, fonte `dono`): é assim que toda a equipe passa a saber.
 - Ao relatar o panorama, destaque, nesta ordem:
   1. personas travadas;
   2. tarefas bloqueadas;

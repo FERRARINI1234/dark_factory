@@ -10,6 +10,9 @@ import frontmatter
 from dark_factory.domain.models import Fabrica, Persona, slugify
 from dark_factory.store.frontmatter_io import gravar_md
 
+PASTA_EMBUTIDOS = Path(__file__).parent / "embutidos"
+"""Agentes-base que vêm com a fábrica (ex.: bibliotecaria). Os de mesmo nome na fábrica ou nos catálogos ganham."""
+
 
 class AgenteNaoEncontrado(LookupError):
     pass
@@ -54,6 +57,7 @@ class Catalogo:
         yield self.pasta_fabrica, "fábrica (agentes/)"
         for cat in self.fabrica.catalogos_agentes:
             yield Path(cat.caminho).expanduser(), f"catálogo {cat.provedor.value} ({cat.caminho})"
+        yield PASTA_EMBUTIDOS, "embutido (dark_factory)"
 
     def listar(self) -> list[AgenteBase]:
         vistos: dict[str, AgenteBase] = {}

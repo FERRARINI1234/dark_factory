@@ -1,4 +1,6 @@
 // dark_factory UI — telas do mock validado, com dados de /api e eventos ao vivo de /api/events.
+import { telaCerebro } from "./cerebro.js";
+
 const $ = (sel) => document.querySelector(sel);
 const app = $("#app");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -29,6 +31,10 @@ async function recarregar() {
 
 // ---------- telas ----------
 const telas = {
+  async cerebro(arg) {
+    await telaCerebro({ app, api, esc, arg });
+  },
+
   async fabrica() {
     const f = estado.fabrica;
     const specs = await api("/specs");
@@ -238,6 +244,7 @@ async function abrirEditor(p = null) {
     <div class="f2"><div class="check"><input type="checkbox" id="e-criar" ${v.pode_criar_personas ? "checked" : ""}><label for="e-criar" style="margin:0;color:var(--txt)">Pode contratar subordinados</label></div>
     <div id="e-max-box"><label>Máximo de subordinados</label><input type="number" id="e-max" min="1" max="50" value="${Number(v.max_subordinados || 5)}"></div></div>
     <label>Quem sou (texto livre, entra no contexto da persona)</label><textarea id="e-quem" rows="4">${esc(v.quem_sou || "")}</textarea>
+    <label>Personalidade (tom, valores, estilo de trabalho, colaboração)</label><textarea id="e-pers" rows="3" placeholder="Tom: direto e cordial. Valores: simplicidade, testes antes. Colaboração: pergunta cedo ao chefe.">${esc(v.personalidade || "")}</textarea>
     <div class="toolbar" style="justify-content:flex-end"><button class="btn" id="e-cancelar">Cancelar</button><button class="btn pri" id="e-salvar">Salvar</button></div>
     <div class="st err" id="e-erro"></div></div>`;
   m.classList.add("open");
@@ -263,7 +270,7 @@ async function abrirEditor(p = null) {
       nome: $("#e-nome").value.trim(), funcao: $("#e-funcao").value.trim(), provedor: $("#e-prov").value, modelo: $("#e-modelo").value.trim(),
       agente_base: $("#e-agente").value, superior: $("#e-chefe").value || null, skills: lerLista("e-skills"), mcps: lerLista("e-mcps"),
       janela_contexto_max: Number($("#e-ctx").value), pode_criar_personas: $("#e-criar").checked,
-      max_subordinados: Number($("#e-max").value), quem_sou: $("#e-quem").value,
+      max_subordinados: Number($("#e-max").value), quem_sou: $("#e-quem").value, personalidade: $("#e-pers").value,
     };
     try {
       await api(p ? "/personas/" + p.uuid : "/personas", { method: p ? "PATCH" : "POST", body: corpo });

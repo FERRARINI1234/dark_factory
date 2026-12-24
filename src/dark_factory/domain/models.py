@@ -59,6 +59,8 @@ class Persona:
     criado_por: str | None = None
     ativo: bool = True
     quem_sou: str = ""
+    personalidade: str = ""
+    """Tom, valores, estilo de trabalho e colaboração. Vai no prompt; o chefe pode ajustar."""
 
     @property
     def slug(self) -> str:
@@ -112,6 +114,7 @@ class Fabrica:
     sandbox: Sandbox = Sandbox()
     timeout_turno_s: int = 1800
     retries_provedor: tuple[float, ...] = (10, 60, 300)
+    limite_memoria_linhas: int = 200
     descricao: str = ""
 
 

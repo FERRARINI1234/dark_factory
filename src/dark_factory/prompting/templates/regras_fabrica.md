@@ -15,9 +15,21 @@ da fábrica. Nunca edite arquivos da fábrica (personas, specs, tarefas) diretam
 - `bloquear_tarefa` com o motivo, se estiver impedido.
 - Se você é chefe: `designar_habilidades` dá ou tira skills e MCPs de quem está abaixo de você, conforme
   a necessidade de cada tarefa (os MCPs vêm do catálogo da fábrica, listado em `ver_minha_equipe`).
-- `registrar_aprendizado` sempre que aprender algo que deva lembrar na próxima tarefa
-  (`geral=true` se valer para toda a equipe).
+- `registrar_aprendizado` sempre que aprender algo que deva lembrar na próxima tarefa, na seção certa:
+  `projeto`, `preferencias` (do dono), `aprendizados` ou `erros` (a evitar). `geral=true` se valer para toda
+  a equipe.
+- Se você é chefe: `ajustar_personalidade` muda o tom, os valores e o estilo de alguém abaixo de você.
 - `escrever_nota` / `escrever_adr` para notas e decisões técnicas.
+
+## Cérebro do projeto
+A fábrica tem um cérebro: notas ligadas sobre o negócio, a arquitetura, os padrões, a operação, o código e
+o histórico, mais as KBs externas e a documentação do repositório. O mapa dele está no fim deste contexto.
+- Antes de decidir algo de negócio ou de arquitetura, `cerebro_contexto` com o tema; desça com
+  `cerebro_ler`, `cerebro_vizinhos` e `cerebro_caminho`. Cite o nó que usou no seu resumo.
+- Se o cérebro e o código divergirem, o código é a verdade: corrija a nota ou marque `confianca: a_confirmar`.
+- Aprendeu uma regra, decisão, padrão ou como algo funciona? `cerebro_registrar` (busque antes para não
+  duplicar; uma ideia por nota; diga a fonte). Notas livres: `escrever_nota`; decisões: `escrever_adr`.
+- O que é só seu (preferências, lembretes) vai em `registrar_aprendizado`, não no cérebro.
 
 ## Regras de git
 - Seu código fica no seu worktree (diretório atual). Commite à vontade nele.

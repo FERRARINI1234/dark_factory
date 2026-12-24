@@ -37,8 +37,9 @@ def _persona(nome: str, agente: str = "python-developer", **kw: Any) -> Persona:
     )
 
 
-def test_lista_so_arquivos_com_frontmatter_name(catalogo: Catalogo) -> None:
-    assert [a.nome for a in catalogo.listar()] == ["python-developer"]
+def test_lista_so_arquivos_com_frontmatter_name_mais_os_embutidos(catalogo: Catalogo) -> None:
+    agentes = {a.nome: a.origem for a in catalogo.listar()}
+    assert agentes == {"python-developer": agentes["python-developer"], "bibliotecaria": "embutido (dark_factory)"}
 
 
 def test_resolve_agente_do_catalogo_pelo_nome(catalogo: Catalogo) -> None:
@@ -99,3 +100,40 @@ def test_contexto_da_sessao_reune_persona_chefe_agente_memoria_e_handoff(catalog
         "faltam testes",
     ):
         assert trecho in texto
+
+
+def _contexto(catalogo: Catalogo, persona: Persona, mapa: str = "") -> str:
+    return compor_contexto(
+        ContextoSessao(
+            persona=persona,
+            agente=catalogo.resolver("python-developer"),
+            memoria="",
+            chefe=None,
+            subordinados=(),
+            mapa=mapa,
+        )
+    )
+
+
+def test_contexto_leva_o_mapa_do_cerebro_e_a_regra_de_consulta(catalogo: Catalogo) -> None:
+    texto = _contexto(catalogo, _persona("Diego"), "# Mapa\n\n- [[negocio/MAPA]] vendas e frete")
+    assert "# Mapa do cérebro" in texto and "vendas e frete" in texto
+    assert "cerebro_contexto" in texto
+    assert "(ainda vazio" in _contexto(catalogo, _persona("Diego"))
+
+
+def test_mapa_grande_demais_e_cortado_com_aviso(catalogo: Catalogo) -> None:
+    linhas = "\n".join(f"- [[nota-{i}]] linha do mapa" for i in range(1000))
+    texto = _contexto(catalogo, _persona("Diego"), linhas)
+    assert "mapa cortado" in texto and "nota-999" not in texto
+
+
+def test_habilidade_embutida_entra_inteira_so_para_quem_a_tem(catalogo: Catalogo) -> None:
+    curadora = _contexto(catalogo, _persona("Bia", skills=("cerebro-curar", "python")))
+    assert "## Habilidade: cerebro-curar" in curadora
+    assert "## Habilidade: cerebro-curar" not in _contexto(catalogo, _persona("Diego"))
+
+
+def test_bibliotecaria_vem_embutida_e_cita_as_habilidades(catalogo: Catalogo) -> None:
+    agente = catalogo.resolver("bibliotecaria")
+    assert "cerebro-mapear-codigo" in agente.corpo and "cerebro-curar" in agente.corpo

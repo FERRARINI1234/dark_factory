@@ -117,6 +117,7 @@ class SupervisorSessoes:
                 chefe=self.store.obter_persona(persona.superior) if persona.superior else None,
                 subordinados=tuple(p for p in self.store.listar_personas() if p.superior == persona.uuid and p.ativo),
                 handoff=handoff,
+                mapa=self.store.ler_mapa(),
             )
         )
         arq_contexto = dir_sessao / "contexto.md"
@@ -345,9 +346,21 @@ class SupervisorSessoes:
         elif self._pode_renovar(sessao) and guarda.precisa_renovar(sessao.contexto, persona.janela_contexto_max):
             sessao.fase = Fase.PEDIU_HANDOFF
             self._marcar_ocupada(sessao)
-            await sessao.adaptador.send(guarda.pedido(sessao.contexto, persona.janela_contexto_max))
+            pedido = guarda.pedido(sessao.contexto, persona.janela_contexto_max) + self._pedido_de_consolidacao(persona)
+            await sessao.adaptador.send(pedido)
         else:
             self.ao_ficar_ociosa(persona.uuid)
+
+    def _pedido_de_consolidacao(self, persona: Persona) -> str:
+        """Memória acima do limite da fábrica: o handoff vem com o pedido de consolidá-la."""
+        linhas = len(self.store.ler_memoria(persona.uuid).splitlines())
+        limite = self.store.carregar_fabrica().limite_memoria_linhas
+        if linhas <= limite:
+            return ""
+        return (
+            f"\n\nSua memória tem {linhas} linhas (limite {limite}). Antes do handoff, consolide-a: o que vale para "
+            "toda a equipe vai para o cérebro (cerebro_registrar); depois, reescrever_memoria com a versão enxuta."
+        )
 
     @staticmethod
     def _pode_renovar(sessao: Sessao) -> bool:

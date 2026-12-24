@@ -10,7 +10,7 @@ from dark_factory.mcp_server.tools import Recusa
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.equipe import DIEGO, OTTO, RAFA, SOFIA, persona
-from tests.support.orquestracao import Cena, MontarCena, demanda, eco
+from tests.support.orquestracao import Cena, MontarCena, demanda, eco, mensagem_para
 
 CATALOGO = {
     "context7": {"type": "http", "url": "https://mcp.context7.com/mcp"},
@@ -96,3 +96,29 @@ async def test_mcps_designados_e_do_catalogo_entram_na_sessao_e_os_desconhecidos
     await cena.esperar_quieto()
     assert set(cena.especificacao("Sofia").mcp_servers) == {"exa", "dark-factory"}
     assert cena.especificacao("Diego").mcp_servers["context7"] == CATALOGO["context7"]
+
+
+async def test_chefe_ajusta_a_personalidade_de_quem_esta_abaixo_e_ela_entra_no_prompt(
+    fabrica: FactoryStore, montar_cena: MontarCena
+) -> None:
+    cena = montar_cena(fabrica, padrao=eco)
+    f = cena.orq.ferramentas
+    f.ajustar_personalidade(fabrica.obter_persona(SOFIA), "Diego", "Tom: didático. Colaboração: pergunta cedo.")
+    assert fabrica.obter_persona(DIEGO).personalidade == "Tom: didático. Colaboração: pergunta cedo."
+    with pytest.raises(Recusa, match="não está abaixo"):
+        f.ajustar_personalidade(fabrica.obter_persona(OTTO), "Diego", "Tom: seco.")
+    mensagem_para(cena.orq, DIEGO, "oi")
+    await cena.esperar_quieto()
+    contexto = cena.especificacao("Diego").contexto_md.read_text()
+    assert "## Sua personalidade\nTom: didático." in contexto
+
+
+async def test_aprendizado_vai_para_a_secao_pedida(fabrica: FactoryStore, montar_cena: MontarCena) -> None:
+    f = montar_cena(fabrica, padrao=eco).orq.ferramentas
+    diego = fabrica.obter_persona(DIEGO)
+    f.registrar_aprendizado(diego, "O dono quer commits pequenos.", secao="preferencias")
+    assert "O dono quer commits pequenos." in fabrica.ler_memoria(DIEGO).split("## Preferências do dono")[1]
+    with pytest.raises(Recusa, match="secao deve ser"):
+        f.registrar_aprendizado(diego, "x", secao="diario")
+    with pytest.raises(Recusa, match="veio vazia"):
+        f.reescrever_memoria(diego, "  ")

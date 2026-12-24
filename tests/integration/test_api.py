@@ -84,8 +84,9 @@ async def test_retomar_persona_inexistente_e_404(api: httpx.AsyncClient) -> None
 
 
 async def test_lista_agentes_com_as_personas_que_usam_cada_um(api: httpx.AsyncClient) -> None:
-    lista = (await api.get("/api/agentes")).json()
-    assert lista[0]["nome"] == "python-developer" and set(lista[0]["usado_por"]) == {"Sofia", "Diego", "Otto"}
+    por_nome = {a["nome"]: a for a in (await api.get("/api/agentes")).json()}
+    assert set(por_nome["python-developer"]["usado_por"]) == {"Sofia", "Diego", "Otto"}
+    assert por_nome["bibliotecaria"]["usado_por"] == []
 
 
 async def test_editar_o_texto_do_agente_persiste(api: httpx.AsyncClient) -> None:
@@ -188,3 +189,38 @@ async def test_servidor_unico_publica_a_pausa_no_sse(cena: Cena) -> None:
                     primeiro = json.loads(linha[5:])
                     break
     assert primeiro is not None and primeiro["pausada"] is True
+
+
+# ---------- cérebro ----------
+
+
+async def test_cerebro_grafo_no_busca_e_lacunas(api: httpx.AsyncClient, cena: Cena) -> None:
+    from tests.support.cerebro import nota
+
+    raiz = cena.orq.store.raiz
+    nota(raiz, "negocio/entidades/pedido", "# Pedido", tipo="entidade", descricao="Uma venda.")
+    nota(raiz, "negocio/regras/frete", "Grátis acima de 300.\n\n## Relações\n- aplica_se_a [[pedido]]", tipo="regra")
+
+    grafo = (await api.get("/api/cerebro/grafo", params={"regiao": "cerebro"})).json()
+    assert {n["id"] for n in grafo["nos"]} >= {"MAPA", "negocio/entidades/pedido", "negocio/regras/frete"}
+    assert {"origem": "negocio/regras/frete", "tipo": "aplica_se_a", "destino": "negocio/entidades/pedido"} in grafo[
+        "arestas"
+    ]
+    assert all(n["regiao"] == "cerebro" for n in grafo["nos"])
+
+    no = (await api.get("/api/cerebro/no", params={"id": "pedido"})).json()
+    assert no["id"] == "negocio/entidades/pedido" and no["entrada"][0]["id"] == "negocio/regras/frete"
+    assert (await api.get("/api/cerebro/no", params={"id": "fantasma"})).status_code == 404
+
+    achados = (await api.get("/api/cerebro/busca", params={"q": "grátis"})).json()
+    assert achados[0]["id"] == "negocio/regras/frete"
+
+    lacunas = (await api.get("/api/cerebro/lacunas")).json()
+    assert lacunas["limpo"] and lacunas["orfaos"] == []
+    nota(raiz, "padroes/solto", "# Solto", tipo="padrao", descricao="Ninguém liga.")
+    assert (await api.get("/api/cerebro/lacunas")).json()["orfaos"] == ["`padroes/solto`"]
+
+
+async def test_aba_cerebro_e_servida(api: httpx.AsyncClient) -> None:
+    assert 'data-r="cerebro"' in (await api.get("/")).text
+    assert "export async function telaCerebro" in (await api.get("/js/cerebro.js")).text

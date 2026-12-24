@@ -89,6 +89,7 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         janela_contexto_max: int = 120_000,
         pode_criar_personas: bool = False,
         quem_sou: str = "",
+        personalidade: str = "",
     ) -> str:
         """Contrata uma persona. agente_base = nome do catálogo ou caminho de um .md; chefe = nome ou UUID."""
         autorizar(ctx)
@@ -105,6 +106,7 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
                 janela_contexto_max=janela_contexto_max,
                 pode_criar_personas=pode_criar_personas,
                 quem_sou=quem_sou,
+                personalidade=personalidade,
             )
         except (GestaoInvalida, AgenteNaoEncontrado, ValueError) as exc:
             raise tratar(exc) from exc
@@ -125,8 +127,10 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         janela_contexto_max: int | None = None,
         pode_criar_personas: bool | None = None,
         quem_sou: str | None = None,
+        personalidade: str | None = None,
     ) -> str:
-        """Edita campos de uma persona (só os informados). A memória dela é preservada."""
+        """Edita campos de uma persona (só os informados). A memória dela é preservada. personalidade = tom,
+        valores, estilo de trabalho e colaboração."""
         autorizar(ctx)
         mudancas = {
             k: v
@@ -141,6 +145,7 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
                 "janela_contexto_max": janela_contexto_max,
                 "pode_criar_personas": pode_criar_personas,
                 "quem_sou": quem_sou,
+                "personalidade": personalidade,
             }.items()
             if v is not None
         }
@@ -266,5 +271,49 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         autorizar(ctx)
         orq.retomar()
         return "Fábrica retomada."
+
+    # ---------- cérebro ----------
+    cerebro = orq.ferramentas.cerebro
+
+    @mcp.tool()
+    def admin_cerebro_buscar(pergunta: str, ctx: Context, tipo: str | None = None, regiao: str | None = None) -> str:
+        """Busca no cérebro da fábrica (negócio, arquitetura, padrões, código, histórico, KBs e docs do repo)."""
+        autorizar(ctx)
+        return cerebro.buscar(pergunta, tipo, regiao)
+
+    @mcp.tool()
+    def admin_cerebro_ler(no: str, ctx: Context) -> str:
+        """Um nó do cérebro inteiro, com as relações de saída e de entrada."""
+        autorizar(ctx)
+        return cerebro.ler(no)
+
+    @mcp.tool()
+    def admin_cerebro_contexto(tema: str, ctx: Context) -> str:
+        """Pacote sobre um tema: os nós mais relevantes e seus vizinhos."""
+        autorizar(ctx)
+        return cerebro.montar_contexto(tema)
+
+    @mcp.tool()
+    def admin_cerebro_lacunas(ctx: Context) -> str:
+        """Erros e lacunas do cérebro: o que a curadoria precisa resolver."""
+        autorizar(ctx)
+        return cerebro.lacunas()
+
+    @mcp.tool()
+    def admin_cerebro_registrar(
+        tipo: str,
+        titulo: str,
+        descricao: str,
+        ctx: Context,
+        corpo: str = "",
+        relacoes: list[str] | None = None,
+        fontes: list[str] | None = None,
+        no: str | None = None,
+    ) -> str:
+        """O dono registra ou corrige uma nota do cérebro (regra de negócio, decisão...). Fonte padrão: dono."""
+        autorizar(ctx)
+        return cerebro.registrar(
+            "dono", tipo, titulo, descricao, corpo, relacoes or [], fontes or ["dono"], (), "verificada", no
+        )
 
     return mcp

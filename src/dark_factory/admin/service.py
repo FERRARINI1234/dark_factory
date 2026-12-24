@@ -27,6 +27,7 @@ CAMPOS_EDITAVEIS = {
     "max_subordinados",
     "ativo",
     "quem_sou",
+    "personalidade",
 }
 
 

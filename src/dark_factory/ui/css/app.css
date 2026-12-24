@@ -118,3 +118,23 @@ td.acoes { white-space: nowrap; text-align: right; }
 td.acoes .btn { padding: 4px 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 8px; }
 .chip { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--txt); }
+/* cérebro */
+.cerebro{display:grid;grid-template-columns:280px 1fr 400px;gap:14px;height:calc(100vh - 150px)}
+.cb-lado{display:flex;flex-direction:column;gap:8px;overflow:auto}
+.cb-lado input,.cb-lado select{width:100%;background:#0f1012;border:1px solid var(--line);color:var(--txt);padding:8px 10px;border-radius:7px;font:inherit}
+.cb-achado{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer;margin-bottom:6px}
+.cb-achado:hover{border-color:#555}
+.cb-lacunas pre{white-space:pre-wrap;font-size:12px}
+.cb-tela{position:relative;background:#0b0c0e;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.cb-tela svg{width:100%;height:100%;cursor:grab;display:block}
+#cb-info{position:absolute;left:12px;bottom:8px;font-size:12px}
+.cb-tela line{stroke:#3a3e46;stroke-width:1}
+.cb-tela line.on{stroke:var(--txt);stroke-width:1.6}
+.cb-tela .apagada{opacity:.15}
+.cb-no{cursor:pointer}
+.cb-no text{fill:var(--txt);font-size:var(--cb-fonte,11px);pointer-events:none}
+.cb-no.sel circle{stroke:#fff;stroke-width:2.5}
+.cb-nota{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;overflow:auto}
+.cb-corpo{white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--panel2);padding:10px;border-radius:8px}
+.cb-rel{padding-left:16px;margin:4px 0}
+.cb-link{color:var(--blue)}

@@ -115,3 +115,28 @@ async def test_sessao_abre_com_os_comandos_negados_do_factory_md_commitado(
     await cena.orq.supervisor.enviar(DIEGO, "oi")
     await cena.esperar_quieto()
     assert cena.especificacao("Diego").negar_comandos == ("rm",)
+
+
+async def test_memoria_acima_do_limite_vem_com_pedido_de_consolidar_no_handoff(
+    fabrica_clonada: FactoryStore, montar_cena: MontarCena
+) -> None:
+    store = fabrica_clonada
+    store.salvar_fabrica(replace(store.carregar_fabrica(), limite_memoria_linhas=5))
+    for i in range(6):
+        store.acrescentar_memoria(SOFIA, f"aprendizado {i}")
+    store.commit("memória grande")
+    pedidos: list[str] = []
+
+    async def gulosa(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
+        if "registrar_handoff" in msg:
+            pedidos.append(msg)
+            orq.ferramentas.reescrever_memoria(eu, "## Aprendizados\n- tudo resumido numa linha\n")
+            orq.ferramentas.registrar_handoff(eu, "ok")
+            return []
+        return [AdapterEvent("uso", tokens_in=1, tokens_out=1, contexto=110_000 if "Demanda" in msg else 2_000)]
+
+    cena = montar_cena(store, {"Sofia": gulosa, "Diego": calado, "Otto": calado})
+    demanda(cena.orq, "Demanda: algo grande")
+    await cena.esperar_quieto()
+    assert "consolide-a" in pedidos[0] and "reescrever_memoria" in pedidos[0]
+    assert "tudo resumido numa linha" in store.ler_memoria(SOFIA) and "aprendizado 3" not in store.ler_memoria(SOFIA)

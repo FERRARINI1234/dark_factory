@@ -8,17 +8,21 @@ from typing import Protocol
 from mcp.server.mcpserver.exceptions import ToolError
 
 from dark_factory.admin.service import AdminService, GestaoInvalida
+from dark_factory.brain.ferramentas import FerramentasCerebro
 from dark_factory.catalog.agents import AgenteNaoEncontrado
 from dark_factory.domain.models import Mensagem, Persona, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem, slugify
 from dark_factory.domain.states import TransicaoInvalida
 from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao, Verificador
 from dark_factory.git_svc.worktrees import GitErro, Worktrees
 from dark_factory.orchestrator.events import EventBus
+from dark_factory.prompting.compose import habilidades_embutidas
 from dark_factory.quality.gates import Gates, ResultadoGate
-from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
+from dark_factory.store.factory_store import SECOES_MEMORIA, FactoryStore, NaoEncontrado, agora
 
 SINCRONIZACAO = "sincronizacao"
 GATE_MERGE = "gate_merge"
+SECAO_POR_NOME = dict(zip(("projeto", "preferencias", "aprendizados", "erros"), SECOES_MEMORIA, strict=True))
+"""Nome curto (usado pela ferramenta) → título da seção em MEMORIA.md."""
 
 
 class Correio(Protocol):
@@ -60,6 +64,7 @@ class FerramentasFabrica:
         self.eventos = eventos
         self.gates = gates or Gates(store.runtime, eventos)
         self.admin = AdminService(store)
+        self.cerebro = FerramentasCerebro(store, eventos)
 
     # ---------- apoio ----------
     def _persona(self, ref: str) -> Persona:
@@ -533,7 +538,8 @@ class FerramentasFabrica:
                     f"Disponíveis: {', '.join(sorted(fabrica.mcps_disponiveis))}."
                 )
         if fabrica.skills_disponiveis and modo != "remover":
-            desconhecidas = [k for k in pedidas_skill if k not in fabrica.skills_disponiveis]
+            embutidas = habilidades_embutidas()
+            desconhecidas = [k for k in pedidas_skill if k not in fabrica.skills_disponiveis and k not in embutidas]
             if desconhecidas:
                 raise Recusa(
                     f"Skills fora do catálogo da fábrica: {', '.join(desconhecidas)}. "
@@ -564,12 +570,14 @@ class FerramentasFabrica:
         return f"{atualizado.nome} agora tem {resumo}."
 
     # ---------- conhecimento ----------
-    def registrar_aprendizado(self, ch: Persona, texto: str, geral: bool = False) -> str:
-        self.store.acrescentar_memoria(ch.uuid, texto)
+    def registrar_aprendizado(self, ch: Persona, texto: str, geral: bool = False, secao: str = "aprendizados") -> str:
+        if secao not in SECAO_POR_NOME:
+            raise Recusa(f"secao deve ser uma de: {', '.join(SECAO_POR_NOME)}.")
+        self.store.acrescentar_memoria(ch.uuid, texto, SECAO_POR_NOME[secao])
         if geral:
             self.store.promover_conhecimento(texto.split(".")[0][:60], texto, ch.nome)
         self.store.commit(f"{ch.nome}: aprendizado")
-        return "Aprendizado registrado" + (" e promovido para a knowledgebase." if geral else ".")
+        return "Aprendizado registrado" + (" e promovido ao cérebro (cerebro/notas)." if geral else ".")
 
     def escrever_nota(self, ch: Persona, titulo: str, texto: str, spec_id: str | None = None) -> str:
         caminho = self.store.escrever_nota(titulo, f"{texto}\n\n— {ch.nome}", spec=spec_id)
@@ -580,6 +588,23 @@ class FerramentasFabrica:
         caminho = self.store.escrever_adr(titulo, contexto, decisao, consequencias)
         self.store.commit(f"adr: {titulo}")
         return f"ADR criada: {caminho.name}"
+
+    def reescrever_memoria(self, ch: Persona, texto: str) -> str:
+        """A persona troca a própria memória pela versão consolidada (as quatro seções são mantidas)."""
+        if len(texto.strip()) < 20:
+            raise Recusa("A memória consolidada veio vazia: mande o texto inteiro, com as quatro seções.")
+        linhas = self.store.reescrever_memoria(ch.uuid, texto)
+        self.store.commit(f"{ch.nome}: memória consolidada ({linhas} linhas)")
+        return f"Memória consolidada: {linhas} linhas."
+
+    def ajustar_personalidade(self, ch: Persona, para: str, personalidade: str) -> str:
+        """Chefe ajusta tom, valores, estilo e colaboração de alguém abaixo dele. Vale na próxima sessão."""
+        destino = self._persona(para)
+        if destino.uuid not in self._subarvore(ch):
+            raise Recusa(f"{destino.nome} não está abaixo de você na hierarquia.")
+        self.admin.editar_persona(destino.uuid, personalidade=personalidade)
+        self.eventos.publicar("persona", persona=destino.uuid, acao="personalidade")
+        return f"Personalidade de {destino.nome} ajustada; vale a partir da próxima sessão dela."
 
     def registrar_handoff(self, ch: Persona, texto: str) -> str:
         destino = self.store.runtime / "sessoes" / ch.uuid / "handoff.md"

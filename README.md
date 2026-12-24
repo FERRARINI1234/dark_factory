@@ -28,6 +28,7 @@ Funciona com **Claude Code** e **Cursor**. Cada agente trabalha no próprio work
 - [Demandas: por onde o trabalho entra](#demandas-por-onde-o-trabalho-entra)
 - [Personas e agentes-base](#personas-e-agentes-base)
 - [A interface no navegador](#a-interface-no-navegador)
+- [O cérebro do projeto](#o-cérebro-do-projeto)
 - [Ferramentas das personas (MCP da fábrica)](#ferramentas-das-personas-mcp-da-fábrica)
 - [Gerenciar pelo seu Claude Code ou Cursor](#gerenciar-pelo-seu-claude-code-ou-cursor)
 - [Administrar conversando (MCP de administração)](#administrar-conversando-mcp-de-administração)
@@ -73,7 +74,7 @@ O dark_factory monta essa organização com agentes de IA:
 | **Revisor agente** | Revisa o diff, roda os testes, aprova ou pede mudanças, que viram novas tarefas. |
 | **Controle de contexto** | Janela máxima por persona. Ao chegar ao limite (80% por padrão), a persona escreve um handoff e a sessão é renovada sem perder o fio. |
 | **Memória em `.md`** | `PERSONA.md`, `MEMORIA.md` (aprendizados) e `TAREFAS.md` (histórico) de cada persona. |
-| **Conhecimento da fábrica** | `adr/`, `notes/` e `knowledgebase/`, escritos pelas próprias personas. |
+| **Cérebro do projeto** | Grafo de notas em Markdown sobre negócio, arquitetura, padrões, operação, código e histórico, mais as KBs externas e a documentação do repositório alvo. As personas consultam e registram por ferramentas; o mapa vai no prompt de todas. |
 | **UI no navegador** | Hierarquia ao vivo com a tarefa atual, o tempo, os tokens, o custo e o contexto de cada persona, kanban das specs e chat com qualquer persona. |
 | **Vários canais de demanda** | UI, terminal, arquivo, chat com o Supervisor e o seu próprio Claude Code via MCP. |
 | **Gestão pela UI, pelo terminal ou conversando** | Criar, editar e desativar personas e agentes-base no navegador, na CLI ou pelo seu Claude Code ou Cursor, com skills e commands `/df-*` prontos (`dark-factory conectar`). |
@@ -266,6 +267,7 @@ dark-factory persona new Diego \
   --mcp context7 \
   --contexto 120000
 dark-factory persona edit Diego --contexto 80000 --pode-criar
+dark-factory persona edit Diego --personalidade "Tom: direto. Valores: testes antes do código."
 dark-factory persona disable Diego          # a memória e os arquivos ficam
 dark-factory persona retomar Diego          # destrava uma persona travada
 
@@ -284,6 +286,12 @@ dark-factory persona new Caio --funcao "Desenvolvedor Python" --agente python-de
 **Pela própria hierarquia:** uma persona com "pode contratar" cria subordinados com `criar_persona`, e o chefe
 ajusta as habilidades da equipe com `designar_habilidades`.
 
+**Personalidade e memória.** O `PERSONA.md` pode ter uma seção `## Personalidade` (tom, valores, estilo de
+trabalho, colaboração), editável na UI, com `dark-factory persona edit Diego --personalidade "..."` ou pelo
+chefe, com `ajustar_personalidade`. O `MEMORIA.md` é a memória pessoal, em quatro seções: Sobre o projeto,
+Preferências do dono, Aprendizados e Erros a evitar. Quando passa de `limite_memoria_linhas` (200), a
+persona consolida no handoff: o que vale para todos sobe para o cérebro e a memória é reescrita, enxuta.
+
 ## A interface no navegador
 
 O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serve`:
@@ -295,10 +303,51 @@ O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serv
 | **Execução** | A árvore hierárquica ao vivo: quem está trabalhando, em qual tarefa, há quanto tempo, tokens, custo e uso do contexto |
 | **Equipe** | A hierarquia em árvore, com **+ Nova persona** e, em cada linha, **Editar** e **Desativar/Reativar**. O formulário sugere modelos conforme o provedor e oferece as skills e os MCPs do catálogo da fábrica. Clicar na persona mostra a memória dela (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
 | **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |
-| **Arquivos** | Navegação pelos `.md` da fábrica: specs, ADRs, notas, knowledgebase, memórias |
+| **Cérebro** | O grafo navegável do cérebro: busca, filtro por região, leitura da nota com as relações clicáveis e o resumo das lacunas de curadoria |
+| **Arquivos** | Navegação pelos `.md` da fábrica: specs, cérebro, memórias |
 | **Chat** | Clique numa persona para abrir o chat dela numa nova aba; a mensagem entra na sessão dela. Persona travada mostra o botão **Retomar persona** |
 
 Tudo atualiza em tempo real por Server-Sent Events.
+
+## O cérebro do projeto
+
+Cada fábrica tem um cérebro em `cerebro/`: notas Markdown com frontmatter (tipo, título, descrição, fontes,
+confiança) e uma seção `## Relações` com ligações tipadas, como `- aplica_se_a [[negocio/entidades/pedido]]`.
+A pasta abre no Obsidian como um grafo, sem conversão.
+
+```
+cerebro/
+├── MAPA.md            o projeto em uma página: entra no prompt de todas as personas
+├── negocio/           glossário, entidades/, regras/, indicadores/
+├── arquitetura/       componentes/, integracoes/, decisoes/ (ADRs)
+├── padroes/  operacao/  codigo/  notas/
+└── historico/         uma nota por spec mergeada, ligada ao que ela mudou
+```
+
+- **Regiões só leitura** entram no mesmo grafo: as personas (`personas/`), as KBs externas da fábrica
+  (`kbs_externas`, como `kb:<nome>/...`) e a documentação do repositório alvo lida da branch base
+  (`README`, `CLAUDE.md`, `AGENTS.md`, `docs/`, `adr/`...), como `repo:...`.
+- **Relações:** `parte_de`, `depende_de`, `usa`, `aplica_se_a`, `implementada_em`, `decidida_em`, `substitui`,
+  `contradiz`, `testada_por`, `exemplo_de`, `mudou_em`, `responsavel`. Outros `[[links]]` contam como `menciona`.
+- **Consulta:** busca BM25 com peso da centralidade, vizinhos até 3 saltos, caminho mais curto entre dois nós
+  e um pacote de contexto com limite de tokens.
+- **Ciclo de vida:** na primeira demanda com o cérebro vazio, a Supervisora é orientada a montá-lo; o revisor
+  do PR confere que regra nova virou nota; o merge grava `historico/<spec>.md` e liga a ela, com `mudou_em`,
+  cada nó cujas fontes a spec tocou.
+- **Curadoria:** a Bibliotecária (agente-base embutido `bibliotecaria`, com as habilidades `cerebro-curar` e
+  `cerebro-mapear-codigo`) monta e mantém o cérebro; sem ela, a curadoria fica com a Supervisora.
+- **Graphify (opcional):** com o [Graphify](https://github.com/graphify-labs/graphify) instalado
+  (`uv tool install graphifyy`), `dark-factory cerebro mapear-codigo` cria uma nota por módulo do alvo, com o
+  que ele define e de quem depende. Só o modo `--code-only` é usado: AST local, sem LLM.
+- **Fábricas antigas:** `adr/`, `notes/` e `knowledgebase/` migram sozinhas para o cérebro no próximo `serve`.
+
+```bash
+dark-factory cerebro buscar "frete grátis"
+dark-factory cerebro ver negocio/regras/frete-gratis
+dark-factory cerebro caminho frete-gratis codigo/loja-frete
+dark-factory cerebro lint            # sai com 1 se houver link quebrado ou vocabulário inválido
+dark-factory cerebro promover padroes/nomes --para ~/kbs/empresa   # leva a nota para uma KB comum
+```
 
 ## Ferramentas das personas (MCP da fábrica)
 
@@ -312,7 +361,9 @@ delega, integra e devolve, e só o responsável pela tarefa reporta a conclusão
 | Execução | `iniciar_tarefa`, `reportar_conclusao`, `bloquear_tarefa`, `desbloquear_tarefa`, `devolver_tarefa` |
 | Git | `integrar_tarefa`, `concluir_integracao` (depois de resolver um conflito), `concluir_sincronizacao` (depois de resolver o conflito com a base) |
 | Revisão | `revisar_pr` |
-| Conhecimento | `registrar_aprendizado`, `escrever_nota`, `escrever_adr`, `registrar_handoff` |
+| Cérebro | `cerebro_buscar`, `cerebro_ler`, `cerebro_vizinhos`, `cerebro_caminho`, `cerebro_contexto`, `cerebro_registrar`, `cerebro_ligar`, `cerebro_lacunas`, `cerebro_mapear_codigo` |
+| Conhecimento | `registrar_aprendizado` (memória pessoal, por seção), `reescrever_memoria`, `escrever_nota`, `escrever_adr` (atalhos para o cérebro), `registrar_handoff` |
+| Equipe (chefes) | `ajustar_personalidade` |
 
 Quando uma regra impede uma ação, a persona recebe o motivo (por exemplo, "Diego não é seu subordinado
 direto") e corrige o rumo.
@@ -366,6 +417,7 @@ Ferramentas disponíveis:
 - Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
 - Acompanhamento: `admin_status`, `admin_ver_spec`, `admin_falar_com_persona`
 - Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`
+- Cérebro: `admin_cerebro_buscar`, `admin_cerebro_ler`, `admin_cerebro_contexto`, `admin_cerebro_lacunas`, `admin_cerebro_registrar`
 
 ## Configuração da fábrica
 
@@ -387,7 +439,9 @@ precos_usd_por_mtok:       # opcional: US$ por milhão de tokens, para modelos s
   composer-2.5: { entrada: 1.25, saida: 10, cache: 0.125 }
 mcps_disponiveis:          # catálogo que os chefes podem designar
   context7: { type: http, url: https://mcp.context7.com/mcp }
-skills_disponiveis: [python, tdd, sql]   # vazio = livres
+skills_disponiveis: [python, tdd, sql]   # vazio = livres (as habilidades embutidas cerebro-* valem sempre)
+kbs_externas: [~/kbs/empresa]            # KBs comuns, lidas no cérebro como kb:<nome>/... (só leitura)
+limite_memoria_linhas: 200               # acima disso, a persona consolida a memória no handoff
 gates:                     # opcional, mas recomendado
   comando: uv run pytest -q
   timeout_s: 600
@@ -412,14 +466,14 @@ de administração.
 alfa/
 ├── FACTORY.md                               configuração
 ├── personas/<uuid>-<nome>/
-│   ├── PERSONA.md                           quem é, função, provedor, modelo, chefe, skills, MCPs
-│   ├── MEMORIA.md                           aprendizados
+│   ├── PERSONA.md                           quem é, função, personalidade, provedor, modelo, chefe, skills
+│   ├── MEMORIA.md                           memória pessoal (projeto, preferências, aprendizados, erros)
 │   └── TAREFAS.md                           histórico do que já fez
 ├── agentes/                                 agentes-base (.md)
 ├── specs/spec-001-<titulo>/
 │   ├── SPEC.md
 │   └── tarefas/{todo,doing,block,done}/T-01-<titulo>.md
-├── adr/  notes/  knowledgebase/
+├── cerebro/                                 o cérebro do projeto (MAPA.md, negocio/, arquitetura/, ...)
 ├── demandas/{entrada,aceitas}/
 │
 ├── repo/                    clone bare do repositório alvo        ┐
