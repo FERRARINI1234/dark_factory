@@ -8,6 +8,7 @@ const usd = (v) => "US$ " + Number(v || 0).toFixed(2);
 const kt = (v) => Number(v || 0).toLocaleString("pt-BR");
 const STATUS = ["todo", "doing", "block", "done"];
 
+const rotuloStatus = (st) => (st || "ociosa").replaceAll("_", " ");
 const classeStatus = (st) => ({ trabalhando: "live", travada: "err", retomando: "wait", alertada: "wait" })[st] || "idle";
 
 async function api(caminho, opcoes = {}) {
@@ -80,7 +81,7 @@ const telas = {
         ${p.criado_por ? '<span class="new">contratada</span>' : ""}
         <div class="role">${esc(p.funcao)}</div><div class="nm">${esc(p.nome)}</div>
         <div class="task">${esc(atual[p.uuid] || "sem tarefa")}</div>
-        <div class="st ${classeStatus(e.status)}">${esc(e.status || "ociosa")}</div>
+        <div class="st ${classeStatus(e.status)}">${esc(rotuloStatus(e.status))}</div>
         <div class="ctx"><i class="${pct >= 80 ? "hi" : ""}" style="width:${pct}%"></i></div>
         <div class="mut">${kt(e.contexto)} / ${kt(p.janela_contexto_max)} · ${usd(e.custo_usd)}</div>
         <span class="tag prov-${p.provedor === "claude" ? "claude" : "google"}">${esc(p.provedor)} · ${esc(p.modelo)}</span></div>
@@ -107,7 +108,7 @@ const telas = {
       <td style="padding-left:${10 + nivel * 22}px">${nivel ? '<span class="mut">↳</span> ' : ""}<b>${esc(p.nome)}</b>${p.ativo ? "" : ' <span class="tag">inativa</span>'}
       ${p.pode_criar_personas ? '<span class="tag">contrata</span>' : ""}</td>
       <td>${esc(p.funcao)}</td><td>${esc(p.provedor)} · ${esc(p.modelo)}</td><td>${esc(p.agente_base)}</td>
-      <td><span class="st ${classeStatus(p.estado?.status)}">${esc(p.estado?.status || "ociosa")}</span></td><td>${usd(p.estado?.custo_usd)}</td>
+      <td><span class="st ${classeStatus(p.estado?.status)}">${esc(rotuloStatus(p.estado?.status))}</span></td><td>${usd(p.estado?.custo_usd)}</td>
       <td class="acoes"><button class="btn" data-editar="${esc(p.uuid)}">Editar</button>
       <button class="btn ${p.ativo ? "danger" : ""}" data-ativo="${esc(p.uuid)}">${p.ativo ? "Desativar" : "Reativar"}</button></td></tr>`).join("")}</table>`;
     $("#eq-nova").onclick = () => abrirEditor();
@@ -154,7 +155,7 @@ const telas = {
     document.title = "Chat · " + p.nome;
     app.innerHTML = `<div class="chat" style="margin:-22px"><aside><h2>${esc(p.nome)}</h2><div class="mut">${esc(p.funcao)}</div>
       <div class="kv"><span>Provedor</span><span>${esc(p.provedor)} · ${esc(p.modelo)}</span><span>Agente-base</span><span>${esc(p.agente_base)}</span>
-      <span>Chefe</span><span>${esc(nomeDe(p.superior))}</span><span>Status</span><span id="ch-st">${esc(p.estado?.status || "ociosa")}</span></div>
+      <span>Chefe</span><span>${esc(nomeDe(p.superior))}</span><span>Status</span><span id="ch-st">${esc(rotuloStatus(p.estado?.status))}</span></div>
       ${p.estado?.status === "travada" ? '<button class="btn danger" id="bt-retomar">Retomar persona</button>' : ""}
       <label class="check"><input type="checkbox" id="urg"> Urgente (interrompe o turno atual)</label></aside>
       <div><div class="msgs" id="msgs"></div><div class="compose"><input id="inp" placeholder="Fale com ${esc(p.nome)}: sua mensagem entra na sessão como intervenção">

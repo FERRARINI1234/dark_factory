@@ -115,6 +115,7 @@ class Fabrica:
     timeout_turno_s: int = 1800
     retries_provedor: tuple[float, ...] = (10, 60, 300)
     limite_memoria_linhas: int = 200
+    ociosidade_max_h: float | None = 4
     descricao: str = ""
 
 

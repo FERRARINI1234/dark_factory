@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
@@ -15,6 +16,7 @@ from dark_factory.domain.states import TransicaoInvalida
 from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao, Verificador
 from dark_factory.git_svc.worktrees import GitErro, Worktrees
 from dark_factory.orchestrator.events import EventBus
+from dark_factory.orchestrator.ociosidade import protegidas, tem_tarefa_aberta
 from dark_factory.prompting.compose import habilidades_embutidas
 from dark_factory.quality.gates import Gates, ResultadoGate
 from dark_factory.store.factory_store import SECOES_MEMORIA, FactoryStore, NaoEncontrado, agora
@@ -55,8 +57,10 @@ class FerramentasFabrica:
         fluxo: FluxoSpec,
         eventos: EventBus,
         gates: Gates | None = None,
+        encerrar_sessao: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self.store = store
+        self.encerrar_sessao = encerrar_sessao
         self.worktrees = worktrees
         self.integracao = integracao
         self.correio = correio
@@ -596,6 +600,24 @@ class FerramentasFabrica:
         linhas = self.store.reescrever_memoria(ch.uuid, texto)
         self.store.commit(f"{ch.nome}: memória consolidada ({linhas} linhas)")
         return f"Memória consolidada: {linhas} linhas."
+
+    async def dispensar_persona(self, ch: Persona, persona: str, motivo: str) -> str:
+        """Chefe dispensa alguém abaixo dele que não tem tarefa aberta: desativa (memória e arquivos ficam)."""
+        destino = self._persona(persona)
+        if destino.uuid not in self._subarvore(ch):
+            raise Recusa(f"{destino.nome} não está abaixo de você na hierarquia.")
+        if destino.uuid in protegidas(self.store.carregar_fabrica()):
+            raise Recusa(f"{destino.nome} é o Supervisor ou o revisor de PR da fábrica e não pode ser dispensada.")
+        if tem_tarefa_aberta(self.store, destino.uuid):
+            raise Recusa(f"{destino.nome} tem tarefa aberta: reatribua ou conclua antes de dispensar.")
+        if not motivo.strip():
+            raise Recusa("Diga o motivo da dispensa.")
+        self.store.salvar_persona(replace(destino, ativo=False))
+        if self.encerrar_sessao:
+            await self.encerrar_sessao(destino.uuid)
+        self.store.commit(f"{ch.nome}: dispensa {destino.nome} ({motivo.strip()})")
+        self.eventos.publicar("persona", persona=destino.uuid, acao="dispensada", por=ch.uuid, motivo=motivo.strip())
+        return f"{destino.nome} dispensada. A memória e os arquivos ficam; o dono pode reativá-la."
 
     def ajustar_personalidade(self, ch: Persona, para: str, personalidade: str) -> str:
         """Chefe ajusta tom, valores, estilo e colaboração de alguém abaixo dele. Vale na próxima sessão."""

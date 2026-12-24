@@ -203,6 +203,12 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         return f.reescrever_memoria(quem(ctx), texto)
 
     @mcp.tool()
+    async def dispensar_persona(persona: str, motivo: str, ctx: Context) -> str:
+        """Chefe: dispensa alguém abaixo de você que está sem tarefa (aguardando ordens). A persona é desativada;
+        a memória e os arquivos ficam. Recusado para quem tem tarefa aberta, o Supervisor e o revisor de PR."""
+        return await f.dispensar_persona(quem(ctx), persona, motivo)
+
+    @mcp.tool()
     def ajustar_personalidade(persona: str, personalidade: str, ctx: Context) -> str:
         """Chefe: ajusta tom, valores, estilo de trabalho e colaboração de alguém abaixo de você."""
         return f.ajustar_personalidade(quem(ctx), persona, personalidade)

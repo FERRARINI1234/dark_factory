@@ -86,6 +86,7 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "timeout_turno_s": f.timeout_turno_s,
         "retries_provedor": list(f.retries_provedor),
         "limite_memoria_linhas": f.limite_memoria_linhas,
+        "ociosidade_max_h": f.ociosidade_max_h,
         "gates": None
         if f.gates is None
         else {
@@ -138,6 +139,7 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         timeout_turno_s=int(meta.get("timeout_turno_s", 1800)),
         retries_provedor=tuple(float(x) for x in meta.get("retries_provedor", (10, 60, 300))),
         limite_memoria_linhas=int(meta.get("limite_memoria_linhas", 200)),
+        ociosidade_max_h=_opcional_float(meta.get("ociosidade_max_h", 4)),
         descricao=descricao,
     )
 
@@ -256,3 +258,7 @@ def demanda_de_meta(arquivo: str, meta: dict[str, Any], texto: str) -> Demanda:
         prioridade=meta.get("prioridade", "normal"),
         spec=meta.get("spec"),
     )
+
+
+def _opcional_float(valor: Any) -> float | None:
+    return None if valor is None else float(valor)

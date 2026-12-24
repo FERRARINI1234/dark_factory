@@ -125,7 +125,7 @@ async def test_dono_retoma_persona_travada_e_ela_continua_a_mesma_sessao(
     ultimo = criados["Diego"][-1]
     assert ultimo.retomou_de == criados["Diego"][0].sessao_id
     assert ultimo.recebidas[0].startswith(AVISO_DESTRAVADA)
-    assert orq.telemetria.personas[DIEGO].status == "ociosa"
+    assert orq.telemetria.personas[DIEGO].status == "aguardando_ordens"  # retomada, sem tarefa: aguarda ordens
 
 
 async def test_persona_travada_continua_travada_depois_de_reiniciar(

@@ -483,7 +483,10 @@ def chat(
                     if m["papel"] != "entrada":
                         typer.echo(f"{'→' if m['papel'] == 'ferramenta' else persona}: {m['texto']}")
                 vistos = len(conversa)
-                if c.get(f"/api/personas/{uuid_p}").json()["estado"].get("status") == "ociosa" and conversa:
+                if (
+                    c.get(f"/api/personas/{uuid_p}").json()["estado"].get("status") in ("ociosa", "aguardando_ordens")
+                    and conversa
+                ):
                     break
 
 

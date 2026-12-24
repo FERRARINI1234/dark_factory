@@ -34,7 +34,7 @@ def criar_app(orq: Orquestrador, mcps: tuple[MCPServer, ...] = (), intervalo_dem
     @contextlib.asynccontextmanager
     async def ciclo(_: FastAPI) -> AsyncIterator[None]:
         vigia = asyncio.create_task(_vigiar_demandas(orq, intervalo_demandas))
-        watchdog = asyncio.create_task(vigiar_turnos(orq.supervisor))
+        watchdog = asyncio.create_task(vigiar_turnos(orq.supervisor, orq.ociosidade))
         async with contextlib.AsyncExitStack() as pilha:
             for mcp in mcps:
                 await pilha.enter_async_context(mcp.session_manager.run())

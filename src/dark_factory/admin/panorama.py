@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from dark_factory.domain.models import Spec, StatusSpec, StatusTarefa
+from dark_factory.orchestrator.ociosidade import tem_tarefa_aberta
 from dark_factory.orchestrator.session_state import EstadoSessoes
 from dark_factory.store.factory_store import FactoryStore
 
@@ -47,6 +48,9 @@ def panorama(store: FactoryStore, ao_vivo: AoVivo | None = None, todas_as_specs:
         if not p.ativo:
             continue
         estado = (ao_vivo.personas.get(p.uuid, {}) if ao_vivo else {}).get("status") or "ociosa"
+        if estado == "ociosa" and not tem_tarefa_aberta(store, p.uuid):
+            estado = "aguardando ordens"
+        estado = estado.replace("_", " ")
         if p.uuid in travadas:
             estado = f"TRAVADA: {travadas[p.uuid] or 'sem resposta'}"
         chefe = f" · chefe {nomes.get(p.superior, '—')}" if p.superior else ""

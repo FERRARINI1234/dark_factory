@@ -287,6 +287,11 @@ dark-factory persona new Caio --funcao "Desenvolvedor Python" --agente python-de
 **Pela própria hierarquia:** uma persona com "pode contratar" cria subordinados com `criar_persona`, e o chefe
 ajusta as habilidades da equipe com `designar_habilidades`.
 
+**Aguardando ordens.** Uma persona sem tarefa aberta fica no estado "aguardando ordens": não procura trabalho
+nem explora a máquina, só responde ao que lhe perguntarem. Passado `ociosidade_max_h`, o chefe dela é avisado
+uma vez e pode atribuir uma tarefa ou dispensá-la com `dispensar_persona`. A dispensa desativa a persona,
+como o `persona disable`, e mantém a memória e os arquivos. O Supervisor e o revisor de PR não entram na conta.
+
 **Personalidade e memória.** O `PERSONA.md` pode ter uma seção `## Personalidade` (tom, valores, estilo de
 trabalho, colaboração), editável na UI, com `dark-factory persona edit Diego --personalidade "..."` ou pelo
 chefe, com `ajustar_personalidade`. O `MEMORIA.md` é a memória pessoal, em quatro seções: Sobre o projeto,
@@ -364,7 +369,7 @@ delega, integra e devolve, e só o responsável pela tarefa reporta a conclusão
 | Revisão | `revisar_pr` |
 | Cérebro | `cerebro_buscar`, `cerebro_ler`, `cerebro_vizinhos`, `cerebro_caminho`, `cerebro_contexto`, `cerebro_registrar`, `cerebro_ligar`, `cerebro_lacunas`, `cerebro_mapear_codigo` |
 | Conhecimento | `registrar_aprendizado` (memória pessoal, por seção), `reescrever_memoria`, `escrever_nota`, `escrever_adr` (atalhos para o cérebro), `registrar_handoff` |
-| Equipe (chefes) | `ajustar_personalidade` |
+| Equipe (chefes) | `ajustar_personalidade`, `dispensar_persona` |
 
 Quando uma regra impede uma ação, a persona recebe o motivo (por exemplo, "Diego não é seu subordinado
 direto") e corrige o rumo.
@@ -443,6 +448,7 @@ mcps_disponiveis:          # catálogo que os chefes podem designar
 skills_disponiveis: [python, tdd, sql]   # vazio = livres (as habilidades embutidas cerebro-* valem sempre)
 kbs_externas: [~/kbs/empresa]            # KBs comuns, lidas no cérebro como kb:<nome>/... (só leitura)
 limite_memoria_linhas: 200               # acima disso, a persona consolida a memória no handoff
+ociosidade_max_h: 4                      # sem tarefa por esse tempo, o chefe é avisado (null desliga)
 gates:                     # opcional, mas recomendado
   comando: uv run pytest -q
   timeout_s: 600

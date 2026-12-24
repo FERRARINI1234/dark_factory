@@ -13,6 +13,7 @@ from dark_factory.orchestrator.brakes import Freios
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.orchestrator.intake import Intake
 from dark_factory.orchestrator.mailbox import Mailbox
+from dark_factory.orchestrator.ociosidade import Ociosidade
 from dark_factory.orchestrator.scheduler import Agendador
 from dark_factory.orchestrator.supervisor import SupervisorSessoes
 from dark_factory.providers.base import ProviderAdapter
@@ -36,6 +37,7 @@ class Orquestrador:
     agendador: Agendador
     ferramentas: FerramentasFabrica = field(init=False)
     intake: Intake = field(init=False)
+    ociosidade: Ociosidade = field(init=False)
 
     @classmethod
     def montar(
@@ -55,6 +57,7 @@ class Orquestrador:
         integracao = Integracao(worktrees)
         mailbox = Mailbox(store.runtime, existe=store.persona_existe)
         freios = Freios(teto_usd=fabrica.teto_gasto_usd)
+        ociosidade = Ociosidade(store, mailbox, eventos)
         agendador_ref: list[Agendador] = []
         supervisor = SupervisorSessoes(
             store,
@@ -66,13 +69,17 @@ class Orquestrador:
             lambda u: agendador_ref[0].ao_ficar_ociosa(u),
             mailbox.entregar,
             lambda: freios.pausada or (freios.teto_usd is not None and telemetria.custo_total >= freios.teto_usd),
+            ociosidade.rotulo,
         )
         agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos)
         agendador_ref.append(agendador)
         mailbox.ao_entregar = agendador.ao_entregar
         orq = cls(store, eventos, telemetria, tokens, worktrees, integracao, mailbox, freios, supervisor, agendador)
         orq.intake = Intake(store, mailbox)
-        orq.ferramentas = FerramentasFabrica(store, worktrees, integracao, mailbox, fluxo(orq), eventos)
+        orq.ociosidade = ociosidade
+        orq.ferramentas = FerramentasFabrica(
+            store, worktrees, integracao, mailbox, fluxo(orq), eventos, encerrar_sessao=supervisor.encerrar
+        )
         return orq
 
     def ao_vivo(self) -> AoVivo:
