@@ -265,6 +265,13 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         )
 
     @mcp.tool()
+    def cerebro_lacunas(ctx: Context) -> str:
+        """Saúde do cérebro: erros (links quebrados, vocabulário), contradições, notas cuja fonte mudou, notas a
+        confirmar, órfãs e sem descrição. É a lista de trabalho da curadoria."""
+        quem(ctx)
+        return f.cerebro.lacunas()
+
+    @mcp.tool()
     def cerebro_ligar(de: str, relacao: str, ate: str, ctx: Context) -> str:
         """Acrescenta uma relação tipada entre dois nós existentes (a origem precisa ser do cérebro)."""
         return f.cerebro.ligar(quem(ctx).nome, de, relacao, ate)

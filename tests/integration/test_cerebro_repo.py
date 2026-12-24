@@ -37,3 +37,29 @@ def test_sem_clone_do_alvo_o_cerebro_funciona_sem_a_regiao_repo(tmp_path: Path) 
     fab = tmp_path / "fab"
     nota(fab, "a", "# A")
     assert set(Cerebro(fab).recarregar().nos) == {"a"}
+
+
+def test_lint_aponta_nota_cuja_fonte_mudou_depois_dela(tmp_path: Path, repo_remoto: Path) -> None:
+    from dark_factory.brain.lint import verificar
+
+    fab = _alvo_com_docs(tmp_path, repo_remoto)
+    nota(
+        fab,
+        "arquitetura/componentes/api",
+        "# API",
+        tipo="componente",
+        descricao="A API.",
+        fontes=("repo:docs/arquitetura.md",),
+        atualizado_em="2000-01-01",
+    )
+    nota(
+        fab,
+        "arquitetura/componentes/worker",
+        "# W",
+        tipo="componente",
+        descricao="W.",
+        fontes=("repo:docs/arquitetura.md",),
+        atualizado_em="2999-01-01",
+    )
+    r = verificar(Cerebro(fab).recarregar(), fab / "repo")
+    assert len(r.vencidas) == 1 and r.vencidas[0].startswith("`arquitetura/componentes/api`: docs/arquitetura.md mudou")

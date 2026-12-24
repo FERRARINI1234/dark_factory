@@ -10,6 +10,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from dark_factory.brain.consulta import Indice, caminho, contexto, descrever, vizinhos
 from dark_factory.brain.escrita import EscritaInvalida, EscritorCerebro
 from dark_factory.brain.grafo import Cerebro, Grafo
+from dark_factory.brain.lint import Relatorio, verificar
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.store.factory_store import FactoryStore
 
@@ -97,6 +98,13 @@ class FerramentasCerebro:
 
     def montar_contexto(self, tema: str) -> str:
         return contexto(self.indice(), tema)
+
+    def relatorio(self) -> Relatorio:
+        fabrica = self.store.carregar_fabrica()
+        return verificar(self.grafo(), self.store.raiz / "repo", fabrica.branch_base)
+
+    def lacunas(self) -> str:
+        return self.relatorio().texto()
 
     # ---------- escrita ----------
     def registrar(
