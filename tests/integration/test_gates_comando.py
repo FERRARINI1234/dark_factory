@@ -55,9 +55,27 @@ async def test_gate_que_quebra_ainda_avisa_o_fim(tmp_path: Path) -> None:
     bus, vistos = EventBus(), GatesEmCurso()
     fins: list[dict[str, object]] = []
     bus.ouvir(vistos.ouvir)
-    bus.ouvir(lambda ev: fins.append(ev.dados) if ev.tipo == "gate" else None)
+    tipos: list[str] = []
+    bus.ouvir(lambda ev: tipos.append(ev.tipo))
+    bus.ouvir(lambda ev: fins.append(ev.dados) if ev.tipo == "gate_abortado" else None)
     gates = Gates(tmp_path, bus)
     with pytest.raises(FileNotFoundError):
         await gates.rodar(Gate("echo oi"), tmp_path / "nao-existe", "SPEC-001", "integracao-T-01", "T-01")
     assert vistos.agora() == {}
-    assert fins[0]["ok"] is False and "FileNotFoundError" in str(fins[0]["erro"])
+    # "gate_abortado", não "gate" com ok=False: não conta como falha para avisos nem para o histórico do cérebro
+    assert tipos == ["gate_inicio", "gate_abortado"] and "FileNotFoundError" in str(fins[0]["erro"])
+
+
+async def test_gate_cancelado_mata_o_processo(tmp_path: Path) -> None:
+    """O serve parando cancela o gate: o processo não pode seguir órfão no worktree."""
+    marca = tmp_path / "terminou"
+    gates = Gates(tmp_path, EventBus())
+    rodando = asyncio.create_task(
+        gates.rodar(Gate(f"sleep 1 && touch {marca}"), tmp_path, "SPEC-001", "integracao-T-01", "T-01")
+    )
+    await asyncio.sleep(0.3)
+    rodando.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await rodando
+    await asyncio.sleep(1.2)
+    assert not marca.exists()

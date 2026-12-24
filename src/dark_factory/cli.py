@@ -380,7 +380,9 @@ def quadro(
     dados: dict[str, Any] | None = None
     if (ativo := RegistroServe(store.runtime).ativo()) is not None:
         try:
-            dados = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/quadro", timeout=5).json()
+            resposta = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/quadro", timeout=5)
+            resposta.raise_for_status()  # um serve antigo, sem /api/quadro, cai na leitura dos arquivos
+            dados = resposta.json()
         except (httpx.HTTPError, ValueError):
             dados = None
     if dados is None:

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from dark_factory.admin.quadro import ler_quadro
+from dark_factory.admin.quadro import cartao_da_tarefa, ler_quadro
 from dark_factory.api.deps import orquestrador
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store.factory_store import NaoEncontrado, agora
@@ -19,7 +20,9 @@ Orq = Annotated[Orquestrador, Depends(orquestrador)]
 @router.get("/quadro")
 async def quadro(orq: Orq) -> dict[str, Any]:
     """Todas as tarefas das specs abertas, por status, com tempo na coluna, gate rodando e o que está parado."""
-    return ler_quadro(orq.store, orq.gates_em_curso.agora(), agora()).como_dict()
+    em_curso = orq.gates_em_curso.agora()  # cópia feita no laço; a leitura dos arquivos vai para uma thread
+    quadro = await asyncio.to_thread(ler_quadro, orq.store, em_curso, agora())
+    return quadro.como_dict()
 
 
 @router.get("/specs/{spec_id}/tarefas/{tarefa_id}")
@@ -31,8 +34,7 @@ async def tarefa(orq: Orq, spec_id: str, tarefa_id: str) -> dict[str, Any]:
         t = orq.store.obter_tarefa(spec_id, tarefa_id)
     except NaoEncontrado as exc:
         raise HTTPException(404, f"tarefa {spec_id}/{tarefa_id} não existe") from exc
-    q = ler_quadro(orq.store, orq.gates_em_curso.agora(), agora())
-    cartao = next(c for _, cs in q.colunas for c in cs if c.spec == spec_id and c.tarefa == tarefa_id)
+    cartao = await asyncio.to_thread(cartao_da_tarefa, orq.store, orq.gates_em_curso.agora(), t, agora())
     nomes = {p.uuid: p.nome for p in orq.store.listar_personas()}
     eventos = sorted(
         (ev for ev in LinhaDoTempo(orq.store.runtime).da_spec(spec_id) if ev.get("tarefa") == tarefa_id),

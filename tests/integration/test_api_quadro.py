@@ -5,15 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from typer.testing import CliRunner
 
 from dark_factory.admin.fabricas import token_admin
 from dark_factory.admin.mcp_admin import criar_mcp_admin
 from dark_factory.api.app import com_mcp, criar_app
 from dark_factory.cli import app
+from dark_factory.domain.models import StatusSpec
 from dark_factory.mcp_server.server import criar_servidor_mcp
 from dark_factory.orchestrator.processos import RegistroServe
 from dark_factory.orchestrator.runtime import Orquestrador
@@ -130,3 +133,21 @@ async def test_mcp_admin_quadro(orq: Orquestrador) -> None:
         assert not erro and "Quadro · 1 specs abertas · 3 tarefas" in texto and "Feita (1)" in texto
         erro, texto = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_quadro", so_andamento=True)
         assert not erro and "Feita" not in texto
+
+
+async def test_gaveta_abre_tarefa_de_spec_ja_mergeada(b: Bancada, api: httpx.AsyncClient) -> None:
+    """O quadro tira a spec fechada, mas um clique antigo no cartão não pode dar 500."""
+    s = b.store.obter_spec("SPEC-001")
+    b.store.salvar_spec(replace(s, status=StatusSpec.MERGEADA))
+    r = await api.get("/api/specs/SPEC-001/tarefas/T-01")
+    assert r.status_code == 200 and r.json()["status"] == "done"
+
+
+async def test_cli_quadro_com_serve_antigo_cai_nos_arquivos(b: Bancada) -> None:
+    """Um serve de versão anterior, sem /api/quadro, responde 404: a CLI lê os arquivos em vez de quebrar."""
+    vazio = FastAPI()
+    async with servidor_no_ar(vazio) as url:
+        RegistroServe(b.store.runtime).registrar(int(url.rsplit(":", 1)[1]))
+        r = await asyncio.to_thread(CliRunner().invoke, app, ["quadro", "-f", str(b.store.raiz)])
+    assert r.exit_code == 0, r.output
+    assert "Em andamento (1)" in r.output

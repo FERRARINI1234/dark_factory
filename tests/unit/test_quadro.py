@@ -238,3 +238,22 @@ def test_texto_do_quadro_vazio() -> None:
 )
 def test_duracao_legivel(s: float, texto: str) -> None:
     assert duracao(s) == texto
+
+
+def test_devolucao_recente_reinicia_a_contagem_de_parada_mas_nao_o_tempo_na_coluna() -> None:
+    """Em andamento há 5 h, mas devolvida há 10 min: está na coluna há 5 h e não está parada."""
+    eventos = [ev("SPEC-001", "T-01", "doing", 300), ev("SPEC-001", "T-01", "doing", 10, acao="devolvida")]
+    c = unico(
+        montar_quadro(entrada([spec("SPEC-001")], [tarefa("SPEC-001", "T-01", StatusTarefa.DOING)], eventos), AGORA),
+        StatusTarefa.DOING,
+    )
+    assert c.desde == AGORA - timedelta(minutes=300) and not c.parada
+
+
+def test_persona_travada_so_marca_a_tarefa_em_andamento() -> None:
+    tarefas = [tarefa("SPEC-001", "T-01", StatusTarefa.DOING), tarefa("SPEC-001", "T-02", StatusTarefa.BLOCK)]
+    eventos = [ev("SPEC-001", "T-02", "block", 10)]
+    q = montar_quadro(entrada([spec("SPEC-001")], tarefas, eventos, travadas=frozenset({DIEGO})), AGORA)
+    assert unico(q, StatusTarefa.DOING).motivo_parada == "persona travada"
+    bloqueada = unico(q, StatusTarefa.BLOCK)
+    assert not bloqueada.persona_travada and not bloqueada.parada

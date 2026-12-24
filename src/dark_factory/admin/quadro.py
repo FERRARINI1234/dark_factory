@@ -114,11 +114,7 @@ class EntradaQuadro:
 
 def montar_quadro(entrada: EntradaQuadro, agora: datetime) -> Quadro:
     abertas = tuple(s for s in entrada.specs if s.status not in FECHADAS)
-    cartoes = [
-        _cartao(entrada, t, _desde(entrada.eventos.get(s.id, ()), t), agora)
-        for s in abertas
-        for t in entrada.tarefas.get(s.id, ())
-    ]
+    cartoes = [_cartao(entrada, t, agora) for s in abertas for t in entrada.tarefas.get(s.id, ())]
     colunas = tuple((st, tuple(sorted((c for c in cartoes if c.status == st), key=_ordem_na_coluna))) for st in ORDEM)
     return Quadro(agora, entrada.limites, abertas, colunas)
 
@@ -141,8 +137,16 @@ def _desde(eventos: Sequence[dict[str, Any]], t: Tarefa) -> datetime | None:
     return desde
 
 
-def _cartao(entrada: EntradaQuadro, t: Tarefa, desde: datetime | None, agora: datetime) -> Cartao:
-    travada = t.responsavel in entrada.travadas if t.responsavel else False
+def _ultimo(eventos: Sequence[dict[str, Any]], t: Tarefa) -> datetime | None:
+    """O último evento da tarefa, de qualquer tipo (devolução, gate, revisão...): a última vez que algo mudou."""
+    ems = [ev["em"] for ev in eventos if ev.get("tarefa") == t.id]
+    return max((datetime.fromisoformat(em) for em in ems), default=None)
+
+
+def _cartao(entrada: EntradaQuadro, t: Tarefa, agora: datetime) -> Cartao:
+    eventos = entrada.eventos.get(t.spec, ())
+    desde = _desde(eventos, t)
+    travada = t.status == StatusTarefa.DOING and t.responsavel in entrada.travadas
     return Cartao(
         spec=t.spec,
         tarefa=t.id,
@@ -154,22 +158,22 @@ def _cartao(entrada: EntradaQuadro, t: Tarefa, desde: datetime | None, agora: da
         gate_rodando=entrada.gates_em_curso.get((t.spec.upper(), t.id)),
         bloqueio=t.bloqueio,
         aguardando_revisao=t.aguardando_revisao,
-        persona_travada=travada and t.status != StatusTarefa.DONE,
-        motivo_parada=_motivo_parada(t.status, desde, agora, entrada.limites, travada),
+        persona_travada=travada,
+        motivo_parada=_motivo_parada(t.status, _ultimo(eventos, t), agora, entrada.limites, travada),
     )
 
 
 def _motivo_parada(
-    status: StatusTarefa, desde: datetime | None, agora: datetime, limites: Limites, travada: bool
+    status: StatusTarefa, ultimo: datetime | None, agora: datetime, limites: Limites, travada: bool
 ) -> str | None:
     if status == StatusTarefa.DONE or status == StatusTarefa.TODO:
         return None
     if travada:
         return "persona travada"
     limite = limites.andamento_s if status == StatusTarefa.DOING else limites.bloqueada_s
-    if desde is None or limite is None:
+    if ultimo is None or limite is None:
         return None
-    parado = (agora - desde).total_seconds()
+    parado = (agora - ultimo).total_seconds()
     return f"sem mudança há {duracao(parado)}" if parado > limite else None
 
 
@@ -183,6 +187,26 @@ def duracao(segundos: float) -> str:
     return f"{horas // 24} d {horas % 24} h"
 
 
+def _em_ordem(eventos: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(eventos, key=lambda e: datetime.fromisoformat(e["em"]))
+
+
+def cartao_da_tarefa(
+    store: FactoryStore, gates_em_curso: Mapping[tuple[str, str], str], t: Tarefa, agora: datetime
+) -> Cartao:
+    """O cartão de uma tarefa, de spec aberta ou não (a gaveta abre também tarefas de specs já mergeadas)."""
+    entrada = EntradaQuadro(
+        specs=(),
+        tarefas={},
+        eventos={t.spec: _em_ordem(LinhaDoTempo(store.runtime).da_spec(t.spec))},
+        personas={p.uuid: p for p in store.listar_personas()},
+        gates_em_curso=gates_em_curso,
+        travadas=frozenset(EstadoSessoes(store.runtime).travadas()),
+        limites=Limites.da_fabrica(store.carregar_fabrica()),
+    )
+    return _cartao(entrada, t, agora)
+
+
 def ler_quadro(store: FactoryStore, gates_em_curso: Mapping[tuple[str, str], str], agora: datetime) -> Quadro:
     specs = store.listar_specs()
     abertas = [s for s in specs if s.status not in FECHADAS]
@@ -190,7 +214,7 @@ def ler_quadro(store: FactoryStore, gates_em_curso: Mapping[tuple[str, str], str
     entrada = EntradaQuadro(
         specs=specs,
         tarefas={s.id: store.listar_tarefas(s.id) for s in abertas},
-        eventos={s.id: sorted(linha.da_spec(s.id), key=lambda e: e["em"]) for s in abertas},
+        eventos={s.id: _em_ordem(linha.da_spec(s.id)) for s in abertas},
         personas={p.uuid: p for p in store.listar_personas()},
         gates_em_curso=gates_em_curso,
         travadas=frozenset(EstadoSessoes(store.runtime).travadas()),

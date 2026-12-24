@@ -411,7 +411,7 @@ function aoVivo() {
       redesenho = setTimeout(async () => { await recarregar(); rotear(); }, 400);
     }
   });
-  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao", "gate", "gate_inicio"].forEach(tratar);
+  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao", "gate", "gate_inicio", "gate_abortado"].forEach(tratar);
 }
 
 $("#bt-demanda").onclick = abrirDemanda;

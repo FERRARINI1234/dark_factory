@@ -53,7 +53,7 @@ class GatesEmCurso:
         self._rodando: dict[tuple[str, str], str] = {}
 
     def ouvir(self, ev: Evento) -> None:
-        if ev.tipo not in ("gate_inicio", "gate") or not ev.dados.get("tarefa"):
+        if ev.tipo not in ("gate_inicio", "gate", "gate_abortado") or not ev.dados.get("tarefa"):
             return
         chave = (str(ev.dados["spec"]).upper(), str(ev.dados["tarefa"]))
         if ev.tipo == "gate_inicio":
@@ -90,14 +90,11 @@ class Gates:
         except BaseException as exc:
             if self.eventos:  # sem este fim, o quadro mostraria o gate rodando para sempre
                 self.eventos.publicar(
-                    "gate",
+                    "gate_abortado",
                     spec=spec_id,
                     tarefa=tarefa,
                     rotulo=rotulo,
-                    ok=False,
-                    codigo=None,
                     duracao_s=round(time.monotonic() - inicio, 2),
-                    log="",
                     erro=f"{type(exc).__name__}: {exc}",
                 )
             raise
@@ -136,11 +133,18 @@ class Gates:
             try:
                 codigo = await asyncio.wait_for(proc.wait(), gate.timeout_s)
             except TimeoutError:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                _matar(proc)
                 await proc.wait()
                 codigo = None
+            except asyncio.CancelledError:  # o serve parando: o gate não pode seguir órfão no worktree
+                _matar(proc)
+                raise
         return ResultadoGate(codigo == 0, codigo, _cauda(log), log, time.monotonic() - inicio, gate.timeout_s)
+
+
+def _matar(proc: asyncio.subprocess.Process) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
 
 
 # O gate roda código que as personas escreveram: recebe só o que uma suíte de testes costuma precisar, nunca os

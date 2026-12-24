@@ -4,6 +4,7 @@ const FEITAS_VISIVEIS = 3;
 const ATUALIZAR_MS = 60000;
 let relogio = null;
 let espera = null;
+let pedido = 0; // só a resposta do pedido mais recente desenha o quadro
 
 function ha(desde, agora) {
   if (!desde) return "—";
@@ -51,7 +52,7 @@ function colunaHTML(col, specs, agora, esc) {
     <h2><i></i>${esc(col.rotulo)}<span class="q-conta">${cartoes.length + recolhidas}</span></h2>
     ${cartoes.map((c) => cartaoHTML(c, specs, agora, esc)).join("") || `<div class="q-nada">nada aqui</div>`}
     ${recolhidas ? `<button class="q-mais" data-feitas="1">+ ${recolhidas} feitas · mostrar</button>` : ""}
-    ${col.status === "done" && sel.mostrarFeitas && col.cartoes.length > FEITAS_VISIVEIS ? `<button class="q-mais" data-feitas="0">recolher feitas</button>` : ""}
+    ${col.status === "done" && sel.mostrarFeitas && cartoes.length > FEITAS_VISIVEIS ? `<button class="q-mais" data-feitas="0">recolher feitas</button>` : ""}
   </section>`;
 }
 
@@ -113,8 +114,9 @@ function opcoes(lista, atual, esc) {
 
 export async function telaQuadro(ctx) {
   const { app, api, esc, estado } = ctx;
+  const n = ++pedido;
   const q = await api("/quadro");
-  if (!location.hash.startsWith("#/quadro")) return;
+  if (n !== pedido || !location.hash.startsWith("#/quadro")) return;
   const agora = new Date();
   const specs = Object.fromEntries(q.specs.map((s) => [s.id, s.titulo]));
   const total = q.colunas.reduce((n, c) => n + c.cartoes.length, 0);
@@ -138,21 +140,23 @@ export async function telaQuadro(ctx) {
     <p class="mut q-nota">Parada: em andamento sem mudança há mais de ${horas(q.limites.andamento_s)}, bloqueada há mais de ${horas(q.limites.bloqueada_s)},
       ou responsável travado. O quadro não move tarefas: quem muda o status é o fluxo. Clique num cartão para ver o histórico e falar com o responsável.</p>`;
 
-  const redesenhar = () => telaQuadro(ctx);
+  const redesenhar = () => telaQuadro(ctx).catch((e) => console.error("quadro:", e));
+  // não redesenha sozinho com um filtro aberto: trocar o HTML fecharia a lista no meio da escolha
+  const sozinho = () => { if (!document.activeElement?.closest(".q-filtros")) redesenhar(); };
   app.querySelector("#q-spec").onchange = (e) => { sel.spec = e.target.value; redesenhar(); };
   app.querySelector("#q-resp").onchange = (e) => { sel.responsavel = e.target.value; redesenhar(); };
   app.querySelectorAll("[data-alterna]").forEach((b) => (b.onclick = () => { sel[b.dataset.alterna] = !sel[b.dataset.alterna]; redesenhar(); }));
   app.querySelectorAll("[data-feitas]").forEach((b) => (b.onclick = () => { sel.mostrarFeitas = b.dataset.feitas === "1"; redesenhar(); }));
-  app.querySelectorAll(".q-cartao").forEach((b) => (b.onclick = () => abrirTarefa(ctx, b.dataset.spec, b.dataset.tarefa)));
+  app.querySelectorAll(".q-cartao").forEach((b) => (b.onclick = () => abrirTarefa(ctx, b.dataset.spec, b.dataset.tarefa).catch((e) => console.error("tarefa:", e))));
 
   estado.aoEvento = (tipo) => {
-    if (!["tarefa", "gate", "gate_inicio", "persona", "spec"].includes(tipo)) return;
+    if (!["tarefa", "gate", "gate_inicio", "gate_abortado", "persona", "spec"].includes(tipo)) return;
     clearTimeout(espera);
-    espera = setTimeout(redesenhar, 300);
+    espera = setTimeout(sozinho, 300);
   };
   clearInterval(relogio);
   relogio = setInterval(() => {
-    if (location.hash.startsWith("#/quadro")) redesenhar();
+    if (location.hash.startsWith("#/quadro")) sozinho();
     else clearInterval(relogio);
   }, ATUALIZAR_MS);
 }
