@@ -254,6 +254,27 @@ def metricas(
     typer.echo(relatorio(Metricas(store.runtime, store.listar_personas()).calcular(corte)))
 
 
+@app.command("notificar-teste")
+def notificar_teste(fabrica: OpcFabrica = None) -> None:
+    """Manda um aviso de exemplo a cada destino de notificações da fábrica e diz o que aconteceu com cada um."""
+    from dark_factory.notify.notificador import Aviso, enviar
+
+    store = _fabrica(fabrica)
+    f = store.carregar_fabrica()
+    if not f.notificacoes:
+        typer.echo("Nenhum destino em notificacoes no FACTORY.md.")
+        raise typer.Exit(1)
+    aviso = Aviso("teste", f"[{f.nome}] Teste de notificação", "Se você está lendo isto, o destino funciona.")
+    falhou = False
+    for destino in f.notificacoes:
+        motivo = asyncio.run(enviar(destino, aviso))
+        falhou = falhou or motivo is not None
+        typer.echo(
+            f"{'✓' if motivo is None else '✗'} {destino.tipo} ({destino.url_env}){': ' + motivo if motivo else ''}"
+        )
+    raise typer.Exit(1 if falhou else 0)
+
+
 @app.command()
 def stop(fabrica: OpcFabrica = None) -> None:
     """Para o serve desta fábrica (SIGTERM, com SIGKILL após 15 s) e encerra sessões que tenham sobrado."""

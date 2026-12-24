@@ -100,6 +100,19 @@ class Sandbox:
     leitura_negada: tuple[str, ...] = ()
 
 
+TIPOS_DE_DESTINO = ("slack", "discord", "teams", "ntfy", "webhook")
+
+
+@dataclass(frozen=True, slots=True)
+class Destino:
+    """Para onde vão as notificações. A URL fica numa variável de ambiente (`url_env`), nunca no arquivo.
+    `eventos` vazio recebe todos."""
+
+    tipo: str
+    url_env: str
+    eventos: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class Fabrica:
     raiz: Path
@@ -123,6 +136,7 @@ class Fabrica:
     skills_disponiveis: tuple[str, ...] = ()
     gates: Gate | None = None
     sandbox: Sandbox = Sandbox()
+    notificacoes: tuple[Destino, ...] = ()
     isolamento: str = "regras"
     """nenhum | regras | sandbox (ver docs/ISOLATION.md)."""
     timeout_turno_s: int = 1800

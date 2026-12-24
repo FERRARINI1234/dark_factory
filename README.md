@@ -484,7 +484,17 @@ sandbox:
   leitura_negada: [~/clientes]   # caminhos extras que nenhuma persona lê (além de ~/.ssh, ~/.aws, .env...)
 timeout_turno_s: 1800      # turno acima disso recebe pedido de status; o dobro sem resposta trava a persona
 retries_provedor: [10, 60, 300]   # espera (s) antes de cada retomada quando o provedor cai
+notificacoes:              # opcional; a URL vem da variável de ambiente, nunca do arquivo
+  - {tipo: slack, url_env: DF_SLACK_URL}
+  - {tipo: ntfy, url_env: DF_NTFY_URL, eventos: [persona_travada, teto_100, spec_aguardando_dono]}
 ```
+
+**Notificações.** Destinos `slack`, `discord`, `teams` (webhook de Workflows), `ntfy` e `webhook` (JSON
+genérico). Eventos: `persona_travada`, `gate_falhou_3x` (mesma tarefa), `teto_80` e `teto_100` (gasto da
+fábrica), `teto_spec`, `spec_aguardando_dono`, `pr_aberto` e `spec_mergeada`; sem `eventos`, o destino recebe
+todos. O envio é em segundo plano, com timeout de 5 s: destino fora do ar só gera um log.
+`dark-factory notificar-teste` manda um aviso de exemplo a cada destino. Na tela **Fábrica**, **Avisos no
+navegador** liga os mesmos avisos como notificações do navegador.
 
 O gate é lido da versão **commitada** do `FACTORY.md`, para que nenhuma persona troque o comando pelo shell.
 Edite com a CLI, o MCP de administração ou à mão seguido de commit; o `doctor` avisa quando há mudança não

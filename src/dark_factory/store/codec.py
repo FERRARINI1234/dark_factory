@@ -5,8 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from dark_factory.domain.models import (
+    TIPOS_DE_DESTINO,
     CatalogoAgentes,
     Demanda,
+    Destino,
     Fabrica,
     Gate,
     Mensagem,
@@ -85,6 +87,7 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "mcps_disponiveis": f.mcps_disponiveis,
         "skills_disponiveis": list(f.skills_disponiveis),
         "sandbox": {"negar": list(f.sandbox.negar), "leitura_negada": list(f.sandbox.leitura_negada)},
+        "notificacoes": [{"tipo": d.tipo, "url_env": d.url_env, "eventos": list(d.eventos)} for d in f.notificacoes],
         "isolamento": f.isolamento,
         "timeout_turno_s": f.timeout_turno_s,
         "retries_provedor": list(f.retries_provedor),
@@ -110,6 +113,14 @@ def _gate(bruto: Any) -> Gate | None:
         integracao=bool(bruto.get("integracao", True)),
         merge=bool(bruto.get("merge", True)),
     )
+
+
+def _destino(bruto: Any) -> Destino:
+    if not isinstance(bruto, dict) or bruto.get("tipo") not in TIPOS_DE_DESTINO or not bruto.get("url_env"):
+        raise ValueError(
+            f"notificacoes: cada destino precisa de tipo ({', '.join(TIPOS_DE_DESTINO)}) e url_env; recebido {bruto!r}"
+        )
+    return Destino(bruto["tipo"], str(bruto["url_env"]), tuple(bruto.get("eventos") or ()))
 
 
 def _sandbox(bruto: Any) -> Sandbox:
@@ -145,6 +156,7 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         skills_disponiveis=tuple(meta.get("skills_disponiveis") or ()),
         gates=_gate(meta.get("gates")),
         sandbox=_sandbox(meta.get("sandbox")),
+        notificacoes=tuple(_destino(d) for d in meta.get("notificacoes") or ()),
         isolamento=_isolamento(meta.get("isolamento", "regras")),
         timeout_turno_s=int(meta.get("timeout_turno_s", 1800)),
         retries_provedor=tuple(float(x) for x in meta.get("retries_provedor", (10, 60, 300))),

@@ -55,7 +55,14 @@ const telas = {
       <span>Supervisor</span><span>${esc(nomeDe(f.supervisor))}</span><span>Revisor de PR</span><span>${esc(nomeDe(f.revisor_pr))}</span>
       <span>QA</span><span>${f.qa ? esc(nomeDe(f.qa)) : "—"}${f.comando_qa ? ` · <code>${esc(f.comando_qa)}</code>` : ""}</span>
       <span>Paralelismo</span><span>${f.paralelismo_max} sessões</span>
-      <span>Situação</span><span class="st ${f.pausada ? "wait" : "live"}">${f.pausada ? "pausada · " + esc(f.motivo) : "rodando"}</span></div>`;
+      <span>Situação</span><span class="st ${f.pausada ? "wait" : "live"}">${f.pausada ? "pausada · " + esc(f.motivo) : "rodando"}</span>
+      <span>Avisos no navegador</span><span><button class="btn" id="bt-avisos">${avisosLigados() ? "Desligar" : "Ligar"}</button>
+      <span class="mut">persona travada, gate falhando, teto de gasto, PR aberto, merge</span></span></div>`;
+    $("#bt-avisos").onclick = async () => {
+      if (avisosLigados()) localStorage.removeItem("df-avisos");
+      else if ("Notification" in window && (await Notification.requestPermission()) === "granted") localStorage.setItem("df-avisos", "1");
+      rotear();
+    };
   },
 
   async specs() {
@@ -359,11 +366,14 @@ async function rotear() {
   catch (e) { app.innerHTML = `<div class="vazio">Erro: ${esc(e.message)}</div>`; }
 }
 
+const avisosLigados = () => localStorage.getItem("df-avisos") === "1" && "Notification" in window && Notification.permission === "granted";
+
 let redesenho = null;
 function aoVivo() {
   const fonte = new EventSource("/api/events");
   const tratar = (tipo) => fonte.addEventListener(tipo, async (ev) => {
     const d = JSON.parse(ev.data);
+    if (tipo === "notificacao" && avisosLigados()) new Notification(d.titulo, { body: d.texto, tag: d.evento });
     if (tipo === "trace") {
       const texto = d.evento === "ferramenta" ? "→ " + (d.dados?.nome || "") : d.evento === "erro" ? "erro: " + (d.dados?.stderr || "") : (d.dados?.texto || "").slice(0, 160);
       estado.feed.push({ em: d.em, persona: d.persona, texto });
@@ -375,7 +385,7 @@ function aoVivo() {
       redesenho = setTimeout(async () => { await recarregar(); rotear(); }, 400);
     }
   });
-  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff"].forEach(tratar);
+  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao"].forEach(tratar);
 }
 
 $("#bt-demanda").onclick = abrirDemanda;

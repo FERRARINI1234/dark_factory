@@ -9,6 +9,7 @@ from dark_factory.git_svc.integration import Integracao
 from dark_factory.git_svc.worktrees import Worktrees
 from dark_factory.mcp_server.server import Tokens
 from dark_factory.mcp_server.tools import FerramentasFabrica, FluxoSpec
+from dark_factory.notify.notificador import Notificador
 from dark_factory.orchestrator.brakes import Freios
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.orchestrator.intake import Intake
@@ -39,6 +40,7 @@ class Orquestrador:
     ferramentas: FerramentasFabrica = field(init=False)
     intake: Intake = field(init=False)
     ociosidade: Ociosidade = field(init=False)
+    notificador: Notificador = field(init=False)
 
     @classmethod
     def montar(
@@ -80,6 +82,13 @@ class Orquestrador:
         orq = cls(store, eventos, telemetria, tokens, worktrees, integracao, mailbox, freios, supervisor, agendador)
         orq.intake = Intake(store, mailbox)
         orq.ociosidade = ociosidade
+        orq.notificador = Notificador(
+            store.carregar_fabrica_commitada,
+            eventos,
+            lambda: telemetria.custo_total,
+            lambda: {p.uuid: p.nome for p in store.listar_personas()},
+        )
+        eventos.ouvir(orq.notificador.ouvir)
         orq.ferramentas = FerramentasFabrica(
             store, worktrees, integracao, mailbox, fluxo(orq), eventos, encerrar_sessao=supervisor.encerrar
         )
