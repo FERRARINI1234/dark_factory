@@ -13,9 +13,13 @@ from typer.testing import CliRunner
 from dark_factory.api.app import criar_app
 from dark_factory.cli import app
 from dark_factory.domain.models import StatusSpec, StatusTarefa
+from dark_factory.domain.states import TransicaoInvalida
+from dark_factory.host_svc.base import HostErro
+from dark_factory.mcp_server.tools import Recusa
 from dark_factory.orchestrator.spec_flow import DecisaoInvalida
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.bancada import Bancada
+from tests.support.dubles import HostFalso
 from tests.support.orquestracao import MontarCena, eco
 
 
@@ -117,3 +121,66 @@ async def test_mcp_admin_recusa_decisao_fora_do_modo_dono(bancada: Bancada, mont
         assert erro and "modo de aprovação 'dono'" in texto
         erro, texto = await chamar_ferramenta(url, "admin_aprovar_spec", spec_id=s, decisao="talvez")
         assert erro and "'aprovar' ou 'reprovar'" in texto
+
+
+async def test_merge_automatico_que_falha_por_erro_do_host_e_refeito_pelo_watchdog(bancada: Bancada) -> None:
+    b = bancada
+    host = HostFalso(real=b.fluxo.host, erros_de_merge=[HostErro("503 do host")])
+    b.fluxo.host = host
+    s = await _ate_aprovada_pelo_revisor(b, "Instável")
+    assert b.store.obter_spec(s).status is StatusSpec.APROVADA
+    assert "503 do host" in b.correio.mensagens[-1].texto
+
+    await b.fluxo.verificar_host()
+
+    assert b.store.obter_spec(s).status is StatusSpec.ARQUIVADA and "T-01: A" in b.log_remoto()
+
+
+async def test_merge_segurado_por_politica_conclui_quando_o_host_mergeia(bancada: Bancada) -> None:
+    b = bancada
+    host = HostFalso(real=b.fluxo.host, merge_bloqueado=True)
+    b.fluxo.host = host
+    s = await _ate_aprovada_pelo_revisor(b, "Com política")
+    assert b.store.obter_spec(s).status is StatusSpec.AGUARDANDO_POLITICA
+
+    await b.fluxo.verificar_host()
+    assert b.store.obter_spec(s).status is StatusSpec.AGUARDANDO_POLITICA
+    host.estado_fixo = "mergeado"
+    await b.fluxo.verificar_host()
+
+    assert b.store.obter_spec(s).status is StatusSpec.ARQUIVADA
+
+
+async def test_modo_host_com_erro_do_host_avisa_o_supervisor_e_continua_aguardando(bancada: Bancada) -> None:
+    b = bancada
+    _modo(b, "host")
+    s = await _ate_aprovada_pelo_revisor(b, "Host fora")
+    b.fluxo.host = HostFalso(real=b.fluxo.host, erro_estado=HostErro("503"))
+
+    await b.fluxo.verificar_host()
+
+    assert b.store.obter_spec(s).status is StatusSpec.AGUARDANDO_DONO
+    assert "Não consegui consultar o PR" in b.correio.mensagens[-1].texto
+
+
+async def test_revisao_repetida_do_pr_e_recusada_sem_novo_voto(bancada: Bancada) -> None:
+    b = bancada
+    _modo(b, "dono")
+    s = await _ate_aprovada_pelo_revisor(b, "Repetida")
+    with pytest.raises(Recusa, match="não está em revisão"):
+        await b.f.revisar_pr(b.otto, s, "aprovar", "de novo")
+    with pytest.raises(TransicaoInvalida, match="já não está em em_revisao"):
+        await b.fluxo.apos_revisao_de_pr(s, True, "concorrente")
+    assert b.store.obter_spec(s).status is StatusSpec.AGUARDANDO_DONO
+
+
+async def test_dono_reprova_pela_api_e_cada_motivo_vira_tarefa(montar_cena: MontarCena, bancada: Bancada) -> None:
+    b = bancada
+    _modo(b, "dono")
+    s = await _ate_aprovada_pelo_revisor(b, "Pela API")
+    orq = montar_cena(b.store, padrao=eco).orq
+    orq.fluxo = b.fluxo
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=criar_app(orq)), base_url="http://t") as c:
+        r = await c.post(f"/api/specs/{s}/aprovacao", json={"aprovar": False, "motivos": ["faltou o filtro"]})
+    assert r.status_code == 200 and r.json()["status"] == "em_andamento"
+    assert b.store.obter_tarefa(s, r.json()["tarefas"][0]).titulo == "Dono: faltou o filtro"

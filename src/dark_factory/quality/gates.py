@@ -5,7 +5,7 @@ import contextlib
 import os
 import signal
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -82,7 +82,7 @@ class Gates:
         nivel, extras = self.isolamento()
         temporario = temporario_de(f"gate-{spec_id.lower()}")
         limites = fronteira(nivel, self.runtime.parent, pasta, temporario, extras)
-        ambiente = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # o venv é o do alvo, não o da fábrica
+        ambiente = ambiente_do_gate(os.environ, gate.ambiente)
         with log.open("wb") as saida:
             proc = await asyncio.create_subprocess_exec(
                 *comando_do_gate(limites, gate.comando),
@@ -102,6 +102,46 @@ class Gates:
                 await proc.wait()
                 codigo = None
         return ResultadoGate(codigo == 0, codigo, _cauda(log), log, time.monotonic() - inicio, gate.timeout_s)
+
+
+# O gate roda código que as personas escreveram: recebe só o que uma suíte de testes costuma precisar, nunca os
+# tokens da fábrica (GH_TOKEN, PAT do Azure, URLs de notificação, chaves de LLM). O mais vai em `gates.ambiente`.
+AMBIENTE_DO_GATE = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LANGUAGE",
+        "TERM",
+        "TZ",
+        "TMPDIR",
+        "CI",
+        "UV_CACHE_DIR",
+        "UV_PYTHON",
+        "PIP_CACHE_DIR",
+        "PYTHONPATH",
+        "PYTHONUTF8",
+        "NODE_OPTIONS",
+        "NVM_DIR",
+        "GOPATH",
+        "GOROOT",
+        "GOCACHE",
+        "GOMODCACHE",
+        "CARGO_HOME",
+        "RUSTUP_HOME",
+        "JAVA_HOME",
+    }
+)
+PREFIXOS_DO_GATE = ("LC_", "XDG_")
+
+
+def ambiente_do_gate(origem: Mapping[str, str], extras: tuple[str, ...] = ()) -> dict[str, str]:
+    """As variáveis permitidas de `origem`, mais as `extras` que a fábrica liberou. Sem VIRTUAL_ENV: o venv é o do
+    alvo, não o da fábrica."""
+    return {k: v for k, v in origem.items() if k in AMBIENTE_DO_GATE or k.startswith(PREFIXOS_DO_GATE) or k in extras}
 
 
 def isolamento_de(store: FactoryStore) -> Callable[[], tuple[Nivel, tuple[str, ...]]]:

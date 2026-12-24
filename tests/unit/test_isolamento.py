@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from dark_factory.domain.models import Fabrica, Gate
 from dark_factory.isolamento import (
     Fronteira,
     Nivel,
@@ -15,6 +16,8 @@ from dark_factory.isolamento import (
     nivel_efetivo,
     perfil_seatbelt,
 )
+from dark_factory.quality.gates import ambiente_do_gate
+from dark_factory.store.codec import fabrica_de_meta, fabrica_para_meta
 
 
 @pytest.fixture
@@ -122,3 +125,28 @@ def test_comando_do_gate_so_usa_sandbox_no_nivel_sandbox(fab: Path) -> None:
     assert comando_do_gate(_limites(fab), "pytest") == ["sh", "-c", "pytest"]
     embrulhado = comando_do_gate(_limites(fab, Nivel.SANDBOX), "pytest")
     assert embrulhado[-3:] == ["sh", "-c", "pytest"] and embrulhado[0] in ("bwrap", "sandbox-exec")
+
+
+def test_gate_recebe_so_o_ambiente_permitido_mais_o_que_a_fabrica_liberou() -> None:
+    origem = {
+        "PATH": "/bin",
+        "HOME": "/h",
+        "LC_ALL": "C",
+        "GH_TOKEN": "t",
+        "AZURE_DEVOPS_EXT_PAT": "p",
+        "DF_SLACK_URL": "u",
+        "VIRTUAL_ENV": "/fabrica/.venv",
+        "DATABASE_URL": "pg://teste",
+    }
+    assert ambiente_do_gate(origem, ("DATABASE_URL",)) == {
+        "PATH": "/bin",
+        "HOME": "/h",
+        "LC_ALL": "C",
+        "DATABASE_URL": "pg://teste",
+    }
+
+
+def test_ambiente_do_gate_vai_e_volta_pelo_factory_md() -> None:
+    gate = Gate(comando="pytest", ambiente=("DATABASE_URL",))
+    f = Fabrica(raiz=Path("/tmp/df"), nome="t", repo_alvo="/tmp/df/alvo", gates=gate)
+    assert fabrica_de_meta(f.raiz, fabrica_para_meta(f)).gates == gate

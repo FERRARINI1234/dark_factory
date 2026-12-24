@@ -63,3 +63,44 @@ async def test_liberar_pela_cli_com_a_fabrica_fora_do_ar(fabrica: FactoryStore, 
     r = CliRunner().invoke(app, ["spec", "liberar", "SPEC-001", "--mais", "5", "-f", str(fabrica.raiz)])
     assert r.exit_code == 0 and "teto agora US$ 7.00; liberada" in r.output
     assert "BLOQUEADA" not in CliRunner().invoke(app, ["status", "-f", str(fabrica.raiz)]).output
+
+
+async def test_turno_com_custo_bloqueia_a_spec_sem_chamada_manual(
+    fabrica: FactoryStore, montar_cena: MontarCena
+) -> None:
+    fabrica.salvar_fabrica(replace(fabrica.carregar_fabrica(), teto_por_spec_usd=0.0005))
+    fabrica.commit("teto por spec")
+
+    cena = montar_cena(fabrica, padrao=calado)  # cada turno do dublê custa US$ 0,001, acima do teto
+    cena.orq.ferramentas.criar_spec(fabrica.obter_persona(SOFIA), "Cara", "d", "o", "p")
+    cena.orq.supervisor.tarefa_corrente[DIEGO] = ("SPEC-001", "T-01")  # o custo vai para a tarefa em mãos
+    mensagem_para(cena.orq, DIEGO, "comece", spec="SPEC-001")
+    await cena.esperar_quieto()
+
+    assert fabrica.obter_spec("SPEC-001").bloqueada_orcamento
+
+
+async def test_liberar_devolve_as_retidas_na_ordem_de_chegada(fabrica: FactoryStore, montar_cena: MontarCena) -> None:
+    fabrica.salvar_fabrica(replace(fabrica.carregar_fabrica(), teto_por_spec_usd=1.0))
+    fabrica.commit("teto por spec")
+    recebidas: list[str] = []
+
+    async def diego(orq: Orquestrador, eu: Persona, msg: str) -> list[AdapterEvent]:
+        recebidas.append(msg)
+        return USO
+
+    cena = montar_cena(fabrica, {"Diego": diego}, padrao=calado)
+    cena.orq.ferramentas.criar_spec(fabrica.obter_persona(SOFIA), "Cara", "d", "o", "p")
+    cena.orq.telemetria.registrar_span({"persona": DIEGO, "spec": "SPEC-001", "custo_usd": 1.2})
+    cena.orq.orcamento.verificar()
+    for texto in ("a1", "a2", "a3"):
+        mensagem_para(cena.orq, DIEGO, texto, spec="SPEC-001")
+        await cena.esperar_quieto()
+    assert recebidas == []
+
+    cena.orq.orcamento.liberar("SPEC-001", 5)
+    await cena.esperar_quieto()
+
+    juntas = "\n".join(recebidas)
+    posicoes = [juntas.find(t) for t in ("a1", "a2", "a3")]
+    assert -1 not in posicoes and posicoes == sorted(posicoes)

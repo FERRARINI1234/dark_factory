@@ -77,7 +77,7 @@ class OpenCodeAdapter(AdaptadorPorTurno):
         args = [self.binario, "run", "--format", "json", "-m", spec.modelo, "--dangerously-skip-permissions"]
         if self._sessao_id:
             args += ["--session", self._sessao_id]
-        return [*args, mensagem]
+        return [*args, "--", mensagem]  # sem o --, uma mensagem que começa com - vira opção
 
     def traduzir_evento(self, bruto: dict[str, Any]) -> list[AdapterEvent]:
         eventos, self._custo_do_turno = traduzir(bruto, self._custo_do_turno)

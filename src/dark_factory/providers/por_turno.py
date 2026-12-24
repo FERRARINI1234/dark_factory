@@ -67,6 +67,17 @@ class AdaptadorPorTurno(ABC):
         self._turno = asyncio.create_task(self._rodar_turno(mensagem))
 
     async def _rodar_turno(self, mensagem: str) -> None:
+        """Um turno; qualquer falha vira `erro` e `encerrada`, para a persona não ficar marcada como ocupada."""
+        try:
+            await self._turno_do_processo(mensagem)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._pendentes.clear()
+            self._fila.publicar(AdapterEvent("erro", {"mensagem": f"{type(exc).__name__}: {exc}"}))
+            self._fila.publicar(AdapterEvent("encerrada", {"codigo": None, "inesperada": True}))
+
+    async def _turno_do_processo(self, mensagem: str) -> None:
         assert self._spec is not None
         self._proc = await iniciar_processo(
             self._spec,
@@ -78,6 +89,8 @@ class AdaptadorPorTurno(ABC):
             stderr=asyncio.subprocess.PIPE,
         )
         assert self._proc.stdout is not None
+        # stderr lido em paralelo: lido só no fim, uma CLI que escreve muito nele enche o pipe e trava o turno
+        erros = asyncio.create_task(self._proc.stderr.read()) if self._proc.stderr else None
         terminou = False
         async for bruto in ler_ndjson(self._proc.stdout):
             for ev in self.traduzir_evento(bruto):
@@ -86,10 +99,11 @@ class AdaptadorPorTurno(ABC):
                 terminou = terminou or ev.tipo == "fim_turno"
                 self._fila.publicar(ev)
         codigo = await self._proc.wait()
+        saida_de_erro = (await erros) if erros else b""
         if self._parando:
             return
         if codigo != 0:
-            erro = (await self._proc.stderr.read()).decode(errors="replace")[-2000:] if self._proc.stderr else ""
+            erro = saida_de_erro.decode(errors="replace")[-2000:]
             self._fila.publicar(AdapterEvent("erro", {"codigo": codigo, "stderr": erro}))
         if not terminou:  # o processo do turno morreu sem o fim do turno: a sessão caiu
             self._pendentes.clear()

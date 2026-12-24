@@ -103,6 +103,7 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
             "timeout_s": f.gates.timeout_s,
             "integracao": f.gates.integracao,
             "merge": f.gates.merge,
+            **({"ambiente": list(f.gates.ambiente)} if f.gates.ambiente else {}),
         },
     }
 
@@ -115,6 +116,7 @@ def _gate(bruto: Any) -> Gate | None:
         timeout_s=int(bruto.get("timeout_s", 600)),
         integracao=bool(bruto.get("integracao", True)),
         merge=bool(bruto.get("merge", True)),
+        ambiente=tuple(str(v) for v in bruto.get("ambiente") or ()),
     )
 
 

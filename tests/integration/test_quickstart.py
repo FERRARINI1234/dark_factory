@@ -3,31 +3,24 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
+from dark_factory.admin.modelos import carregar_modelo
 from dark_factory.cli import app
 from dark_factory.store.factory_store import FactoryStore
+from tests.support.projetos import repo_alvo, sem_clis_de_provedor
 
 
 @pytest.fixture(autouse=True)
 def sem_clis(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
-    """Sem CLIs de provedor (o doctor e a detecção não chamam binários reais) e HOME isolado."""
-    monkeypatch.setattr("dark_factory.cli.shutil.which", lambda _: None)
-    monkeypatch.setattr("dark_factory.admin.quickstart.shutil.which", lambda _: None)
-    monkeypatch.setenv("HOME", str(home))
+    sem_clis_de_provedor(monkeypatch, home)
 
 
 def _repo(tmp_path: Path, arquivo: str) -> Path:
-    repo = tmp_path / f"alvo-{arquivo.replace('.', '-')}"
-    repo.mkdir()
-    (repo / arquivo).write_text("x\n")
-    for args in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "inicio"]):
-        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True)
-    return repo
+    return repo_alvo(tmp_path / f"alvo-{arquivo.replace('.', '-')}", arquivo)
 
 
 @pytest.mark.parametrize(
@@ -53,7 +46,7 @@ def test_interativo_detecta_o_gate_de_cada_linguagem(tmp_path: Path, arquivo: st
     assert f.nome == "Alfa" and f.gates is not None and f.gates.comando == gate
     assert f.teto_gasto_usd == 15 and f.isolamento == "regras"
     assert {p.nome for p in FactoryStore(pasta).listar_personas()} >= {"Supervisor", "Revisor"}
-    assert len(FactoryStore(pasta).listar_personas()) == 4  # as quatro do modelo bugfix
+    assert len(FactoryStore(pasta).listar_personas()) == len(carregar_modelo("bugfix").personas)
     assert len(list((pasta / "demandas" / "entrada").glob("*.md"))) == 1
 
 

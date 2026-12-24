@@ -9,7 +9,7 @@ from dark_factory.brain.grafo import Cerebro
 from dark_factory.brain.historico import Entrega, objetivo_da_spec, registrar_entrega
 from dark_factory.brain.lint import verificar
 from dark_factory.domain.models import Gate, Mensagem, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem
-from dark_factory.domain.states import status_derivado_da_spec, validar_transicao_spec
+from dark_factory.domain.states import TransicaoInvalida, status_derivado_da_spec, validar_transicao_spec
 from dark_factory.git_svc.integration import Integracao
 from dark_factory.git_svc.worktrees import GitErro, Worktrees, git
 from dark_factory.host_svc.base import HostErro, HostPR, PedidoPR
@@ -59,7 +59,7 @@ class FluxoDeSpec:
 
     async def apos_revisao_de_pr(self, spec_id: str, aprovado: bool, comentarios: str) -> None:
         async with self._locks[spec_id]:
-            spec = self.store.obter_spec(spec_id)
+            spec = self._no_status(spec_id, StatusSpec.EM_REVISAO)
             await self.host.registrar_revisao(spec.pr, aprovado, comentarios)
             if aprovado:
                 spec = self._mudar(spec, StatusSpec.APROVADA)
@@ -112,25 +112,43 @@ class FluxoDeSpec:
             return criadas
 
     async def verificar_host(self) -> None:
-        """Modo `host`: segue com a spec cujo PR o dono mergeou ou fechou no host."""
-        if self.store.carregar_fabrica_commitada().aprovacao != "host":
+        """Rodado pelo watchdog. Segue com a spec que ficou esperando algo fora da fábrica: o PR que o dono mergeou ou
+        fechou no host (modo `host`), o merge que uma política do host segurou e o merge automático que falhou por
+        erro do git ou do host (tenta de novo enquanto não houver tarefa de sistema aberta)."""
+        modo = self.store.carregar_fabrica_commitada().aprovacao
+        for resumo in self.store.listar_specs():
+            async with self._locks[resumo.id]:
+                spec = self.store.obter_spec(resumo.id)  # relido dentro do lock
+                if spec.status is StatusSpec.APROVADA and modo == "automatica" and not self._sistema_aberto(spec):
+                    await self._mergear(spec)
+                elif spec.status is StatusSpec.AGUARDANDO_POLITICA or (
+                    spec.status is StatusSpec.AGUARDANDO_DONO and modo == "host"
+                ):
+                    await self._seguir_o_host(spec)
+
+    def _no_status(self, spec_id: str, esperado: StatusSpec) -> Spec:
+        """A spec relida dentro do lock: uma decisão repetida ou concorrente chega aqui depois da primeira."""
+        spec = self.store.obter_spec(spec_id)
+        if spec.status is not esperado:
+            raise TransicaoInvalida(f"{spec_id} já não está em {esperado.value} (status {spec.status.value})")
+        return spec
+
+    def _sistema_aberto(self, spec: Spec) -> bool:
+        return any(t.sistema and t.status is not StatusTarefa.DONE for t in self.store.listar_tarefas(spec.id))
+
+    async def _seguir_o_host(self, spec: Spec) -> None:
+        """O PR já está nas mãos do host: mergeado lá, conclui; fechado sem merge, arquiva."""
+        try:
+            estado = await self.host.estado(spec.pr)
+        except HostErro as exc:
+            self._avisar(spec.supervisor, spec, f"Não consegui consultar o PR da {spec.id}: {exc}")
             return
-        for spec in self.store.listar_specs():
-            if spec.status is not StatusSpec.AGUARDANDO_DONO:
-                continue
-            async with self._locks[spec.id]:
-                try:
-                    estado = await self.host.estado(spec.pr)
-                except HostErro as exc:
-                    self._avisar(spec.supervisor, spec, f"Não consegui consultar o PR da {spec.id}: {exc}")
-                    continue
-                if estado == "mergeado":
-                    base = self.store.carregar_fabrica().branch_base
-                    await self._concluir_merge(spec, await self._entrega(spec, base))
-                elif estado == "fechado":
-                    spec = self._mudar(replace(spec, pr=replace(spec.pr, status="fechado")), StatusSpec.ARQUIVADA)
-                    await self.worktrees.remover_spec(spec.id)
-                    self._avisar(spec.supervisor, spec, f"O dono fechou o PR da {spec.id} sem merge; spec arquivada.")
+        if estado == "mergeado":
+            await self._concluir_merge(spec, await self._entrega(spec, self.store.carregar_fabrica().branch_base))
+        elif estado == "fechado":
+            spec = self._mudar(replace(spec, pr=replace(spec.pr, status="fechado")), StatusSpec.ARQUIVADA)
+            await self.worktrees.remover_spec(spec.id)
+            self._avisar(spec.supervisor, spec, f"O PR da {spec.id} foi fechado sem merge no host; spec arquivada.")
 
     def _mudar(self, spec: Spec, novo: StatusSpec) -> Spec:
         validar_transicao_spec(spec.status, novo)
@@ -266,7 +284,7 @@ class FluxoDeSpec:
         """Aprovado: abre o PR. Reprovado: cada motivo vira uma tarefa e a spec volta a em_andamento. Devolve os ids
         das tarefas criadas."""
         async with self._locks[spec_id]:
-            spec = self.store.obter_spec(spec_id)
+            spec = self._no_status(spec_id, StatusSpec.EM_QA)
             if aprovado:
                 await self._abrir_pr(spec)
                 return []
@@ -340,6 +358,8 @@ class FluxoDeSpec:
             self._avisar(spec.supervisor, spec, f"Não consegui comentar na issue {spec.issue}: {exc}")
 
     async def _mergear(self, spec: Spec) -> None:
+        """Atualiza, sincroniza se a base andou e mergeia. Erro do git ou do host deixa a spec como estava e avisa;
+        o watchdog tenta de novo (`verificar_host`)."""
         base = self.store.carregar_fabrica().branch_base
         try:
             await self.integracao.atualizar_base(base)
@@ -347,13 +367,21 @@ class FluxoDeSpec:
                 if not await self._sincronizar(spec) or not await self._gate_de_merge(spec):
                     return
                 await self.worktrees.publicar(spec.id)
-        except GitErro as exc:
-            self._avisar(spec.supervisor, spec, f"Não consegui atualizar a {spec.id} antes do merge: {exc}")
+            entrega = await self._entrega(spec, base)
+            mergeado = await self.host.merge(spec.pr)
+        except (GitErro, HostErro, OSError) as exc:
+            self._avisar(
+                spec.supervisor, spec, f"O merge da {spec.id} falhou ({exc}); tento de novo em alguns minutos."
+            )
             return
-        entrega = await self._entrega(spec, base)
-        if not await self.host.merge(spec.pr):
+        if not mergeado:
             spec = self._mudar(spec, StatusSpec.AGUARDANDO_POLITICA)
-            self._avisar(spec.supervisor, spec, f"PR da {spec.id} aprovado, mas uma política do host impediu o merge.")
+            self._avisar(
+                spec.supervisor,
+                spec,
+                f"PR da {spec.id} aprovado, mas uma política do host impediu o merge. Quando ele for mergeado no "
+                "host, a fábrica conclui a spec.",
+            )
             return
         await self._concluir_merge(spec, entrega)
 

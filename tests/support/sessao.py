@@ -28,13 +28,14 @@ def sessao_spec(pasta: Path, *, retomar_id: str | None = None, negar_comandos: t
     )
 
 
-def cli_falso(pasta: Path, linhas: list[dict[str, object]]) -> str:
+def cli_falso(pasta: Path, linhas: list[dict[str, object]], antes: str = "") -> str:
     """Executável que imprime `linhas` como NDJSON e sai: um provedor que responde sempre igual.
 
+    `antes`: código Python rodado antes de imprimir (ex.: gravar o argv, escrever no stderr).
     Devolve o caminho do script, para passar como `binario` ao adaptador.
     """
     script = pasta / "cli_falso.py"
-    corpo = "\n".join(f"print({json.dumps(json.dumps(linha))}, flush=True)" for linha in linhas)
+    corpo = antes + "\n" + "\n".join(f"print({json.dumps(json.dumps(linha))}, flush=True)" for linha in linhas)
     script.write_text(f"#!{sys.executable}\n{corpo}\n")
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     return str(script)

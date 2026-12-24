@@ -24,6 +24,7 @@ from dark_factory.domain.models import (
 from dark_factory.domain.states import TransicaoInvalida
 from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao, Verificador
 from dark_factory.git_svc.worktrees import GitErro, Worktrees
+from dark_factory.host_svc.base import IssueInvalida, numero_de_issue
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.orchestrator.ociosidade import protegidas, tem_tarefa_aberta
 from dark_factory.prompting.compose import habilidades_embutidas
@@ -211,6 +212,10 @@ class FerramentasFabrica:
     ) -> str:
         if ch.superior and not self.admin.subordinados(ch.uuid):
             raise Recusa("Só o Supervisor ou quem tem subordinados cria specs.")
+        try:
+            numero = numero_de_issue(issue)
+        except IssueInvalida as exc:
+            raise Recusa(str(exc)) from exc
         spec_id = self.store.proximo_id_spec()
         corpo = f"## Demanda\n{demanda}\n\n## Objetivo\n{objetivo}\n\n## Definição de pronto\n{definicao_de_pronto}\n"
         fabrica = self.store.carregar_fabrica()
@@ -223,7 +228,7 @@ class FerramentasFabrica:
             criada_em=agora(),
             pasta=FactoryStore.pasta_para_spec(spec_id, titulo),
             corpo=corpo,
-            issue=(issue or "").lstrip("#") or None,
+            issue=numero,
         )
         self.store.salvar_spec(spec)
         self.store.commit(f"{spec_id}: cria spec '{titulo}'")
@@ -697,7 +702,10 @@ class FerramentasFabrica:
         if decisao not in ("aprovar", "pedir_mudancas"):
             raise Recusa("decisao deve ser 'aprovar' ou 'pedir_mudancas'.")
         self.eventos.publicar("revisao", spec=spec_id, decisao=decisao, revisor=ch.uuid, comentarios=comentarios)
-        await self.fluxo.apos_revisao_de_pr(spec_id, decisao == "aprovar", comentarios)
+        try:
+            await self.fluxo.apos_revisao_de_pr(spec_id, decisao == "aprovar", comentarios)
+        except TransicaoInvalida as exc:
+            raise Recusa(str(exc)) from exc
         return "Revisão registrada."
 
     # ---------- QA ----------
@@ -711,7 +719,10 @@ class FerramentasFabrica:
     async def qa_aprovar(self, ch: Persona, spec_id: str, observacao: str = "") -> str:
         self._spec_em_qa(ch, spec_id)
         self.eventos.publicar("qa", spec=spec_id, decisao="aprovar", qa=ch.uuid, observacao=observacao)
-        await self.fluxo.apos_qa(spec_id, True, [], ch.uuid)
+        try:
+            await self.fluxo.apos_qa(spec_id, True, [], ch.uuid)
+        except TransicaoInvalida as exc:
+            raise Recusa(str(exc)) from exc
         return "QA aprovado; o PR segue."
 
     async def qa_reprovar(self, ch: Persona, spec_id: str, motivos: list[str]) -> str:
@@ -720,7 +731,10 @@ class FerramentasFabrica:
         if not motivos:
             raise Recusa("Reprovar exige ao menos um motivo (um por problema).")
         self.eventos.publicar("qa", spec=spec_id, decisao="reprovar", qa=ch.uuid, motivos=motivos)
-        criadas = await self.fluxo.apos_qa(spec_id, False, motivos, ch.uuid)
+        try:
+            criadas = await self.fluxo.apos_qa(spec_id, False, motivos, ch.uuid)
+        except TransicaoInvalida as exc:
+            raise Recusa(str(exc)) from exc
         return f"QA reprovado; tarefas de correção: {', '.join(criadas) or '—'}."
 
 

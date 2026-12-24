@@ -3,6 +3,7 @@ subir sem sandbox."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -18,6 +19,12 @@ from dark_factory.quality.gates import Gates
 from dark_factory.store.factory_store import FactoryStore
 
 sem_sandbox = verificar_sandbox_disponivel()
+
+
+@pytest.mark.skipif(not os.environ.get("CI"), reason="só no CI, que instala o sandbox")
+def test_no_ci_o_sandbox_esta_disponivel() -> None:
+    """Sem isto, o teste do sandbox de verdade seria pulado em silêncio e um sandbox quebrado passaria."""
+    assert sem_sandbox is None
 
 
 @pytest.mark.skipif(sem_sandbox is not None, reason=f"sandbox do sistema indisponível: {sem_sandbox}")

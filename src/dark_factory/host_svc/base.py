@@ -39,6 +39,20 @@ PADROES_DE_ISSUE = (
 )
 
 
+class IssueInvalida(ValueError):
+    pass
+
+
+def numero_de_issue(valor: str | None) -> str | None:
+    """'#12', '12' ou vazio; qualquer outra coisa é recusada (o número vai para o corpo do PR e para o gh/az)."""
+    numero = (valor or "").strip().lstrip("#")
+    if not numero:
+        return None
+    if not re.fullmatch(r"\d{1,9}", numero):
+        raise IssueInvalida(f"issue '{valor}' inválida: passe só o número, como 12 ou #12")
+    return numero
+
+
 def issue_citada(texto: str) -> str | None:
     """Número da primeira issue citada no texto: URL de issue do GitHub, de work item do Azure DevOps, AB#N ou #N."""
     for padrao in PADROES_DE_ISSUE:

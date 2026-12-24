@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from dark_factory.domain.models import Mensagem
+from dataclasses import dataclass, field
+
+from dark_factory.domain.models import Mensagem, PullRequest
+from dark_factory.host_svc.base import HostErro, HostPR, Issue, PedidoPR
 
 
 class CorreioMemoria:
@@ -38,3 +41,51 @@ class FluxoNulo:
 
     async def verificar_host(self) -> None:
         return None
+
+
+@dataclass
+class HostFalso:
+    """Host de PR em memória: issues conhecidas, PRs e comentários registrados, e um erro opcional ao consultar o
+    estado do PR. O resto (abrir, revisar, merge) vai para o host real, que mexe no git de verdade."""
+
+    real: HostPR | None = None
+    issues: dict[str, Issue] = field(default_factory=dict)
+    erro_estado: HostErro | None = None
+    estado_fixo: str | None = None
+    erros_de_merge: list[HostErro] = field(default_factory=list)
+    """Cada merge consome o primeiro erro da lista, se houver; vazia, o merge vai para o host real."""
+    merge_bloqueado: bool = False
+    pedidos: list[PedidoPR] = field(default_factory=list)
+    comentarios: list[tuple[str, str]] = field(default_factory=list)
+    nome: str = "falso"
+
+    def _host(self) -> HostPR:
+        assert self.real is not None, "HostFalso sem host real para delegar"
+        return self.real
+
+    async def ler_issue(self, numero: str) -> Issue:
+        if numero not in self.issues:
+            raise HostErro(f"issue {numero} não existe")
+        return self.issues[numero]
+
+    async def comentar_issue(self, numero: str, texto: str) -> None:
+        self.comentarios.append((numero, texto))
+
+    async def abrir_pr(self, pedido: PedidoPR) -> PullRequest:
+        self.pedidos.append(pedido)
+        return await self._host().abrir_pr(pedido)
+
+    async def registrar_revisao(self, pr: PullRequest, aprovado: bool, comentarios: str) -> None:
+        await self._host().registrar_revisao(pr, aprovado, comentarios)
+
+    async def merge(self, pr: PullRequest) -> bool:
+        if self.erros_de_merge:
+            raise self.erros_de_merge.pop(0)
+        if self.merge_bloqueado:
+            return False
+        return await self._host().merge(pr)
+
+    async def estado(self, pr: PullRequest) -> str:
+        if self.erro_estado is not None:
+            raise self.erro_estado
+        return self.estado_fixo or await self._host().estado(pr)

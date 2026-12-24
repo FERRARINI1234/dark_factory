@@ -89,6 +89,8 @@ class Gate:
     timeout_s: int = 600
     integracao: bool = True
     merge: bool = True
+    ambiente: tuple[str, ...] = ()
+    """Variáveis de ambiente a mais que o gate recebe (o resto do ambiente da fábrica, com tokens, fica de fora)."""
 
 
 NEGAR_PADRAO = ("dark-factory", "sudo", "git push", "git rebase", "git worktree")

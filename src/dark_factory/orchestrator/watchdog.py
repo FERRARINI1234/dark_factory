@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
+import logging
 from datetime import datetime
 
 from dark_factory.mcp_server.tools import FluxoSpec
 from dark_factory.orchestrator.ociosidade import Ociosidade
 from dark_factory.orchestrator.supervisor import SupervisorSessoes
+
+log = logging.getLogger(__name__)
 
 
 async def vigiar_turnos(
@@ -16,16 +18,19 @@ async def vigiar_turnos(
     while True:
         await asyncio.sleep(intervalo_s)
         agora = datetime.now().astimezone()
-        with contextlib.suppress(Exception):
+        try:
             await supervisor.verificar_turnos(agora)
-        if ociosidade is not None:
-            with contextlib.suppress(Exception):
+            if ociosidade is not None:
                 ociosidade.verificar(agora)
+        except Exception:  # o watchdog não pode morrer; o erro fica no log do serve
+            log.exception("watchdog dos turnos")
 
 
 async def vigiar_host(fluxo: FluxoSpec, intervalo_s: float = 120.0) -> None:
-    """Modo de aprovação `host`: de tempos em tempos, confere se o dono mergeou ou fechou o PR no host."""
+    """De tempos em tempos, segue com as specs que esperam o host (veja `FluxoDeSpec.verificar_host`)."""
     while True:
         await asyncio.sleep(intervalo_s)
-        with contextlib.suppress(Exception):
+        try:
             await fluxo.verificar_host()
+        except Exception:  # o watchdog não pode morrer; o erro fica no log do serve
+            log.exception("watchdog do host")

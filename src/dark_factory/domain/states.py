@@ -37,7 +37,7 @@ _SPEC: dict[StatusSpec, frozenset[StatusSpec]] = {
             StatusSpec.ARQUIVADA,
         }
     ),
-    StatusSpec.AGUARDANDO_POLITICA: frozenset({StatusSpec.MERGEADA}),
+    StatusSpec.AGUARDANDO_POLITICA: frozenset({StatusSpec.MERGEADA, StatusSpec.ARQUIVADA}),
     StatusSpec.MERGEADA: frozenset({StatusSpec.ARQUIVADA}),
     StatusSpec.ARQUIVADA: frozenset(),
 }

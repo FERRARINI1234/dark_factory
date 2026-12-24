@@ -14,7 +14,7 @@ from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
 from dark_factory.host_svc import escolher_host
-from dark_factory.host_svc.base import HostErro
+from dark_factory.host_svc.base import HostErro, IssueInvalida, numero_de_issue
 from dark_factory.mcp_server.server import CABECALHO_TOKEN
 from dark_factory.mcp_server.tools import Recusa
 from dark_factory.orchestrator.orcamento import OrcamentoInvalido
@@ -249,7 +249,10 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         """Registra uma demanda de desenvolvimento; o Supervisor recebe e transforma em spec. Com `issue` (número
         da issue do GitHub ou do work item do Azure DevOps), o texto dela entra na demanda e o PR a fecha."""
         autorizar(ctx)
-        numero = (issue or "").lstrip("#") or None
+        try:
+            numero = numero_de_issue(issue)
+        except IssueInvalida as exc:
+            return str(exc)
         aviso = ""
         if numero:
             try:

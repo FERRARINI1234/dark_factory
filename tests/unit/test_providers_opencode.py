@@ -6,6 +6,8 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.base import AdapterEvent
 from dark_factory.providers.opencode import OpenCodeAdapter, traduzir
@@ -42,7 +44,8 @@ def test_turno_retomado_continua_na_mesma_sessao_e_o_custo_recomeca() -> None:
     assert len(fins) == 2
     assert fins[0].dados["sessao_id"] == fins[1].dados["sessao_id"]
     assert fins[0].custo_usd is not None and fins[1].custo_usd is not None
-    assert fins[1].custo_usd < fins[0].custo_usd
+    assert fins[0].custo_usd == pytest.approx(0.00026695 + 0.000247455)  # os dois passos do 1º turno
+    assert fins[1].custo_usd == pytest.approx(0.00020171)  # o 2º turno recomeça do zero
     assert any("bloqueado" in str(e.dados.get("texto")) for e in eventos if e.tipo == "texto")
 
 
@@ -56,7 +59,7 @@ def test_retomada_usa_session_e_nunca_pede_permissao(tmp_path: Path) -> None:
     a = OpenCodeAdapter()
     a._sessao_id = "ses_1"
     args = a.argumentos(sessao_spec(tmp_path), "oi")
-    assert args[-3:] == ["--session", "ses_1", "oi"] and "--dangerously-skip-permissions" in args
+    assert args[-4:] == ["--session", "ses_1", "--", "oi"] and "--dangerously-skip-permissions" in args
 
 
 def test_configuracao_da_sessao_traz_contexto_mcp_e_comandos_negados(tmp_path: Path) -> None:

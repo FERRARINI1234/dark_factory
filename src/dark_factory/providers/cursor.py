@@ -96,7 +96,7 @@ class CursorAdapter(AdaptadorPorTurno):
             args += ["--sandbox", "enabled"]
         if self._sessao_id:
             args += ["--resume", self._sessao_id]
-        return [*args, mensagem]
+        return [*args, "--", mensagem]  # sem o --, uma mensagem que começa com - vira opção
 
     def traduzir_evento(self, bruto: dict[str, Any]) -> list[AdapterEvent]:
         return traduzir(bruto)

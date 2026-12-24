@@ -9,6 +9,14 @@ versão commitada: uma persona não consegue afrouxar o próprio isolamento.
 | `regras` (padrão) | As ferramentas de arquivo do agente ficam presas: leem e escrevem só na pasta da persona. |
 | `sandbox` | Tudo do nível `regras`, mais o sandbox do sistema nos comandos de shell e no gate. |
 
+## O ambiente do gate
+
+Em qualquer nível, o gate roda código escrito pelas personas, então não recebe o ambiente da fábrica. Ele herda só
+o que uma suíte de testes costuma precisar: `PATH`, `HOME`, `LANG` e `LC_*`, `TMPDIR`, `XDG_*`, `CI` e os
+caminhos de ferramentas (uv, pip, Node, Go, Rust, Java). Tokens (`GH_TOKEN`, o PAT do Azure DevOps, as URLs de
+notificação, chaves de LLM) ficam de fora, para um teste que imprime o ambiente não os levar ao log que volta para
+a persona. O que a suíte do alvo precisar a mais vai em `gates.ambiente` no `FACTORY.md`.
+
 ## A fronteira
 
 Ela é calculada num só lugar (`src/dark_factory/isolamento.py`) e vale para todos os provedores.

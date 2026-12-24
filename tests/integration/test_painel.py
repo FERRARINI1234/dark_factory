@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import subprocess
+import socket
 from pathlib import Path
 from typing import Any
 
@@ -11,12 +11,12 @@ import pytest
 from fastapi import FastAPI
 from typer.testing import CliRunner
 
-from dark_factory.admin import quickstart as qs
 from dark_factory.admin.painel import criar_app_painel, resumo_do_conjunto, tabela
 from dark_factory.cli import app
 from dark_factory.domain.models import Spec, StatusSpec
 from dark_factory.orchestrator.processos import RegistroServe
 from dark_factory.store.factory_store import FactoryStore, agora
+from tests.support.projetos import fabrica_quickstart
 from tests.support.servidor import servidor_no_ar
 
 
@@ -27,11 +27,14 @@ def serves_falsos(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _fabrica(tmp_path: Path, nome: str) -> FactoryStore:
-    repo = tmp_path / f"alvo-{nome.lower()}"
-    repo.mkdir()
-    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "inicio"]):
-        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True)
-    return await qs.executar(qs.Plano(repo=str(repo), nome=nome, pasta=tmp_path / f"fab-{nome.lower()}"))
+    return await fabrica_quickstart(tmp_path, nome)
+
+
+def _porta_fechada() -> int:
+    """Uma porta que o sistema acabou de liberar: ninguém escuta nela."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
 
 
 def _spec(store: FactoryStore, titulo: str, status: StatusSpec, **campos: Any) -> str:
@@ -84,8 +87,26 @@ async def test_duas_no_ar_e_uma_fora_com_o_total_somado(tmp_path: Path) -> None:
 
 async def test_serve_registrado_que_nao_responde_aparece_sem_resposta(tmp_path: Path) -> None:
     alfa = await _fabrica(tmp_path, "Alfa")
-    RegistroServe(alfa.runtime).registrar(9)  # porta sem ninguém
+    RegistroServe(alfa.runtime).registrar(_porta_fechada())
     conjunto = await asyncio.to_thread(resumo_do_conjunto, [alfa])
+    assert conjunto["fabricas"][0]["situacao"] == "sem resposta"
+
+
+async def test_serve_que_nao_responde_no_prazo_aparece_sem_resposta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alfa = await _fabrica(tmp_path, "Alfa")
+    lento = FastAPI()
+
+    @lento.get("/api/fabrica")
+    async def demora() -> dict[str, Any]:
+        await asyncio.sleep(1)
+        return {}
+
+    monkeypatch.setattr("dark_factory.admin.painel.PRAZO_S", 0.1)
+    async with servidor_no_ar(lento) as url:
+        RegistroServe(alfa.runtime).registrar(int(url.rsplit(":", 1)[1]))
+        conjunto = await asyncio.to_thread(resumo_do_conjunto, [alfa])
     assert conjunto["fabricas"][0]["situacao"] == "sem resposta"
 
 

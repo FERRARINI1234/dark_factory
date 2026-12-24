@@ -266,11 +266,23 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
         raise typer.Exit(1)
     if orfas := encerrar_sessoes_orfas(store.runtime):
         typer.echo(f"Encerradas {len(orfas)} sessões que sobraram de um serve anterior.")
+    nivel = Nivel(store.carregar_fabrica_commitada().isolamento)
     try:
-        exigir(Nivel(store.carregar_fabrica_commitada().isolamento))
+        exigir(nivel)
     except IsolamentoIndisponivel as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
+    if rebaixadas := [
+        f"{p.nome} ({p.provedor.value})"
+        for p in store.listar_personas()
+        if p.ativo and nivel_efetivo(nivel, p.provedor.value) is not nivel
+    ]:
+        typer.secho(
+            f"Atenção: {', '.join(rebaixadas)} rodam no nível 'regras', não em '{nivel.value}': o provedor não tem "
+            "sandbox próprio, e um comando de shell permitido ainda lê fora da pasta. Veja docs/ISOLATION.md.",
+            fg="yellow",
+            err=True,
+        )
     if (store.raiz / "repo" / "HEAD").exists() and (movidos := asyncio.run(Worktrees(store.raiz).migrar_layout())):
         typer.echo(f"{movidos} worktree(s) movidos para o layout por persona (worktrees/<persona>/<spec>).")
     orq = Orquestrador.montar(

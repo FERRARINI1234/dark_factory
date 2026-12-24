@@ -125,7 +125,8 @@ class Agendador:
                 return
             if not self.store.obter_persona(uuid).ativo or self.supervisor.travada(uuid):
                 return
-            urgente = any(m.urgente for m in pendentes)
+            # mensagem retida pelo orçamento não conta: ela não vai ser entregue agora
+            urgente = any(m.urgente and not self._retida(m) for m in pendentes)
             if self.supervisor.ocupada(uuid) and not urgente:
                 return
             paralelismo = self.store.carregar_fabrica().paralelismo_max
@@ -142,13 +143,16 @@ class Agendador:
         self.eventos.publicar("turno", persona=uuid, mensagens=len(pendentes))
         await self.supervisor.enviar(uuid, texto, urgente=urgente)
 
+    def _retida(self, m: Mensagem) -> bool:
+        return self.orcamento is not None and self.orcamento.bloqueada(m.spec)
+
     def _sem_as_retidas(self, pendentes: list[Mensagem]) -> list[Mensagem]:
         """Guarda as mensagens de specs bloqueadas pelo orçamento e devolve as demais."""
         if self.orcamento is None:
             return pendentes
         livres = []
         for m in pendentes:
-            if self.orcamento.bloqueada(m.spec):
+            if self._retida(m):
                 self.orcamento.reter(m)
             else:
                 livres.append(m)
