@@ -185,3 +185,39 @@ ol.linha small{display:block;color:var(--mut)}
 .q-nota{font-size:12px;margin-top:14px}
 @media (max-width:900px){.q-grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.q-grade{grid-template-columns:minmax(0,1fr)}}
+
+/* lineage */
+a.btn{text-decoration:none;display:inline-block}
+.l-trilha{margin-bottom:6px}.l-trilha a{color:var(--blue);text-decoration:none}
+.l-aviso{margin:12px 0;padding:10px 14px;border:1px solid #5a4520;border-radius:8px;color:var(--amber);background:#1f1a12}
+.l-numeros{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:16px 0}
+.l-numeros div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.l-numeros small{display:block;color:var(--mut);font-size:12px}.l-numeros b{display:block;font-size:22px;margin:2px 0}
+.l-numeros span{color:var(--mut);font-size:12px}
+.l-sec{margin-bottom:16px}.l-sec h2 small{font-weight:400;font-size:12px;margin-left:8px}
+.l-caminho{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.l-caminho>i{color:var(--mut);font-style:normal}
+.l-etapa{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--panel2);min-width:110px}
+.l-etapa b{display:block;font-size:13px}.l-etapa small{display:block;color:var(--mut);font-size:12px}
+.l-etapa span{font-size:12px;color:var(--mut)}.l-etapa.alerta{border-color:#5a4520}.l-etapa.alerta span{color:var(--amber)}
+.l-legenda{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mut);margin-bottom:10px}
+.l-legenda span{display:flex;align-items:center;gap:6px}.l-legenda .l-marca{position:static;transform:none}
+.l-raia{display:grid;grid-template-columns:minmax(180px,260px) 1fr;gap:14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.l-rotulo{font-size:13px}.l-rotulo small{display:block;color:var(--mut);font-size:12px}
+.l-trilho{position:relative;height:26px}
+.l-barra{position:absolute;top:11px;height:4px;border-radius:4px;background:var(--line)}
+.l-marca{position:absolute;top:13px;width:12px;height:12px;transform:translate(-50%,-50%);border:0;padding:0;cursor:pointer;background:var(--mut);border-radius:50%;display:inline-block}
+.l-marca:focus-visible{outline:2px solid var(--txt);outline-offset:2px}
+.m-criada,.m-iniciada{background:var(--panel);border:2px solid var(--mut)}
+.m-tentativa{border-radius:2px;background:transparent;border:2px solid var(--blue)}
+.m-commit{border-radius:2px;background:var(--blue)}
+.m-gate_ok{background:var(--green)}.m-gate_falhou{background:var(--red)}.m-gate_abortado{background:var(--mut)}
+.m-devolvida{border-radius:2px;background:var(--amber);width:10px;height:10px;transform:translate(-50%,-50%) rotate(45deg)}
+.m-bloqueada,.m-travada{background:var(--violet)}
+.l-commit{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.l-commit code{color:var(--blue)}.l-commit a{text-decoration:none}
+.l-commit small{flex-basis:100%;color:var(--mut);font-size:12px;padding-left:2px}
+.l-commit.sub{opacity:.6}.l-commit.sub code{color:var(--mut);text-decoration:line-through}
+.l-msg{background:none;border:0;color:var(--txt);font:inherit;cursor:pointer;padding:0;text-align:left}
+.l-msg:hover{text-decoration:underline}
+.tag.ok{color:var(--green);border-color:#1f4a35}.tag.sub{color:var(--amber);border-color:#5a4520}
+@media (max-width:700px){.l-raia{grid-template-columns:1fr}}

@@ -20,6 +20,7 @@ from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.linha_do_tempo import LinhaDoTempo, descrever, spans_da_spec
 
 SINCRONIZACAO = "sincronizacao"
+SQUASH = "squash na integração"
 AVISO_ANTIGA = "commits não registrados para specs anteriores à 0.6.0"
 MARCAS_DE_TAREFA = {"criada": "criada", "iniciada": "iniciada", "devolvida": "devolvida", "bloqueada": "bloqueada"}
 
@@ -79,7 +80,7 @@ def ler_lineage(store: FactoryStore, spec_id: str, agora: datetime) -> dict[str,
 
 def _commits(e: EntradaLineage) -> tuple[list[dict[str, Any]], str | None]:
     """Cada sha visto, uma vez, com a situação: `vigente` (no último retrato da integração), `pendente` (tentativa
-    ainda em revisão) ou `substituido`, com o motivo."""
+    ainda em revisão) ou `substituido`, com o motivo (tentativa devolvida ou reescrito na sincronização)."""
     vistos: dict[str, dict[str, Any]] = {}
     vigentes: set[str] = set()
     ultima_tentativa: dict[str, str] = {}
@@ -100,7 +101,7 @@ def _commits(e: EntradaLineage) -> tuple[list[dict[str, Any]], str | None]:
                 ultima_tentativa[ev.get("tarefa") or c.get("tarefa")] = c["sha"]
         elif acao == "integrado":
             if (tentativa := ultima_tentativa.pop(str(ev.get("tarefa")), None)) is not None:
-                motivos[tentativa] = "squash na integração"
+                motivos[tentativa] = SQUASH
             vigentes |= {c["sha"] for c in lista}
         elif acao in ("sincronizado", "mergeado"):
             novos = {c["sha"] for c in lista}
@@ -109,7 +110,9 @@ def _commits(e: EntradaLineage) -> tuple[list[dict[str, Any]], str | None]:
             vigentes = novos
             merge_sha = ev.get("merge_sha") or merge_sha
     pendentes = set(ultima_tentativa.values())
-    return [_commit(c, vigentes, pendentes, motivos, e.spec.pr.url) for c in vistos.values()], merge_sha
+    # a tentativa que virou o squash já aparece como marca na tarefa; na lista, só poluiria ao lado do commit dela
+    visiveis = (c for sha, c in vistos.items() if motivos.get(sha) != SQUASH)
+    return [_commit(c, vigentes, pendentes, motivos, e.spec.pr.url) for c in visiveis], merge_sha
 
 
 def _commit(

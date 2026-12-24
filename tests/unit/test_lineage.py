@@ -64,8 +64,8 @@ def montar(eventos: list[dict[str, Any]], tarefas: list[Tarefa] | None = None, *
 
 
 def test_devolucao_entre_tentativas_e_marcas_na_ordem() -> None:
-    """L2: criada → tentativa → devolvida → tentativa → commit integrado; a 1ª tentativa foi devolvida e a 2ª
-    virou o squash: as duas aparecem como substituídas, com o motivo."""
+    """L2: criada → tentativa → devolvida → tentativa → commit integrado. A 1ª tentativa foi devolvida e fica na
+    lista como substituída; a 2ª virou o squash e aparece só como marca na tarefa."""
     eventos = [
         ev_tarefa(0, "T-01", "criada", "todo"),
         ev_commit(30, "tentativa", [c("aaa1111", "T-01")], tarefa="T-01"),
@@ -80,12 +80,9 @@ def test_devolucao_entre_tentativas_e_marcas_na_ordem() -> None:
     assert t["resumo"] == "1 commit(s) · devolvida 1x"
     assert d["numeros"]["devolucoes"] == {"total": 1, "tarefas": ["T-01"]}
     situacao = {x["sha"]: (x["situacao"], x["motivo"]) for x in d["commits"]}
-    assert situacao == {
-        "aaa1111": ("substituido", "tentativa devolvida"),
-        "bbb2222": ("substituido", "squash na integração"),
-        "ccc3333": ("vigente", None),
-    }
-    assert d["numeros"]["commits"] == {"vigentes": 1, "substituidos": 2, "adicionadas": 10, "removidas": 2}
+    assert situacao == {"aaa1111": ("substituido", "tentativa devolvida"), "ccc3333": ("vigente", None)}
+    assert d["numeros"]["commits"] == {"vigentes": 1, "substituidos": 1, "adicionadas": 10, "removidas": 2}
+    assert [m["sha"] for m in t["marcas"] if m["tipo"] == "tentativa"] == ["aaa1111", "bbb2222"]
 
 
 def test_gate_que_falhou_e_gate_interrompido() -> None:

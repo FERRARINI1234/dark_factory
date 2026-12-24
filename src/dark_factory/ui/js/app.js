@@ -1,6 +1,7 @@
 // dark_factory UI — telas do mock validado, com dados de /api e eventos ao vivo de /api/events.
 import { telaCerebro } from "./cerebro.js";
 import { telaMetricas } from "./metricas.js";
+import { telaLineage } from "./lineage.js";
 import { telaQuadro } from "./quadro.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -70,14 +71,16 @@ const telas = {
     };
   },
 
-  async specs() {
+  async specs(arg, sub) {
+    if (arg && sub === "lineage") return telaLineage({ app, api, esc, estado, specId: decodeURIComponent(arg) });
     const specs = await api("/specs");
     if (!specs.length) {
       app.innerHTML = `<h1>Specs</h1><div class="vazio">Nenhuma spec ainda. Mande uma demanda: o Supervisor transforma em spec e tarefas.</div>`;
       return;
     }
     app.innerHTML = `<h1>Specs</h1>` + specs.map((s) => `<div class="card" style="margin-bottom:14px">
-      <h3>${esc(s.id)} · ${esc(s.titulo)} <button class="btn" data-linha="${esc(s.id)}">Linha do tempo</button></h3>
+      <h3>${esc(s.id)} · ${esc(s.titulo)} <button class="btn" data-linha="${esc(s.id)}">Linha do tempo</button>
+        <a class="btn" href="#/specs/${encodeURIComponent(s.id)}/lineage">Lineage</a></h3>
       <div class="mut">status <b>${esc(s.status)}</b> · dono ${esc(nomeDe(s.dono))}${s.pr?.url ? ` · PR <code>${esc(s.pr.url)}</code> (${esc(s.pr.status)})` : ""}</div>
       ${s.bloqueada_orcamento ? `<div class="toolbar"><span class="st err">bloqueada pelo teto de gasto</span><button class="btn" data-liberar="${esc(s.id)}">Liberar mais US$</button></div>` : ""}
       ${s.status === "aguardando_dono" ? (estado.fabrica.aprovacao === "dono"
@@ -385,10 +388,10 @@ function abrirDemanda() {
 
 // ---------- roteamento e eventos ----------
 async function rotear() {
-  const [, rota = "fabrica", arg] = location.hash.split("/");
+  const [, rota = "fabrica", arg, sub] = location.hash.split("/");
   estado.aoEvento = null;
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.r === rota));
-  try { await (telas[rota] || telas.fabrica)(arg); }
+  try { await (telas[rota] || telas.fabrica)(arg, sub); }
   catch (e) { app.innerHTML = `<div class="vazio">Erro: ${esc(e.message)}</div>`; }
 }
 
@@ -411,7 +414,7 @@ function aoVivo() {
       redesenho = setTimeout(async () => { await recarregar(); rotear(); }, 400);
     }
   });
-  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao", "gate", "gate_inicio", "gate_abortado"].forEach(tratar);
+  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao", "gate", "gate_inicio", "gate_abortado", "commit", "revisao", "qa", "aprovacao"].forEach(tratar);
 }
 
 $("#bt-demanda").onclick = abrirDemanda;
