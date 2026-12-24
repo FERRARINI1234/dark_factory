@@ -93,6 +93,8 @@ async def editar_persona(orq: Orq, uuid_persona: str, d: DadosPersona) -> dict[s
         raise HTTPException(404, "persona não encontrada") from exc
     except (GestaoInvalida, AgenteNaoEncontrado, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
+    if d.ativo is False:
+        await orq.supervisor.encerrar(uuid_persona)  # desativada não segue trabalhando
     orq.eventos.publicar("persona", persona=uuid_persona, acao="editada")
     return _persona_api(orq, uuid_persona)
 

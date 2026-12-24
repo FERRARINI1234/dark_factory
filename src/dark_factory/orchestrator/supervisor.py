@@ -68,6 +68,7 @@ class SupervisorSessoes:
         eventos: EventBus,
         ao_ficar_ociosa: Callable[[str], None],
         avisar: Callable[[Mensagem], None] | None = None,
+        pausada: Callable[[], bool] = lambda: False,
     ) -> None:
         self.store = store
         self.criar_adaptador = criar_adaptador
@@ -77,6 +78,7 @@ class SupervisorSessoes:
         self.eventos = eventos
         self.ao_ficar_ociosa = ao_ficar_ociosa
         self.avisar = avisar
+        self.pausada = pausada
         self.sessoes: dict[str, Sessao] = {}
         self.estados = EstadoSessoes(store.runtime)
         self._retomadas: set[asyncio.Task[None]] = set()
@@ -230,12 +232,33 @@ class SupervisorSessoes:
         mensagem = (
             aviso if not estado.ultima_entrada else f"{aviso}\n\nSua última entrada foi:\n\n{estado.ultima_entrada}"
         )
+        if self.pausada():
+            self._adiar_retomada(uuid, mensagem)
+            return
         try:
             await self._iniciar(self.store.obter_persona(uuid), mensagem, retomar_id=estado.sessao_id)
         except Exception as exc:  # o provedor nem subiu: conta como mais uma queda
             self.eventos.publicar("trace", persona=uuid, evento="erro", dados={"stderr": repr(exc)})
             self.sessoes.pop(uuid, None)
             self._agendar_retomada(uuid, repr(exc))
+
+    def _adiar_retomada(self, uuid: str, mensagem: str) -> None:
+        """Fábrica pausada (ou no teto): não abre sessão, que gastaria. A retomada vira mensagem na caixa da
+        persona, e o agendador a acorda, retomando a mesma sessão, quando a fábrica voltar."""
+        self.marcar_para_retomar(uuid)
+        self.telemetria.personas[uuid].status = "ociosa"
+        self.eventos.publicar("persona", persona=uuid, status="ociosa", retomada="adiada pela pausa")
+        if self.avisar:
+            self.avisar(
+                Mensagem(
+                    id=str(uuid4()),
+                    de=REMETENTE,
+                    para=uuid,
+                    tipo=TipoMensagem.SISTEMA,
+                    texto=mensagem,
+                    criada_em=datetime.now().astimezone(),
+                )
+            )
 
     async def travar(self, uuid: str, motivo: str) -> None:
         """Encerra a sessão e deixa a persona travada até o dono retomá-la."""

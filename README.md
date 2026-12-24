@@ -29,6 +29,7 @@ Funciona com **Claude Code** e **Cursor**. Cada agente trabalha no próprio work
 - [Personas e agentes-base](#personas-e-agentes-base)
 - [A interface no navegador](#a-interface-no-navegador)
 - [Ferramentas das personas (MCP da fábrica)](#ferramentas-das-personas-mcp-da-fábrica)
+- [Gerenciar pelo seu Claude Code ou Cursor](#gerenciar-pelo-seu-claude-code-ou-cursor)
 - [Administrar conversando (MCP de administração)](#administrar-conversando-mcp-de-administração)
 - [Configuração da fábrica](#configuração-da-fábrica)
 - [Estrutura de uma fábrica](#estrutura-de-uma-fábrica)
@@ -75,7 +76,7 @@ O dark_factory monta essa organização com agentes de IA:
 | **Conhecimento da fábrica** | `adr/`, `notes/` e `knowledgebase/`, escritos pelas próprias personas. |
 | **UI no navegador** | Hierarquia ao vivo com a tarefa atual, o tempo, os tokens, o custo e o contexto de cada persona, kanban das specs e chat com qualquer persona. |
 | **Vários canais de demanda** | UI, terminal, arquivo, chat com o Supervisor e o seu próprio Claude Code via MCP. |
-| **Gestão por chat ou terminal** | Criar e editar personas e agentes-base pela CLI ou conversando com o Claude Code. |
+| **Gestão pela UI, pelo terminal ou conversando** | Criar, editar e desativar personas e agentes-base no navegador, na CLI ou pelo seu Claude Code ou Cursor, com skills e commands `/df-*` prontos (`dark-factory conectar`). |
 | **Freios** | Pausar e retomar a qualquer momento; o teto de gasto pausa a fábrica sozinho. |
 | **Gates determinísticos** | Um comando seu (ex.: `uv run pytest -q`) roda com o squash aplicado, antes de cada commit de tarefa, e de novo antes do merge. Falhou: nada entra, e a tarefa volta ao executor com a saída. |
 | **Base sempre atual** | Cada spec nasce da base recém-buscada e é rebaseada nela antes do PR e do merge. Conflito vira tarefa do Supervisor. |
@@ -163,6 +164,7 @@ cd dark_factory
 uv tool install .        # instala o comando dark-factory
 dark-factory init        # prepara ~/.dark_factory
 dark-factory doctor      # confere git, claude, cursor, gh e az
+dark-factory conectar claude   # opcional: skills, commands /df-* e MCP no seu Claude Code (ou: cursor)
 ```
 
 Se preferir não instalar, rode `uv sync` e use `uv run dark-factory ...`.
@@ -196,6 +198,14 @@ dark-factory serve --fabrica ~/fabricas/alfa
 # dark_factory · Alfa → http://127.0.0.1:7800
 dark-factory stop --fabrica ~/fabricas/alfa    # para o serve e encerra as sessões das personas
 ```
+
+`dark-factory status` mostra o panorama no terminal (equipe, specs em aberto, personas travadas e demandas
+esperando), mesmo com a fábrica fora do ar.
+
+**Desligar não perde nada.** Specs, tarefas, personas, memórias, ADRs e notas são `.md` commitados no git
+da fábrica, e o código fica nos worktrees e no repositório alvo. Ao subir de novo, quem tinha trabalho em
+aberto retoma a própria sessão com a lista do que estava pendente. Só se perde a resposta que o provedor
+estava escrevendo no momento do desligamento.
 
 Uma fábrica tem um `serve` por vez: um segundo é recusado. Se o `serve` cair sem encerrar as sessões
 (`kill -9`, queda da máquina), a próxima subida, ou o `stop`, encerra as que sobraram.
@@ -283,7 +293,7 @@ O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serv
 | **Fábrica** | Visão geral: custo total e specs em andamento. Pausar e retomar ficam no topo de todas as telas. |
 | **Specs** | Kanban das tarefas (todo, doing, block, done) de cada spec, com o status do PR |
 | **Execução** | A árvore hierárquica ao vivo: quem está trabalhando, em qual tarefa, há quanto tempo, tokens, custo e uso do contexto |
-| **Equipe** | Personas com função, chefe, provedor e modelo, skills e MCPs, e a memória de cada uma (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). A criação e a edição de personas ficam na CLI e no MCP de administração. |
+| **Equipe** | A hierarquia em árvore, com **+ Nova persona** e, em cada linha, **Editar** e **Desativar/Reativar**. O formulário sugere modelos conforme o provedor e oferece as skills e os MCPs do catálogo da fábrica. Clicar na persona mostra a memória dela (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
 | **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |
 | **Arquivos** | Navegação pelos `.md` da fábrica: specs, ADRs, notas, knowledgebase, memórias |
 | **Chat** | Clique numa persona para abrir o chat dela numa nova aba; a mensagem entra na sessão dela. Persona travada mostra o botão **Retomar persona** |
@@ -307,6 +317,31 @@ delega, integra e devolve, e só o responsável pela tarefa reporta a conclusão
 Quando uma regra impede uma ação, a persona recebe o motivo (por exemplo, "Diego não é seu subordinado
 direto") e corrige o rumo.
 
+## Gerenciar pelo seu Claude Code ou Cursor
+
+A pasta [`integracoes/`](integracoes/) traz o necessário para o seu Claude Code ou o seu Cursor gerenciarem a
+fábrica conversando:
+
+- **4 skills**, no formato `SKILL.md` que os dois clientes leem:
+  - `dark-factory-operar`: panorama, demandas, falar com personas, pausar e retomar;
+  - `dark-factory-equipe`: personas e agentes-base;
+  - `dark-factory-configurar`: instalar, criar fábrica, gate, sandbox e teto;
+  - `dark-factory-diagnosticar`: persona travada, gate falhando, conflitos.
+- **7 commands:** `/df-status`, `/df-demanda`, `/df-equipe`, `/df-falar`, `/df-pausar`, `/df-retomar` e
+  `/df-diagnostico`. Há uma versão para cada cliente: com frontmatter e `$ARGUMENTS` no Claude Code, e em
+  Markdown puro no Cursor.
+
+Um comando instala tudo e registra o MCP de administração:
+
+```bash
+dark-factory conectar claude            # skills e commands em ~/.claude, MCP no escopo de usuário
+dark-factory conectar cursor            # skills e commands em ~/.cursor, MCP em ~/.cursor/mcp.json
+dark-factory conectar claude --projeto . --porta 7801   # só neste projeto, fábrica em outra porta
+```
+
+Reinicie o cliente, suba a fábrica (`dark-factory serve`) e experimente `/df-status`. Se o MCP não estiver
+conectado ou a fábrica estiver fora do ar, as skills usam a CLI (`dark-factory status`, `demanda`...).
+
 ## Administrar conversando (MCP de administração)
 
 Gerencie fábricas, personas, agentes e demandas conversando com o seu Claude Code:
@@ -329,6 +364,7 @@ Ferramentas disponíveis:
 - Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
+- Acompanhamento: `admin_status`, `admin_ver_spec`, `admin_falar_com_persona`
 - Operação: `registrar_demanda`, `admin_pausar`, `admin_retomar`, `admin_retomar_persona`
 
 ## Configuração da fábrica
@@ -434,6 +470,9 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
 ## Limitações conhecidas
 
 - **Estado alpha:** a API, o formato dos arquivos e a CLI ainda podem mudar.
+- **Sistemas:** feito e testado no Linux (inclusive WSL). No macOS deve funcionar, porque o encerramento de
+  processos usa grupos POSIX, mas a limpeza de sessões órfãs e a conferência de processos leem `/proc` e
+  não rodam lá. No Windows, use o WSL.
 - **Sandbox parcial:** a lista de comandos negados bloqueia o que está nela, mas as personas ainda rodam com
   as permissões do seu usuário (podem ler e escrever fora do worktree, e um comando pode ser escrito de
   outra forma). Isolamento real, com container por sessão, é um próximo passo.
@@ -453,7 +492,9 @@ uv run ruff check src tests
 uv run mypy                      # strict
 ```
 
-O mesmo trio roda no GitHub Actions a cada push e PR (`.github/workflows/ci.yml`).
+O mesmo trio roda no GitHub Actions a cada push e PR (`.github/workflows/ci.yml`). Cada camada roda
+sozinha com `uv run pytest -m unit`, `-m integration` ou `-m e2e`. O [`tests/README.md`](tests/README.md)
+explica a organização da suíte, os helpers e como escrever um teste novo.
 
 Os testes E2E usam um `FakeAdapter` roteirizado, que também simula turnos pendurados e provedores que caem,
 e percorrem o fluxo inteiro contra repositórios git reais em pastas temporárias, sem gastar tokens. O de
@@ -473,10 +514,12 @@ src/dark_factory/
 ├── quality/       gates determinísticos
 ├── host_svc/      GitHub, Azure DevOps e local
 ├── telemetry/     traces, tokens e custo
-├── admin/         criação de fábricas, MCP de administração
+├── admin/         criação de fábricas, MCP de administração, panorama, conectar clientes
 ├── api/           REST + SSE
 ├── ui/            interface web (HTML, CSS e JS, sem build)
 └── cli.py         comando dark-factory
+
+integracoes/       skills e commands para o Claude Code e o Cursor (instalados por `dark-factory conectar`)
 ```
 
 Contribuições são bem-vindas: abra uma issue ou um PR.

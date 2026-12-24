@@ -1,6 +1,6 @@
 [project]
 name = "dark-factory"
-version = "0.2.1"
+version = "0.3.0"
 description = "Fábrica local de agentes de IA hierárquicos (Claude Code e Cursor) com estado em arquivos"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -47,10 +47,21 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/dark_factory"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"integracoes" = "dark_factory/integracoes"
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "unit: uma peça por vez, sem rede nem orquestrador (aplicado a tests/unit)",
+    "integration: peças reais juntas com o LLM trocado pelo FakeAdapter (aplicado a tests/integration)",
+    "e2e: o ciclo inteiro, da demanda ao merge (aplicado a tests/e2e)",
+    "posix: usa sinais e grupos de processo POSIX; pulado fora de sistemas POSIX",
+    "linux: lê /proc; pulado fora do Linux",
+]
 
 [tool.ruff]
 line-length = 120

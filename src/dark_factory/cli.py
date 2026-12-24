@@ -172,6 +172,37 @@ def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(
 
 
 @app.command()
+def status(
+    fabrica: OpcFabrica = None,
+    todas: Annotated[bool, typer.Option("--todas", help="Inclui specs já mergeadas.")] = False,
+    spec: Annotated[str | None, typer.Option(help="Mostra as tarefas de uma spec (ex.: SPEC-003).")] = None,
+) -> None:
+    """Panorama da fábrica: situação, equipe, specs em aberto e demandas. Funciona com a fábrica fora do ar."""
+    from dark_factory.admin.panorama import AoVivo, detalhe_spec, panorama
+    from dark_factory.orchestrator.processos import RegistroServe
+
+    store = _fabrica(fabrica)
+    if spec:
+        try:
+            typer.echo(detalhe_spec(store, spec.upper()))
+        except NaoEncontrado:
+            typer.secho(f"A spec {spec} não existe.", fg="red", err=True)
+            raise typer.Exit(1) from None
+        return
+    ao_vivo = None
+    if (ativo := RegistroServe(store.runtime).ativo()) is not None:
+        try:
+            r = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/fabrica", timeout=5).json()
+            personas = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/personas", timeout=5).json()
+            ao_vivo = AoVivo(
+                r["pausada"], r["motivo"], r["custo_total_usd"], {p["uuid"]: p["estado"] for p in personas}
+            )
+        except (httpx.HTTPError, KeyError, ValueError):
+            ao_vivo = None
+    typer.echo(panorama(store, ao_vivo, todas))
+
+
+@app.command()
 def stop(fabrica: OpcFabrica = None) -> None:
     """Para o serve desta fábrica (SIGTERM, com SIGKILL após 15 s) e encerra sessões que tenham sobrado."""
     from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas
@@ -448,6 +479,37 @@ def chat(
                 vistos = len(conversa)
                 if c.get(f"/api/personas/{uuid_p}").json()["estado"].get("status") == "ociosa" and conversa:
                     break
+
+
+@app.command()
+def conectar(
+    ferramenta: Annotated[str, typer.Argument(help="claude ou cursor.")],
+    projeto: Annotated[
+        Path | None, typer.Option(help="Instala skills e commands só neste projeto, em vez de no seu usuário.")
+    ] = None,
+    porta: Annotated[int | None, typer.Option(help="Porta do serve (padrão: a do registro).")] = None,
+    sem_mcp: Annotated[bool, typer.Option("--sem-mcp", help="Não registra o MCP de administração.")] = False,
+) -> None:
+    """Instala as skills e os commands /df-* no Claude Code ou no Cursor e registra o MCP de administração."""
+    from dark_factory.admin.conectar import FERRAMENTAS, instalar_arquivos, registrar_mcp_claude, registrar_mcp_cursor
+
+    if ferramenta not in FERRAMENTAS:
+        typer.secho("use: dark-factory conectar claude | cursor", fg="red", err=True)
+        raise typer.Exit(1)
+    alvo = FERRAMENTAS[ferramenta]
+    destino = (projeto.resolve() if projeto else Path.home()) / alvo.pasta_usuario
+    instalados = instalar_arquivos(ferramenta, destino)
+    typer.echo(f"{len(instalados)} skills e commands instalados em {destino}")
+    if not sem_mcp:
+        url = f"{_url_base(porta)}/admin/{token_admin()}"
+        if ferramenta == "cursor":
+            registrar_mcp_cursor(Path.home() / ".cursor" / "mcp.json", url)
+            typer.echo("MCP dark-factory-admin registrado em ~/.cursor/mcp.json")
+        elif shutil.which("claude") and registrar_mcp_claude(url):
+            typer.echo("MCP dark-factory-admin registrado no Claude Code (escopo de usuário)")
+        else:
+            typer.secho("Não consegui registrar o MCP; rode o comando de `dark-factory admin-token`.", fg="yellow")
+    typer.echo(f"Reinicie o {alvo.nome}. Experimente /df-status com a fábrica no ar (dark-factory serve).")
 
 
 @app.command("admin-token")

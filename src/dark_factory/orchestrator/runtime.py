@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from dark_factory.admin.panorama import AoVivo
 from dark_factory.domain.models import Persona
 from dark_factory.git_svc.integration import Integracao
 from dark_factory.git_svc.worktrees import Worktrees
@@ -62,6 +63,7 @@ class Orquestrador:
             eventos,
             lambda u: agendador_ref[0].ao_ficar_ociosa(u),
             mailbox.entregar,
+            lambda: freios.pausada or (freios.teto_usd is not None and telemetria.custo_total >= freios.teto_usd),
         )
         agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos)
         agendador_ref.append(agendador)
@@ -70,6 +72,10 @@ class Orquestrador:
         orq.intake = Intake(store, mailbox)
         orq.ferramentas = FerramentasFabrica(store, worktrees, integracao, mailbox, fluxo(orq), eventos)
         return orq
+
+    def ao_vivo(self) -> AoVivo:
+        """Estado que só existe com a fábrica no ar, para o panorama."""
+        return AoVivo(self.freios.pausada, self.freios.motivo, self.telemetria.custo_total, self.telemetria.foto())
 
     def pausar(self, motivo: str = "pausada pelo usuário") -> None:
         self.freios.pausar(motivo)

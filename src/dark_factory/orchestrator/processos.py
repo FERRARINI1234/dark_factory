@@ -49,14 +49,14 @@ class RegistroServe:
             s = ServeAtivo(int(dados["pid"]), int(dados["porta"]))
         except (OSError, ValueError, KeyError):
             return None
-        return s if vivo(s.pid) else None
+        return s if vivo(s.pid) and _e_um_serve(s.pid) else None
 
     def registrar(self, porta: int) -> None:
         self.arquivo.parent.mkdir(parents=True, exist_ok=True)
         self.arquivo.write_text(json.dumps({"pid": os.getpid(), "porta": porta}), encoding="utf-8")
 
     def remover(self) -> None:
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
             if json.loads(self.arquivo.read_text(encoding="utf-8")).get("pid") == os.getpid():
                 self.arquivo.unlink()
 
@@ -75,6 +75,16 @@ class RegistroServe:
         with contextlib.suppress(FileNotFoundError):
             self.arquivo.unlink()
         return True
+
+
+def _e_um_serve(pid: int) -> bool:
+    """Confere pela linha de comando que o pid ainda é um `serve` (o pid de um serve morto pode ter sido
+    reaproveitado por outro processo). Sem /proc, confia no pid."""
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return True
+    return b"serve" in argv or pid == os.getpid()
 
 
 def _da_persona(pid: int, persona_uuid: str) -> bool:
