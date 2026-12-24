@@ -74,6 +74,7 @@ const telas = {
     app.innerHTML = `<h1>Specs</h1>` + specs.map((s) => `<div class="card" style="margin-bottom:14px">
       <h3>${esc(s.id)} · ${esc(s.titulo)} <button class="btn" data-linha="${esc(s.id)}">Linha do tempo</button></h3>
       <div class="mut">status <b>${esc(s.status)}</b> · dono ${esc(nomeDe(s.dono))}${s.pr?.url ? ` · PR <code>${esc(s.pr.url)}</code> (${esc(s.pr.status)})` : ""}</div>
+      ${s.bloqueada_orcamento ? `<div class="toolbar"><span class="st err">bloqueada pelo teto de gasto</span><button class="btn" data-liberar="${esc(s.id)}">Liberar mais US$</button></div>` : ""}
       ${s.status === "aguardando_dono" ? (estado.fabrica.aprovacao === "dono"
         ? `<div class="toolbar"><button class="btn pri" data-aprovar="${esc(s.id)}">Aprovar merge</button><button class="btn danger" data-reprovar="${esc(s.id)}">Reprovar</button></div>`
         : `<div class="st wait">O revisor aprovou: faça o merge no host; a fábrica segue sozinha.</div>`) : ""}
@@ -87,6 +88,13 @@ const telas = {
       catch (e) { alert(e.message); }
       rotear();
     };
+    app.querySelectorAll("[data-liberar]").forEach((b) => (b.onclick = async () => {
+      const valor = Number(prompt("Quanto somar ao teto desta spec (US$)?", "5"));
+      if (!(valor > 0)) return;
+      try { await api(`/specs/${encodeURIComponent(b.dataset.liberar)}/liberar`, { method: "POST", body: { mais_usd: valor } }); }
+      catch (e) { alert(e.message); }
+      rotear();
+    }));
     app.querySelectorAll("[data-aprovar]").forEach((b) => (b.onclick = () => decidir(b.dataset.aprovar, true)));
     app.querySelectorAll("[data-reprovar]").forEach((b) => (b.onclick = () => {
       const texto = prompt("Motivos da reprovação (um por linha; cada um vira uma tarefa):");

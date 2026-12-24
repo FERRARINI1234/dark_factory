@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from dark_factory.admin.service import AdminService
 from dark_factory.api.deps import orquestrador
+from dark_factory.orchestrator.orcamento import OrcamentoInvalido
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.orchestrator.spec_flow import DecisaoInvalida
 from dark_factory.store.codec import spec_para_meta, tarefa_para_meta
@@ -77,6 +78,23 @@ async def aprovacao(orq: Orq, spec_id: str, d: DecisaoDono) -> dict[str, Any]:
     except DecisaoInvalida as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"status": orq.store.obter_spec(spec_id.upper()).status.value, "tarefas": criadas}
+
+
+class Liberacao(BaseModel):
+    mais_usd: float
+
+
+@router.post("/specs/{spec_id}/liberar")
+async def liberar(orq: Orq, spec_id: str, d: Liberacao) -> dict[str, Any]:
+    """Soma ao teto de gasto da spec; abaixo do novo teto, ela volta a andar."""
+    try:
+        teto = orq.orcamento.liberar(spec_id.upper(), d.mais_usd)
+    except NaoEncontrado as exc:
+        raise HTTPException(404, f"spec {spec_id} não existe") from exc
+    except OrcamentoInvalido as exc:
+        raise HTTPException(409, str(exc)) from exc
+    spec = orq.store.obter_spec(spec_id.upper())
+    return {"teto_usd": teto, "bloqueada_orcamento": spec.bloqueada_orcamento}
 
 
 @router.get("/metricas")

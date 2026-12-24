@@ -15,6 +15,7 @@ from dark_factory.orchestrator.events import EventBus
 from dark_factory.orchestrator.intake import Intake
 from dark_factory.orchestrator.mailbox import Mailbox
 from dark_factory.orchestrator.ociosidade import Ociosidade
+from dark_factory.orchestrator.orcamento import Orcamento
 from dark_factory.orchestrator.scheduler import Agendador
 from dark_factory.orchestrator.supervisor import SupervisorSessoes
 from dark_factory.providers.base import ProviderAdapter
@@ -42,6 +43,7 @@ class Orquestrador:
     ociosidade: Ociosidade = field(init=False)
     notificador: Notificador = field(init=False)
     fluxo: FluxoSpec = field(init=False)
+    orcamento: Orcamento = field(init=False)
 
     @classmethod
     def montar(
@@ -77,12 +79,15 @@ class Orquestrador:
             ociosidade.rotulo,
         )
         eventos.ouvir(supervisor.anotar_tarefa)
-        agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos)
+        orcamento = Orcamento(store, telemetria, mailbox, eventos)
+        eventos.ouvir(orcamento.ouvir)
+        agendador = Agendador(store, mailbox, supervisor, freios, telemetria, eventos, orcamento)
         agendador_ref.append(agendador)
         mailbox.ao_entregar = agendador.ao_entregar
         orq = cls(store, eventos, telemetria, tokens, worktrees, integracao, mailbox, freios, supervisor, agendador)
         orq.intake = Intake(store, mailbox)
         orq.ociosidade = ociosidade
+        orq.orcamento = orcamento
         orq.notificador = Notificador(
             store.carregar_fabrica_commitada,
             eventos,

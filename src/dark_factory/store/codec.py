@@ -85,6 +85,7 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "compactacao_pct": f.compactacao_pct,
         "paralelismo_max": f.paralelismo_max,
         "teto_gasto_usd": f.teto_gasto_usd,
+        "teto_por_spec_usd": f.teto_por_spec_usd,
         "precos_usd_por_mtok": f.precos_usd_por_mtok,
         "mcps_disponiveis": f.mcps_disponiveis,
         "skills_disponiveis": list(f.skills_disponiveis),
@@ -160,6 +161,7 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         compactacao_pct=int(meta.get("compactacao_pct", 80)),
         paralelismo_max=int(meta.get("paralelismo_max", 6)),
         teto_gasto_usd=meta.get("teto_gasto_usd"),
+        teto_por_spec_usd=_opcional_float(meta.get("teto_por_spec_usd")),
         precos_usd_por_mtok=dict(meta.get("precos_usd_por_mtok") or {}),
         mcps_disponiveis=dict(meta.get("mcps_disponiveis") or {}),
         skills_disponiveis=tuple(meta.get("skills_disponiveis") or ()),
@@ -187,6 +189,8 @@ def spec_para_meta(s: Spec) -> dict[str, Any]:
         "pr": {"url": s.pr.url, "status": s.pr.status},
         "custo_usd": round(s.custo_usd, 6),
         "tokens": s.tokens,
+        "teto_extra_usd": s.teto_extra_usd,
+        "bloqueada_orcamento": s.bloqueada_orcamento,
     }
 
 
@@ -204,6 +208,8 @@ def spec_de_meta(meta: dict[str, Any], pasta: str, corpo: str) -> Spec:
         custo_usd=float(meta.get("custo_usd", 0.0)),
         tokens=int(meta.get("tokens", 0)),
         corpo=corpo,
+        teto_extra_usd=float(meta.get("teto_extra_usd", 0.0)),
+        bloqueada_orcamento=bool(meta.get("bloqueada_orcamento", False)),
     )
 
 

@@ -80,7 +80,8 @@ def _linha_spec(store: FactoryStore, s: Spec) -> str:
     contagem = Counter(t.status.value for t in store.listar_tarefas(s.id))
     tarefas = " ".join(f"{st} {contagem[st]}" for st in ("todo", "doing", "block", "done") if contagem[st])
     pr = f" · PR {s.pr.status}" + (f" {s.pr.url}" if s.pr.url else "") if s.pr.status else ""
-    return f"- {s.id} {s.titulo} · {s.status.value} · {tarefas or 'sem tarefas'}{pr}"
+    orcamento = " · BLOQUEADA PELO TETO DE GASTO (dark-factory spec liberar)" if s.bloqueada_orcamento else ""
+    return f"- {s.id} {s.titulo} · {s.status.value} · {tarefas or 'sem tarefas'}{pr}{orcamento}"
 
 
 def detalhe_spec(store: FactoryStore, spec_id: str) -> str:

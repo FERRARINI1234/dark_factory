@@ -15,6 +15,7 @@ from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
 from dark_factory.mcp_server.server import CABECALHO_TOKEN
 from dark_factory.mcp_server.tools import Recusa
+from dark_factory.orchestrator.orcamento import OrcamentoInvalido
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.orchestrator.spec_flow import DecisaoInvalida
 from dark_factory.store import registry
@@ -278,6 +279,17 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
             raise tratar(exc) from exc
         status = orq.store.obter_spec(spec_id.upper()).status.value
         return f"{spec_id.upper()}: {status}." + (f" Tarefas de correção: {', '.join(criadas)}." if criadas else "")
+
+    @mcp.tool()
+    def admin_liberar_spec(spec_id: str, mais_usd: float, ctx: Context) -> str:
+        """Soma `mais_usd` ao teto de gasto de uma spec bloqueada; abaixo do novo teto, ela volta a andar."""
+        autorizar(ctx)
+        try:
+            teto = orq.orcamento.liberar(spec_id.upper(), mais_usd)
+        except (NaoEncontrado, OrcamentoInvalido) as exc:
+            raise tratar(exc) from exc
+        bloqueada = orq.store.obter_spec(spec_id.upper()).bloqueada_orcamento
+        return f"{spec_id.upper()}: teto agora US$ {teto:.2f}; {'continua bloqueada' if bloqueada else 'liberada'}."
 
     @mcp.tool()
     def admin_ver_spec(spec_id: str, ctx: Context) -> str:

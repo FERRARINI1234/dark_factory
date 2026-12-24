@@ -142,9 +142,13 @@ repete até a aprovação.
   andamento" com a tarefa "Corrigir falha do gate de merge".
 - **Aprovação do merge.** Com `aprovacao: automatica` (padrão), a fábrica mergeia o que o revisor aprova,
   sem ninguém. Com `dono`, a spec aprovada fica `aguardando_dono` até você decidir pelos botões do card, por
-  `dark-factory aprovar SPEC-003 [--reprovar "motivo"]` ou por `admin_aprovar_spec`; cada motivo de
+  `dark-factory aprovar SPEC-003 [--reprovar "motivo"]` ou por `admin_aprovar_spec`, `admin_liberar_spec`; cada motivo de
   reprovação vira uma tarefa. Com `host`, o PR fica aberto e o merge é seu no GitHub ou no Azure DevOps; a
   fábrica confere a cada 2 minutos e, mergeado, faz a limpeza e a nota no cérebro (fechado sem merge, arquiva).
+- **Teto por spec (opcional).** Com `teto_por_spec_usd`, a spec cujo gasto (os turnos de quem trabalha nas
+  tarefas dela) chega ao teto fica bloqueada: as mensagens dela são guardadas e ninguém é acordado por elas, e
+  quem estava em turno termina o turno. As outras specs seguem. O dono libera com
+  `dark-factory spec liberar SPEC-003 --mais 5`, com o botão no card ou com `admin_liberar_spec`.
 - **QA (opcional).** Depois do gate de merge e antes do PR. Só com `comando_qa`, ele é mais um gate: se
   falhar, vira a tarefa "Corrigir falha do comando de QA". Com a persona `qa`, a spec vai para `em_qa`, e
   ela recebe o worktree da integração e a saída do comando. Ela decide com `qa_aprovar` (o PR abre) ou
@@ -468,6 +472,7 @@ catalogos_agentes:
 compactacao_pct: 80        # % da janela que dispara o handoff e a renovação
 paralelismo_max: 6         # sessões trabalhando ao mesmo tempo
 teto_gasto_usd: 20         # pausa ao atingir; null = sem teto
+teto_por_spec_usd: 5       # opcional: a spec que atinge para sozinha; as outras seguem
 precos_usd_por_mtok:       # opcional: US$ por milhão de tokens, para modelos sem preço embutido (valores ilustrativos)
   composer-2.5: { entrada: 1.25, saida: 10, cache: 0.125 }
 mcps_disponiveis:          # catálogo que os chefes podem designar

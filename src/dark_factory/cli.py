@@ -279,6 +279,43 @@ def aprovar(
     typer.echo(f"{spec.upper()}: {dados['status']}{extra}")
 
 
+spec_app = typer.Typer(help="Operar specs.", no_args_is_help=True)
+app.add_typer(spec_app, name="spec")
+
+
+@spec_app.command("liberar")
+def spec_liberar(
+    spec: Annotated[str, typer.Argument(help="Spec bloqueada pelo teto de gasto, ex.: SPEC-003.")],
+    mais: Annotated[float, typer.Option("--mais", help="Quanto somar ao teto da spec, em US$.")],
+    fabrica: OpcFabrica = None,
+) -> None:
+    """Soma ao teto de gasto da spec; abaixo do novo teto, ela volta a andar. Com a fábrica no ar, vai pela API."""
+    from dark_factory.orchestrator.events import EventBus
+    from dark_factory.orchestrator.mailbox import Mailbox
+    from dark_factory.orchestrator.orcamento import Orcamento, OrcamentoInvalido
+    from dark_factory.orchestrator.processos import RegistroServe
+    from dark_factory.telemetry.index import Telemetria
+
+    store = _fabrica(fabrica)
+    spec = spec.upper()
+    if (ativo := RegistroServe(store.runtime).ativo()) is not None:
+        r = httpx.post(f"http://127.0.0.1:{ativo.porta}/api/specs/{spec}/liberar", json={"mais_usd": mais}, timeout=30)
+        if r.status_code != 200:
+            typer.secho(r.json().get("detail", r.text), fg="red", err=True)
+            raise typer.Exit(1)
+        teto, bloqueada = r.json()["teto_usd"], r.json()["bloqueada_orcamento"]
+    else:
+        orcamento = Orcamento(store, Telemetria.carregar(store.runtime), Mailbox(store.runtime), EventBus())
+        try:
+            teto = orcamento.liberar(spec, mais)
+        except (OrcamentoInvalido, NaoEncontrado) as exc:
+            typer.secho(str(exc), fg="red", err=True)
+            raise typer.Exit(1) from None
+        bloqueada = store.obter_spec(spec).bloqueada_orcamento
+    situacao = "continua bloqueada (o gasto ainda passa do teto)" if bloqueada else "liberada"
+    typer.echo(f"{spec}: teto agora US$ {teto:.2f}; {situacao}.")
+
+
 @app.command("notificar-teste")
 def notificar_teste(fabrica: OpcFabrica = None) -> None:
     """Manda um aviso de exemplo a cada destino de notificações da fábrica e diz o que aconteceu com cada um."""

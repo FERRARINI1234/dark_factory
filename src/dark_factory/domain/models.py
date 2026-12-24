@@ -136,6 +136,7 @@ class Fabrica:
     compactacao_pct: int = 80
     paralelismo_max: int = 6
     teto_gasto_usd: float | None = None
+    teto_por_spec_usd: float | None = None
     precos_usd_por_mtok: dict[str, dict[str, float]] = field(default_factory=dict)
     mcps_disponiveis: dict[str, dict[str, Any]] = field(default_factory=dict)
     skills_disponiveis: tuple[str, ...] = ()
@@ -170,6 +171,10 @@ class Spec:
     custo_usd: float = 0.0
     tokens: int = 0
     corpo: str = ""
+    teto_extra_usd: float = 0.0
+    """Soma das liberações do dono acima do `teto_por_spec_usd` da fábrica."""
+    bloqueada_orcamento: bool = False
+    """Atingiu o teto: nenhuma persona é acordada por mensagem desta spec até o dono liberar."""
 
     @property
     def branch(self) -> str:
