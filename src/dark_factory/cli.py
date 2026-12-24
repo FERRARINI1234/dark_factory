@@ -233,16 +233,64 @@ def stop(fabrica: OpcFabrica = None) -> None:
     typer.echo("Fábrica parada." + (f" {len(orfas)} sessões órfãs encerradas." if orfas else ""))
 
 
-VERSOES_VALIDADAS = {"claude": "2.1", "cursor (agent)": "2026.12"}
+PROVEDOR_DO_CLI = {"claude": "claude", "cursor (agent)": "cursor"}
+VERSOES_DO_CODIGO = {"claude": "2.1", "cursor": "2026.12"}
+"""Versões com que os adaptadores foram escritos; valem enquanto `verificar-provedores` não rodou na máquina."""
+
+
+def _maior_menor(texto: str) -> str | None:
+    achada = re.search(r"\d+\.\d+", texto)
+    return achada.group(0) if achada else None
 
 
 def aviso_de_versao(nome: str, saida: str) -> str | None:
-    """O formato do stream dos CLIs muda entre versões; avisa quando a versão difere da validada."""
-    validada = VERSOES_VALIDADAS.get(nome)
-    achada = re.search(r"\d+\.\d+", saida)
-    if validada is None or achada is None or achada.group(0) == validada:
+    """O formato do stream dos CLIs muda entre versões; avisa quando a instalada difere da validada (a gravada
+    por `verificar-provedores` nesta máquina ou, sem ela, a do código)."""
+    from dark_factory.providers.contrato import ler_validadas
+
+    provedor = PROVEDOR_DO_CLI.get(nome)
+    achada = _maior_menor(saida)
+    if provedor is None or achada is None:
         return None
-    return f"! {nome}: validado com {validada}.x; com {achada.group(0)} o formato do stream pode ter mudado"
+    verificada = ler_validadas().get(provedor, {}).get("versao")
+    referencia = _maior_menor(verificada) if verificada else VERSOES_DO_CODIGO[provedor]
+    if achada == referencia:
+        return None
+    origem = "nesta máquina" if verificada else "no código"
+    return (
+        f"! {nome}: validado com {referencia}.x ({origem}); com {achada} o formato do stream pode ter mudado. "
+        "Rode dark-factory verificar-provedores"
+    )
+
+
+@app.command("verificar-provedores")
+def verificar_provedores(
+    provedor: Annotated[str | None, typer.Option(help="claude ou cursor; sem ele, todos os instalados.")] = None,
+) -> None:
+    """Roda um turno real mínimo em cada CLI de provedor instalado, retoma a sessão e confere o stream e o custo.
+    Gasta alguns centavos por provedor. A versão que passa fica gravada e é a que o doctor passa a comparar."""
+    import tempfile
+
+    from dark_factory.providers.contrato import BINARIO_PADRAO, gravar_validada, verificar
+
+    alvos = [Provedor(provedor)] if provedor else list(Provedor)
+    falhou = False
+    for p in alvos:
+        if not shutil.which(BINARIO_PADRAO[p]):
+            typer.echo(f"· {p.value}: {BINARIO_PADRAO[p]} não instalado, pulado")
+            continue
+        with tempfile.TemporaryDirectory(prefix="df-verificacao-") as pasta:
+            v = asyncio.run(verificar(p, Path(pasta)))
+        if v.ok:
+            gravar_validada(v)
+            custo = f"US$ {v.custo_usd:.4f}" if v.custo_usd else "custo não informado pelo CLI"
+            typer.echo(f"✓ {p.value} {v.versao}: stream e retomada ok, {custo}")
+            continue
+        falhou = True
+        typer.echo(f"✗ {p.value} {v.versao}:")
+        for problema in v.problemas:
+            typer.echo(f"  - {problema}")
+    raise typer.Exit(1 if falhou else 0)
 
 
 @app.command()

@@ -166,6 +166,7 @@ cd dark_factory
 uv tool install .        # instala o comando dark-factory
 dark-factory init        # prepara ~/.dark_factory
 dark-factory doctor      # confere git, claude, cursor, gh e az
+dark-factory verificar-provedores   # turno real mínimo em cada CLI: confere o stream (alguns centavos)
 dark-factory conectar claude   # opcional: skills, commands /df-* e MCP no seu Claude Code (ou: cursor)
 ```
 
@@ -538,8 +539,10 @@ Cada mudança de estado vira um commit no git da fábrica (`SPEC-001/T-01: inici
   mas um comando de shell ainda pode ler fora dela por outro caminho. O nível `sandbox` fecha isso com o
   sandbox do sistema; nele, o Cursor ainda fica em `regras`. A rede não é isolada. Detalhes em
   [docs/ISOLATION.md](docs/ISOLATION.md).
-- **Versões dos CLIs:** validado com Claude Code 2.1.x e Cursor CLI 2026.12.x. O `doctor` avisa quando a
-  versão instalada é outra, porque o formato do stream pode mudar.
+- **Versões dos CLIs:** o formato do stream muda entre versões. `dark-factory verificar-provedores` roda um
+  turno real mínimo em cada CLI instalado (alguns centavos), retoma a sessão e confere texto, uso,
+  `session_id` e custo. A versão que passa fica gravada em `~/.dark_factory/provedores.json`, e o `doctor`
+  avisa quando a instalada for outra.
 - **Skills** por persona são declarativas: entram no contexto dela, sem ativar skills reais do Claude Code.
 - **MCPs designados** valem a partir da próxima sessão do subordinado; a sessão em andamento não é reiniciada.
 - **Cursor:** as chamadas às ferramentas MCP não aparecem no chat da persona, porque o CLI não as emite no
