@@ -16,6 +16,7 @@ import typer
 from dark_factory.admin.fabricas import caminho_token_admin, criar_fabrica, resolver_fabrica, token_admin
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
+from dark_factory.cli_cerebro import cerebro_app
 from dark_factory.domain.models import CatalogoAgentes, Provedor
 from dark_factory.providers.base import VARIAVEL_PERSONA
 from dark_factory.store import registry
@@ -30,6 +31,7 @@ agente_app = typer.Typer(help="Ver e editar agentes-base.", no_args_is_help=True
 app.add_typer(fabrica_app, name="factory")
 app.add_typer(persona_app, name="persona")
 app.add_typer(agente_app, name="agente")
+app.add_typer(cerebro_app, name="cerebro")
 
 OpcFabrica = Annotated[str | None, typer.Option("--fabrica", "-f", help="Nome registrado ou pasta da fábrica.")]
 

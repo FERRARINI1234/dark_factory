@@ -267,4 +267,48 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
         orq.retomar()
         return "Fábrica retomada."
 
+    # ---------- cérebro ----------
+    cerebro = orq.ferramentas.cerebro
+
+    @mcp.tool()
+    def admin_cerebro_buscar(pergunta: str, ctx: Context, tipo: str | None = None, regiao: str | None = None) -> str:
+        """Busca no cérebro da fábrica (negócio, arquitetura, padrões, código, histórico, KBs e docs do repo)."""
+        autorizar(ctx)
+        return cerebro.buscar(pergunta, tipo, regiao)
+
+    @mcp.tool()
+    def admin_cerebro_ler(no: str, ctx: Context) -> str:
+        """Um nó do cérebro inteiro, com as relações de saída e de entrada."""
+        autorizar(ctx)
+        return cerebro.ler(no)
+
+    @mcp.tool()
+    def admin_cerebro_contexto(tema: str, ctx: Context) -> str:
+        """Pacote sobre um tema: os nós mais relevantes e seus vizinhos."""
+        autorizar(ctx)
+        return cerebro.montar_contexto(tema)
+
+    @mcp.tool()
+    def admin_cerebro_lacunas(ctx: Context) -> str:
+        """Erros e lacunas do cérebro: o que a curadoria precisa resolver."""
+        autorizar(ctx)
+        return cerebro.lacunas()
+
+    @mcp.tool()
+    def admin_cerebro_registrar(
+        tipo: str,
+        titulo: str,
+        descricao: str,
+        ctx: Context,
+        corpo: str = "",
+        relacoes: list[str] | None = None,
+        fontes: list[str] | None = None,
+        no: str | None = None,
+    ) -> str:
+        """O dono registra ou corrige uma nota do cérebro (regra de negócio, decisão...). Fonte padrão: dono."""
+        autorizar(ctx)
+        return cerebro.registrar(
+            "dono", tipo, titulo, descricao, corpo, relacoes or [], fontes or ["dono"], (), "verificada", no
+        )
+
     return mcp

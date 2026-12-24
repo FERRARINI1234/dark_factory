@@ -140,3 +140,30 @@ def test_dentro_de_uma_persona_a_cli_recusa_subir_ou_criar_fabrica(
 def test_dentro_de_uma_persona_a_cli_ainda_lista_fabricas(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(VARIAVEL_PERSONA, "u1")
     assert _cli("factory", "list").exit_code == 0
+
+
+def test_cerebro_buscar_ver_e_caminho_pelo_terminal(alfa: FactoryStore) -> None:
+    from tests.support.cerebro import nota
+
+    nota(alfa.raiz, "negocio/entidades/pedido", "# Pedido", tipo="entidade", descricao="Uma venda.")
+    nota(
+        alfa.raiz,
+        "negocio/regras/frete",
+        "# Frete\n\n## Relações\n- aplica_se_a [[pedido]]",
+        tipo="regra",
+        descricao="Frete grátis acima de 300.",
+    )
+    assert "negocio/regras/frete" in _ok("cerebro", "buscar", "frete grátis")
+    assert "`negocio/regras/frete` aplica_se_a →" in _ok("cerebro", "ver", "pedido")
+    assert "aplica_se_a" in _ok("cerebro", "caminho", "frete", "pedido")
+    r = _cli("cerebro", "ver", "fantasma")
+    assert r.exit_code == 1 and "não existe" in r.output
+
+
+def test_cerebro_lint_sai_com_erro_quando_ha_link_quebrado(alfa: FactoryStore) -> None:
+    from tests.support.cerebro import nota
+
+    _ok("cerebro", "lint")
+    nota(alfa.raiz, "padroes/nomes", "# Nomes\n\n## Relações\n- usa [[inexistente]]", tipo="padrao", descricao="d")
+    r = _cli("cerebro", "lint")
+    assert r.exit_code == 1 and "link quebrado usa [[inexistente]]" in r.output

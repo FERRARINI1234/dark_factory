@@ -33,13 +33,17 @@ def _relacoes(texto: Sequence[str] | str) -> list[tuple[str, str]]:
 
 
 class FerramentasCerebro:
-    def __init__(self, store: FactoryStore, eventos: EventBus) -> None:
+    def __init__(self, store: FactoryStore, eventos: EventBus | None = None) -> None:
         self.store = store
         self.eventos = eventos
         fabrica = store.carregar_fabrica()
         self.cerebro = Cerebro(store.raiz, fabrica.kbs_externas, fabrica.branch_base)
         self.escritor = EscritorCerebro(store.raiz)
         self._indice: Indice | None = None
+
+    def _publicar(self, tipo: str, **dados: object) -> None:
+        if self.eventos:
+            self.eventos.publicar(tipo, **dados)
 
     def grafo(self) -> Grafo:
         return self.cerebro.recarregar()
@@ -137,7 +141,7 @@ class FerramentasCerebro:
         except EscritaInvalida as exc:
             raise RecusaCerebro(str(exc)) from exc
         self.store.commit(f"cerebro: {'cria' if criada else 'atualiza'} {id} ({autor})")
-        self.eventos.publicar("cerebro", acao="registrar", no=id, por=autor)
+        self._publicar("cerebro", acao="registrar", no=id, por=autor)
         return f"{'Criada' if criada else 'Atualizada'}: `{id}`."
 
     def ligar(self, autor: str, de: str, relacao: str, ate: str) -> str:
@@ -146,7 +150,7 @@ class FerramentasCerebro:
         except EscritaInvalida as exc:
             raise RecusaCerebro(str(exc)) from exc
         self.store.commit(f"cerebro: liga {feito} ({autor})")
-        self.eventos.publicar("cerebro", acao="ligar", por=autor)
+        self._publicar("cerebro", acao="ligar", por=autor)
         return f"Ligado: {feito}."
 
     def promover(self, autor: str, no: str, kb: str) -> str:
