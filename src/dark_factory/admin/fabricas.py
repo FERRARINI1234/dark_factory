@@ -6,6 +6,7 @@ from dataclasses import replace
 from importlib import resources
 from pathlib import Path
 
+from dark_factory.admin.modelos import aplicar_modelo, carregar_modelo
 from dark_factory.admin.service import AdminService
 from dark_factory.domain.models import CatalogoAgentes, Fabrica, Gate, Provedor
 from dark_factory.git_svc.worktrees import Worktrees
@@ -50,8 +51,12 @@ async def criar_fabrica(
     catalogos: tuple[CatalogoAgentes, ...] = (),
     teto_gasto_usd: float | None = None,
     gate: str | None = None,
+    modelo: str | None = None,
 ) -> FactoryStore:
-    """Estrutura em arquivos + git próprio, clone bare do alvo, Supervisor e Revisor de PR contratados."""
+    """Estrutura em arquivos + git próprio, clone bare do alvo e a equipe: a de um modelo (feature, bugfix,
+    refatoracao) ou, sem modelo, só o Supervisor e o Revisor de PR."""
+    if modelo:
+        carregar_modelo(modelo)
     raiz = raiz.expanduser().resolve()
     if (raiz / "FACTORY.md").exists():
         raise FileExistsError(f"já existe uma fábrica em {raiz}")
@@ -66,6 +71,19 @@ async def criar_fabrica(
         )
     )
     _copiar_modelos_de_agente(raiz / "agentes")
+    if modelo:
+        aplicar_modelo(store, modelo)
+    else:
+        _equipe_minima(store)
+    if gate:
+        store.salvar_fabrica(replace(store.carregar_fabrica(), gates=Gate(gate)))
+        store.commit("fábrica: gate")
+    await Worktrees(raiz).clonar(repo_alvo)
+    registry.registrar_fabrica(raiz)
+    return store
+
+
+def _equipe_minima(store: FactoryStore) -> None:
     admin = AdminService(store)
     supervisor = admin.criar_persona(
         nome="Supervisor",
@@ -91,13 +109,9 @@ async def criar_fabrica(
             store.carregar_fabrica(),
             supervisor=supervisor.uuid,
             revisor_pr=revisor.uuid,
-            gates=Gate(gate) if gate else None,
         )
     )
     store.commit("fábrica: Supervisor e Revisor de PR")
-    await Worktrees(raiz).clonar(repo_alvo)
-    registry.registrar_fabrica(raiz)
-    return store
 
 
 def resolver_fabrica(referencia: str | None) -> FactoryStore:

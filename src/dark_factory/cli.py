@@ -115,6 +115,10 @@ def fabrica_nova(
         str | None,
         typer.Option(help='Comando que precisa passar antes de integrar e mergear, ex.: "uv run pytest -q".'),
     ] = None,
+    modelo: Annotated[
+        str | None,
+        typer.Option(help="Modelo de equipe: feature, bugfix ou refatoracao (dark-factory factory modelos)."),
+    ] = None,
 ) -> None:
     """Cria uma fábrica: pasta com git próprio, clone do alvo, Supervisor e Revisor de PR."""
     catalogos = []
@@ -122,11 +126,21 @@ def fabrica_nova(
         provedor, _, caminho = item.partition(":")
         catalogos.append(CatalogoAgentes(Provedor(provedor), caminho))
     try:
-        store = asyncio.run(criar_fabrica(pasta, nome, repo, branch, tuple(catalogos), teto, gate))
-    except (FileExistsError, OSError, RuntimeError, ValueError) as exc:
+        store = asyncio.run(criar_fabrica(pasta, nome, repo, branch, tuple(catalogos), teto, gate, modelo))
+    except (FileExistsError, OSError, RuntimeError, ValueError, GestaoInvalida) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
     typer.echo(f"Fábrica '{nome}' criada em {store.raiz}\nInicie com: dark-factory serve --fabrica {store.raiz}")
+
+
+@fabrica_app.command("modelos")
+def fabrica_modelos() -> None:
+    """Modelos de equipe prontos para --modelo."""
+    from dark_factory.admin.modelos import listar_modelos
+
+    for m in listar_modelos():
+        equipe = ", ".join(f"{p['nome']} ({p['funcao']})" for p in m.personas)
+        typer.echo(f"{m.nome}: {m.descricao}\n  {equipe}")
 
 
 @fabrica_app.command("list")

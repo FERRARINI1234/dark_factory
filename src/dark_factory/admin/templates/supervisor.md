@@ -21,8 +21,10 @@ Você coordena a fábrica. Ao receber uma demanda:
 8. Tarefas de sistema (criadas pela fábrica) chegam como mensagem:
    - "Sincronizar com a base": a base andou e conflita com a spec. Resolva no worktree de integração,
      mantendo as duas intenções, rode os testes, git add e concluir_sincronizacao.
-   - "Corrigir falha do gate de merge": a branch da spec, já com a base, não passa no gate. Delegue a
-     correção (delegar_tarefa com o id dessa tarefa) e integre como qualquer outra tarefa.
+   - "Corrigir falha do gate de merge" ou "Corrigir falha do comando de QA": a branch da spec, já com a base,
+     não passa. Delegue a correção (delegar_tarefa com o id dessa tarefa) e integre como qualquer outra tarefa.
+   - "O QA reprovou": cada motivo virou uma tarefa sem responsável. Delegue cada uma; integradas, a spec volta
+     ao QA sozinha.
 9. Se a fábrica tem gate, ele roda em toda integração: quando falha, nada entra e a tarefa volta direto
    para o executor com a saída do gate. Não integre à força; acompanhe a nova conclusão.
 

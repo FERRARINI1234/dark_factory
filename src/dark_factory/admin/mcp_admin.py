@@ -8,6 +8,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 
 from dark_factory.admin.fabricas import criar_fabrica
+from dark_factory.admin.modelos import aplicar_modelo
 from dark_factory.admin.panorama import detalhe_spec, panorama
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
@@ -55,15 +56,28 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
 
     @mcp.tool()
     async def admin_criar_fabrica(
-        pasta: str, nome: str, repo_alvo: str, ctx: Context, branch_base: str = "main"
+        pasta: str, nome: str, repo_alvo: str, ctx: Context, branch_base: str = "main", modelo: str | None = None
     ) -> str:
-        """Cria uma fábrica nova (pasta com git, Supervisor e Revisor de PR). Sirva com `dark-factory serve`."""
+        """Cria uma fábrica nova (pasta com git e a equipe). `modelo`: feature, bugfix ou refatoracao; sem ele, só o
+        Supervisor e o Revisor de PR. Sirva com `dark-factory serve`."""
         autorizar(ctx)
         try:
-            store = await criar_fabrica(Path(pasta), nome, repo_alvo, branch_base)
-        except (FileExistsError, OSError, RuntimeError) as exc:
+            store = await criar_fabrica(Path(pasta), nome, repo_alvo, branch_base, modelo=modelo)
+        except (FileExistsError, OSError, RuntimeError, GestaoInvalida) as exc:
             raise tratar(exc) from exc
         return f"Fábrica '{nome}' criada em {store.raiz}. Inicie com: dark-factory serve --fabrica {store.raiz}"
+
+    @mcp.tool()
+    def admin_aplicar_modelo(modelo: str, ctx: Context) -> str:
+        """Aplica um modelo de equipe (feature, bugfix, refatoracao) à fábrica servida: contrata as personas e
+        preenche os papéis (Supervisor, revisor de PR, QA) que estiverem vagos. Papel ocupado é mantido."""
+        autorizar(ctx)
+        try:
+            contratadas = aplicar_modelo(orq.store, modelo)
+        except GestaoInvalida as exc:
+            raise tratar(exc) from exc
+        nomes = ", ".join(f"{p.nome} ({p.funcao})" for p in contratadas) or "ninguém (papéis já ocupados)"
+        return f"Modelo {modelo} aplicado. Contratadas: {nomes}."
 
     @mcp.tool()
     def admin_listar_personas(ctx: Context) -> str:

@@ -198,6 +198,18 @@ Isso cria a pasta da fábrica com git próprio, um clone bare do alvo e duas per
 servirem de base às personas. `--gate` é o comando que precisa passar antes de cada integração e de cada
 merge (use a suíte de testes do alvo). `--teto` pausa a fábrica ao atingir US$ 20.
 
+**Modelos de equipe.** `--modelo` troca as duas personas por uma equipe pronta, com hierarquia, papéis e
+agentes-base genéricos (MIT) copiados para `agentes/`. `dark-factory factory modelos` lista os disponíveis:
+
+| Modelo | Equipe |
+|---|---|
+| `feature` | Supervisor, revisor de PR, dois devs, QA e Bibliotecária |
+| `bugfix` | Supervisor, revisor de PR, um dev e QA que reproduz o bug |
+| `refatoracao` | Supervisor, revisor de PR exigente, dois devs e Bibliotecária |
+
+Numa fábrica que já existe, `admin_aplicar_modelo` (MCP de administração) contrata as personas do modelo e
+preenche os papéis vagos; quem já é Supervisor ou revisor continua.
+
 **2. Suba a fábrica**
 
 ```bash
@@ -427,7 +439,7 @@ Haiku, com o agente tdd-specialist"*.
 
 Ferramentas disponíveis:
 
-- Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica`
+- Fábricas: `admin_listar_fabricas`, `admin_criar_fabrica` (com `modelo`), `admin_aplicar_modelo`
 - Personas: `admin_listar_personas`, `admin_criar_persona`, `admin_editar_persona`, `admin_desativar_persona`
 - Agentes-base: `admin_listar_agentes`, `admin_ver_agente`, `admin_editar_agente`, `admin_associar_agente`
 - Acompanhamento: `admin_status`, `admin_ver_spec`, `admin_metricas`, `admin_falar_com_persona`
