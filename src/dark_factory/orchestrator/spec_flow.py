@@ -17,6 +17,7 @@ from dark_factory.mcp_server.tools import GATE_MERGE, QA_SMOKE, SINCRONIZACAO, C
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.quality.gates import Gates, isolamento_de
 from dark_factory.store.factory_store import FactoryStore, agora
+from dark_factory.telemetry.linha_do_tempo import marcos_da_spec
 
 REMETENTE = "dark_factory"
 
@@ -289,7 +290,9 @@ class FluxoDeSpec:
         pasta = self.worktrees.pasta(spec.id, "integracao")
         arquivos = (await git(pasta, "diff", "--name-only", f"{base}...HEAD")).split()
         tarefas = [f"{t.id} {t.titulo}" for t in self.store.listar_tarefas(spec.id) if not t.sistema]
-        return Entrega(spec.id, spec.titulo, objetivo_da_spec(spec.corpo), tarefas, arquivos, spec.pr.url)
+        nomes = {p.uuid: p.nome for p in self.store.listar_personas()}
+        marcos = marcos_da_spec(self.store.runtime, spec.id, nomes)
+        return Entrega(spec.id, spec.titulo, objetivo_da_spec(spec.corpo), tarefas, arquivos, spec.pr.url, marcos)
 
     def _registrar_no_cerebro(self, spec: Spec, entrega: Entrega) -> str:
         """Nota de histórico da spec e pedido de curadoria. Devolve o que dizer ao Supervisor."""

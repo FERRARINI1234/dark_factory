@@ -219,7 +219,8 @@ dark-factory stop --fabrica ~/fabricas/alfa    # para o serve e encerra as sess�
 ```
 
 `dark-factory status` mostra o panorama no terminal (equipe, specs em aberto, personas travadas e demandas
-esperando), mesmo com a fábrica fora do ar. `dark-factory metricas --desde 7d` mostra, por persona, modelo e
+esperando), mesmo com a fábrica fora do ar; `--spec SPEC-001 --linha` mostra as tarefas e a linha do tempo
+da spec. `dark-factory metricas --desde 7d` mostra, por persona, modelo e
 provedor, as tarefas concluídas, as devoluções, a taxa de aprovação de quem revisa, o custo e o tempo por
 tarefa e os tokens.
 
@@ -325,7 +326,7 @@ O endereço é `http://127.0.0.1:7800`, servido pelo próprio `dark-factory serv
 | Visão | O que mostra |
 |---|---|
 | **Fábrica** | Visão geral: custo total e specs em andamento. Pausar e retomar ficam no topo de todas as telas. |
-| **Specs** | Kanban das tarefas (todo, doing, block, done) de cada spec, com o status do PR |
+| **Specs** | Kanban das tarefas (todo, doing, block, done) de cada spec, com o status do PR. **Linha do tempo** abre o painel com cada evento da spec (tarefas, gates, devoluções, QA, PR, revisão, merge e travamentos) e o custo acumulado |
 | **Execução** | A árvore hierárquica ao vivo: quem está trabalhando, em qual tarefa, há quanto tempo, tokens, custo e uso do contexto |
 | **Equipe** | A hierarquia em árvore, com **+ Nova persona** e, em cada linha, **Editar** e **Desativar/Reativar**. O formulário sugere modelos conforme o provedor e oferece as skills e os MCPs do catálogo da fábrica. Clicar na persona mostra a memória dela (`PERSONA.md`, `MEMORIA.md`, `TAREFAS.md`). |
 | **Agentes** | Agentes-base em `.md`, com edição, duplicação e aviso de compartilhamento |

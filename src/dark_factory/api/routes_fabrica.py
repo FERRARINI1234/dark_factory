@@ -10,6 +10,8 @@ from dark_factory.admin.service import AdminService
 from dark_factory.api.deps import orquestrador
 from dark_factory.orchestrator.runtime import Orquestrador
 from dark_factory.store.codec import spec_para_meta, tarefa_para_meta
+from dark_factory.store.factory_store import NaoEncontrado
+from dark_factory.telemetry.linha_do_tempo import linha_com_custo
 from dark_factory.telemetry.metricas import Metricas, intervalo
 from dark_factory.telemetry.pricing import modelos_sugeridos
 
@@ -45,6 +47,16 @@ async def fabrica(orq: Orq) -> dict[str, Any]:
         "mcps_disponiveis": sorted(f.mcps_disponiveis),
         "modelos_sugeridos": modelos_sugeridos(f.precos_usd_por_mtok),
     }
+
+
+@router.get("/specs/{spec_id}/linha-do-tempo")
+async def linha_do_tempo(orq: Orq, spec_id: str) -> list[dict[str, Any]]:
+    """Eventos da spec em ordem, com o custo acumulado até cada um."""
+    try:
+        orq.store.obter_spec(spec_id.upper())
+    except NaoEncontrado as exc:
+        raise HTTPException(404, f"spec {spec_id} não existe") from exc
+    return linha_com_custo(orq.store.runtime, spec_id.upper())
 
 
 @router.get("/metricas")

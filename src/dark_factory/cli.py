@@ -207,15 +207,18 @@ def status(
     fabrica: OpcFabrica = None,
     todas: Annotated[bool, typer.Option("--todas", help="Inclui specs já mergeadas.")] = False,
     spec: Annotated[str | None, typer.Option(help="Mostra as tarefas de uma spec (ex.: SPEC-003).")] = None,
+    linha: Annotated[bool, typer.Option("--linha", help="Com --spec, mostra também a linha do tempo.")] = False,
 ) -> None:
     """Panorama da fábrica: situação, equipe, specs em aberto e demandas. Funciona com a fábrica fora do ar."""
-    from dark_factory.admin.panorama import AoVivo, detalhe_spec, panorama
+    from dark_factory.admin.panorama import AoVivo, detalhe_spec, linha_do_tempo, panorama
     from dark_factory.orchestrator.processos import RegistroServe
 
     store = _fabrica(fabrica)
     if spec:
         try:
             typer.echo(detalhe_spec(store, spec.upper()))
+            if linha:
+                typer.echo("\n" + linha_do_tempo(store, spec.upper()))
         except NaoEncontrado:
             typer.secho(f"A spec {spec} não existe.", fg="red", err=True)
             raise typer.Exit(1) from None

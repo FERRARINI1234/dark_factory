@@ -143,3 +143,6 @@ table.tab th{cursor:pointer;user-select:none} table.tab td:not(:first-child),tab
 .barra{display:grid;grid-template-columns:200px 1fr 110px;gap:10px;align-items:center;margin:6px 0}
 .barra>div{background:var(--panel2);border-radius:4px;height:12px}.barra i{display:block;height:100%;background:var(--blue);border-radius:4px}
 .barra b{text-align:right;font-weight:500}
+ol.linha{list-style:none;padding:0;margin:12px 0;border-left:2px solid var(--line)}
+ol.linha li{padding:6px 0 6px 14px;position:relative} ol.linha li::before{content:"";position:absolute;left:-5px;top:12px;width:8px;height:8px;border-radius:50%;background:var(--blue)}
+ol.linha small{display:block;color:var(--mut)}

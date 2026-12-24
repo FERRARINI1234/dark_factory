@@ -42,6 +42,8 @@ class Entrega:
     tarefas: Sequence[str]
     arquivos: Sequence[str]
     pr_url: str | None
+    marcos: Sequence[str] = ()
+    """Resumo de como foi, da linha do tempo da spec: devoluções, gates, QA, revisões, travamentos e custo."""
 
 
 def _nos_tocados(grafo: Grafo, arquivos: Sequence[str]) -> list[str]:
@@ -79,6 +81,8 @@ def registrar_entrega(raiz_fabrica: Path, grafo: Grafo, entrega: Entrega) -> tup
     ]
     if len(entrega.arquivos) > 200:
         linhas.append(f"- … e mais {len(entrega.arquivos) - 200}")
+    if entrega.marcos:
+        linhas += ["", "## Como foi", *(f"- {m}" for m in entrega.marcos)]
     if tocados:
         linhas += ["", "## Nós tocados", *(f"- [[{t}]]" for t in tocados)]
     meta = {

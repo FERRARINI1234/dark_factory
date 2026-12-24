@@ -65,12 +65,13 @@ const telas = {
       return;
     }
     app.innerHTML = `<h1>Specs</h1>` + specs.map((s) => `<div class="card" style="margin-bottom:14px">
-      <h3>${esc(s.id)} · ${esc(s.titulo)}</h3>
+      <h3>${esc(s.id)} · ${esc(s.titulo)} <button class="btn" data-linha="${esc(s.id)}">Linha do tempo</button></h3>
       <div class="mut">status <b>${esc(s.status)}</b> · dono ${esc(nomeDe(s.dono))}${s.pr?.url ? ` · PR <code>${esc(s.pr.url)}</code> (${esc(s.pr.status)})` : ""}</div>
       <div class="kanban">${STATUS.map((st) => `<div class="col"><h4>${st}</h4>${s.tarefas.filter((t) => t.status === st).map((t) => `
         <div class="t"><b>${esc(t.id)}</b> ${esc(t.titulo)}<br><span class="mut">${esc(nomeDe(t.responsavel))}</span>
         ${t.aguardando_revisao ? '<span class="tag">revisão</span>' : ""}${t.bloqueio ? `<div class="st err">${esc(t.bloqueio)}</div>` : ""}
         ${t.commit ? `<div><code>${esc(t.commit.slice(0, 8))}</code></div>` : ""}</div>`).join("")}</div>`).join("")}</div></div>`).join("");
+    app.querySelectorAll("[data-linha]").forEach((b) => (b.onclick = () => abrirLinhaDoTempo(b.dataset.linha)));
   },
 
   async execucao() {
@@ -201,6 +202,30 @@ function feedHTML() {
 }
 
 // ---------- drawer, editor, agentes, demanda ----------
+const ROTULO_EVENTO = { spec: "spec", tarefa: "tarefa", gate: "gate", revisao: "revisão", qa: "QA", travamento: "travou", aprovacao: "dono" };
+function descreverEvento(ev) {
+  const quem = nomeDe(ev.responsavel || ev.persona || ev.revisor || ev.qa);
+  switch (ev.tipo) {
+    case "spec": return `→ <b>${esc(ev.status)}</b>${ev.pr && ev.status === "pr_aberto" ? ` · <code>${esc(ev.pr)}</code>` : ""}`;
+    case "tarefa": return `<b>${esc(ev.tarefa)}</b> ${esc(ev.acao || ev.status)}${ev.motivo ? `: ${esc(ev.motivo)}` : ""} · ${esc(quem)}`;
+    case "gate": return `${esc(ev.rotulo)}${ev.tarefa ? " " + esc(ev.tarefa) : ""}: <span class="st ${ev.ok ? "live" : "err"}">${ev.ok ? "ok" : "falhou"}</span>`;
+    case "revisao": return `${esc(ev.decisao)} · ${esc(quem)}${ev.comentarios ? `<div class="mut">${esc(ev.comentarios)}</div>` : ""}`;
+    case "qa": return `${esc(ev.decisao)}${ev.motivos ? `<div class="mut">${ev.motivos.map(esc).join("<br>")}</div>` : ""}`;
+    case "travamento": return `${esc(quem)} em ${esc(ev.tarefa)}: ${esc(ev.motivo)}`;
+    default: return esc(ev.acao || "");
+  }
+}
+
+async function abrirLinhaDoTempo(specId) {
+  const eventos = await api(`/specs/${encodeURIComponent(specId)}/linha-do-tempo`);
+  const d = $("#drawer");
+  d.innerHTML = `<button class="btn" style="float:right" id="fechar">✕</button><h2>${esc(specId)} · linha do tempo</h2>
+    ${eventos.length ? `<ol class="linha">${eventos.map((ev) => `<li><small>${esc(ev.em.slice(5, 16).replace("T", " "))} · US$ ${Number(ev.custo_acumulado_usd).toFixed(4)}</small>
+      <span class="tag">${esc(ROTULO_EVENTO[ev.tipo] || ev.tipo)}</span> ${descreverEvento(ev)}</li>`).join("")}</ol>`
+      : `<div class="vazio">Sem eventos gravados para esta spec.</div>`}`;
+  d.classList.add("open");
+  $("#fechar").onclick = () => d.classList.remove("open");
+}
 async function abrirPersona(uuid) {
   const p = await api("/personas/" + uuid);
   const d = $("#drawer");

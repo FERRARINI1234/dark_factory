@@ -9,7 +9,7 @@ from typing import Any
 from dark_factory.orchestrator.events import Evento
 from dark_factory.store import jsonl_io
 
-TIPOS_DO_FLUXO = frozenset({"spec", "tarefa", "gate", "revisao", "qa", "aprovacao", "orcamento", "custo_spec"})
+TIPOS_DO_FLUXO = frozenset({"spec", "tarefa", "gate", "revisao", "qa", "aprovacao", "orcamento", "travamento"})
 """O que entra na linha do tempo. Mensagens, traces e status de persona ficam de fora: são ruído aqui."""
 
 
@@ -32,3 +32,74 @@ class LinhaDoTempo:
     def todas(self) -> Iterator[dict[str, Any]]:
         for arq in sorted(self.pasta.glob("*.jsonl")) if self.pasta.exists() else []:
             yield from jsonl_io.ler(arq)
+
+
+def descrever(ev: dict[str, Any], nomes: dict[str, str]) -> str:
+    quem = nomes.get(ev.get("responsavel") or ev.get("persona") or "", "")
+    tipo, acao = ev["tipo"], ev.get("acao")
+    if tipo == "spec":
+        pr = f" ({ev['pr']})" if ev.get("pr") and ev.get("status") in ("pr_aberto", "mergeada") else ""
+        return f"spec → {ev['status']}{pr}"
+    if tipo == "tarefa":
+        detalhe = f": {ev['motivo']}" if ev.get("motivo") else ""
+        por = f" por {nomes.get(ev['por'], ev['por'])}" if ev.get("por") and acao == "devolvida" else ""
+        return f"{ev['tarefa']} {acao or ev.get('status', '')}{por}{detalhe}" + (f" · {quem}" if quem else "")
+    if tipo == "gate":
+        alvo = f" {ev['tarefa']}" if ev.get("tarefa") else ""
+        return f"gate {ev['rotulo']}{alvo}: {'ok' if ev['ok'] else 'FALHOU'} ({ev.get('duracao_s', 0)} s)"
+    if tipo == "revisao":
+        return f"revisão do PR: {ev['decisao']} · {nomes.get(ev['revisor'], '')}"
+    if tipo == "qa":
+        motivos = f": {'; '.join(ev['motivos'])}" if ev.get("motivos") else ""
+        return f"QA: {ev['decisao']}{motivos}"
+    if tipo == "travamento":
+        return f"{quem or 'persona'} travou em {ev['tarefa']}: {ev['motivo']}"
+    return f"{tipo} {acao or ''}".strip()
+
+
+def linha_com_custo(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
+    """Os eventos da spec em ordem, cada um com o custo acumulado da spec até ali (dos spans com `spec`)."""
+    eventos = sorted(LinhaDoTempo(runtime).da_spec(spec_id), key=lambda e: e["em"])
+    pasta = runtime / "traces"
+    spans = sorted(
+        (
+            s
+            for arq in (sorted(pasta.glob("*.jsonl")) if pasta.exists() else [])
+            for s in jsonl_io.ler(arq)
+            if str(s.get("spec", "")).upper() == spec_id.upper()
+        ),
+        key=lambda s: s["em"],
+    )
+    total, i = 0.0, 0
+    for ev in eventos:
+        while i < len(spans) and spans[i]["em"] <= ev["em"]:
+            total += float(spans[i].get("custo_usd", 0.0))
+            i += 1
+        ev["custo_acumulado_usd"] = round(total, 6)
+    return eventos
+
+
+def marcos_da_spec(runtime: Path, spec_id: str, nomes: dict[str, str]) -> list[str]:
+    """O que fugiu do caminho feliz (devoluções, gates que falharam, QA, revisões, travamentos) e o custo total:
+    o resumo de "como foi" que vai para a nota de histórico do cérebro."""
+    eventos = linha_com_custo(runtime, spec_id)
+    marcos = [
+        descrever(ev, nomes)
+        for ev in eventos
+        if (ev["tipo"] == "tarefa" and ev.get("acao") in ("devolvida", "bloqueada"))
+        or (ev["tipo"] == "gate" and not ev.get("ok"))
+        or ev["tipo"] in ("qa", "revisao", "travamento")
+    ]
+    if eventos:
+        marcos.append(f"custo da spec até o merge: US$ {eventos[-1]['custo_acumulado_usd']:.4f}")
+    return marcos
+
+
+def texto_da_linha(runtime: Path, spec_id: str, nomes: dict[str, str]) -> str:
+    eventos = linha_com_custo(runtime, spec_id)
+    if not eventos:
+        return "Linha do tempo vazia (eventos são gravados a partir desta versão)."
+    return "\n".join(
+        f"{ev['em'][:16].replace('T', ' ')}  US$ {ev['custo_acumulado_usd']:.4f}  {descrever(ev, nomes)}"
+        for ev in eventos
+    )

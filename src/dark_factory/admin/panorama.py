@@ -11,6 +11,7 @@ from dark_factory.isolamento import Nivel, nivel_efetivo
 from dark_factory.orchestrator.ociosidade import tem_tarefa_aberta
 from dark_factory.orchestrator.session_state import EstadoSessoes
 from dark_factory.store.factory_store import FactoryStore
+from dark_factory.telemetry.linha_do_tempo import texto_da_linha
 
 ENCERRADAS = {StatusSpec.MERGEADA}
 
@@ -92,3 +93,9 @@ def detalhe_spec(store: FactoryStore, spec_id: str) -> str:
         extra += f" · commit {t.commit[:8]}" if t.commit else ""
         linhas.append(f"- {t.id} [{t.status.value}] {t.titulo} · {nomes.get(t.responsavel or '', '—')}{extra}")
     return "\n".join(linhas)
+
+
+def linha_do_tempo(store: FactoryStore, spec_id: str) -> str:
+    store.obter_spec(spec_id)
+    nomes = {p.uuid: p.nome for p in store.listar_personas()}
+    return f"## Linha do tempo da {spec_id}\n" + texto_da_linha(store.runtime, spec_id, nomes)

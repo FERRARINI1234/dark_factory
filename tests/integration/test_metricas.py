@@ -132,3 +132,32 @@ async def test_metricas_pela_api_pelo_mcp_admin_e_pela_cli(bancada: Bancada, mon
     r2 = CliRunner().invoke(app, ["metricas", "-f", str(bancada.store.raiz), "--desde", "7d"])
     assert r2.exit_code == 0 and "Diego" in r2.output and "0.0200" in r2.output
     assert CliRunner().invoke(app, ["metricas", "-f", str(bancada.store.raiz), "--desde", "x"]).exit_code == 2
+
+
+async def test_linha_do_tempo_na_api_no_mcp_e_na_cli(bancada: Bancada, montar_cena: MontarCena) -> None:
+    b = bancada
+    b.f.eventos.ouvir(LinhaDoTempo(b.store.runtime).gravar)
+    s = b.spec("Linha")
+    t = b.tarefa(s, "A")
+    commitar(await b.iniciar(s, t), "a.py", "a = 1\n")
+    Telemetria.carregar(b.store.runtime).registrar_span({"persona": DIEGO, "spec": s, "tarefa": t, "custo_usd": 0.5})
+    b.f.reportar_conclusao(b.diego, s, t, "feito")
+    b.f.devolver_tarefa(b.sofia, s, t, "faltou teste")
+
+    orq = montar_cena(b.store, padrao=eco).orq
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=criar_app(orq)), base_url="http://t") as c:
+        eventos = (await c.get(f"/api/specs/{s.lower()}/linha-do-tempo")).json()
+        assert [e.get("acao") for e in eventos if e["tipo"] == "tarefa"] == [
+            "criada",
+            "iniciada",
+            "concluida",
+            "devolvida",
+        ]
+        assert eventos[-1]["custo_acumulado_usd"] == pytest.approx(0.5)
+        assert (await c.get("/api/specs/SPEC-404/linha-do-tempo")).status_code == 404
+    asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
+    async with servidor_no_ar(asgi) as raiz:
+        erro, texto = await chamar_ferramenta(f"{raiz}/admin/{token_admin()}", "admin_ver_spec", spec_id=s)
+        assert not erro and "Linha do tempo" in texto and "devolvida por Sofia: faltou teste" in texto
+    r = CliRunner().invoke(app, ["status", "-f", str(b.store.raiz), "--spec", s, "--linha"])
+    assert r.exit_code == 0 and "US$ 0.5000" in r.output and "T-01 devolvida" in r.output

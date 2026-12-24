@@ -9,7 +9,7 @@ from mcp.server.mcpserver import Context
 
 from dark_factory.admin.fabricas import criar_fabrica
 from dark_factory.admin.modelos import aplicar_modelo
-from dark_factory.admin.panorama import detalhe_spec, panorama
+from dark_factory.admin.panorama import detalhe_spec, linha_do_tempo, panorama
 from dark_factory.admin.service import AdminService, GestaoInvalida
 from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
 from dark_factory.domain.models import Mensagem, TipoMensagem
@@ -266,10 +266,11 @@ def criar_mcp_admin(orq: Orquestrador, token: str) -> MCPServer:
 
     @mcp.tool()
     def admin_ver_spec(spec_id: str, ctx: Context) -> str:
-        """Tarefas de uma spec (ex.: SPEC-003): status, responsável, bloqueios, revisão pendente e commits."""
+        """Tarefas de uma spec (ex.: SPEC-003): status, responsável, bloqueios, revisão pendente e commits, e a linha
+        do tempo (tarefas, gates, devoluções, QA, PR, revisão, merge e travamentos, com o custo acumulado)."""
         autorizar(ctx)
         try:
-            return detalhe_spec(orq.store, spec_id.upper())
+            return detalhe_spec(orq.store, spec_id.upper()) + "\n\n" + linha_do_tempo(orq.store, spec_id.upper())
         except NaoEncontrado as exc:
             raise Recusa(f"A spec {spec_id} não existe.") from exc
 

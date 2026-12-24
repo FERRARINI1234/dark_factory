@@ -299,6 +299,9 @@ class SupervisorSessoes:
         estado = self.telemetria.personas[uuid]
         estado.status, estado.turno_desde = "travada", None
         self.eventos.publicar("persona", persona=uuid, status="travada", motivo=motivo)
+        if uuid in self.tarefa_corrente:
+            spec, tarefa = self.tarefa_corrente[uuid]
+            self.eventos.publicar("travamento", spec=spec, tarefa=tarefa, persona=uuid, motivo=motivo)
         persona = self.store.obter_persona(uuid)
         if self.avisar and persona.superior:
             self.avisar(
