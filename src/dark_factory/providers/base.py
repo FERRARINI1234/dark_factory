@@ -12,7 +12,7 @@ from typing import Any, Literal, Protocol
 
 import psutil
 
-from dark_factory.isolamento import Fronteira
+from dark_factory.providers.isolamento import Fronteira
 
 TipoEvento = Literal["sessao", "texto", "ferramenta", "uso", "fim_turno", "erro", "encerrada"]
 

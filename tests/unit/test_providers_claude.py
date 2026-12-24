@@ -6,10 +6,10 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers import claude
 from dark_factory.providers.base import AdapterEvent
 from dark_factory.providers.claude import ClaudeAdapter
+from dark_factory.providers.isolamento import Fronteira, Nivel
 from tests.support.sessao import sessao_spec
 
 STREAMS_GRAVADOS = Path(__file__).parent.parent / "fixtures" / "streams"

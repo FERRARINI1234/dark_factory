@@ -12,8 +12,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.base import AdapterEvent, SessaoSpec
+from dark_factory.providers.isolamento import Fronteira, Nivel
 from dark_factory.providers.por_turno import AdaptadorPorTurno
 
 PASSO_COM_FERRAMENTA = "tool-calls"

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from dark_factory.isolamento import Fronteira, Nivel
 from dark_factory.providers.base import AdapterEvent
+from dark_factory.providers.isolamento import Fronteira, Nivel
 from dark_factory.providers.opencode import OpenCodeAdapter, traduzir
 from tests.support.sessao import sessao_spec
 

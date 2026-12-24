@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from dark_factory.domain.models import Fabrica, Gate
-from dark_factory.isolamento import (
+from dark_factory.providers.isolamento import (
     Fronteira,
     Nivel,
     argumentos_bwrap,

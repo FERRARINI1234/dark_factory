@@ -46,7 +46,7 @@ Translate them into the CLI's own flags or settings files.
 - Add the value to `Provedor` in `domain/models.py` and the class to the map in `providers/__init__.py`.
 - Add its default binary and test model to `providers/contrato.py`, and its CLI to `doctor` in `cli.py`.
 - Add suggested models to `telemetry/pricing.py` (with prices, if the CLI does not report cost).
-- If it cannot enforce the `regras` level, make `nivel_efetivo` in `isolamento.py` demote it.
+- If it cannot enforce the `regras` level, make `nivel_efetivo` in `providers/isolamento.py` demote it.
 
 ## 4. Test it
 

@@ -19,7 +19,7 @@ a persona. O que a suíte do alvo precisar a mais vai em `gates.ambiente` no `FA
 
 ## A fronteira
 
-Ela é calculada num só lugar (`src/dark_factory/isolamento.py`) e vale para todos os provedores.
+Ela é calculada num só lugar (`src/dark_factory/providers/isolamento.py`) e vale para todos os provedores.
 
 - **Escrita permitida:**
   - a pasta da persona, `worktrees/<persona>/`, com um worktree por spec;

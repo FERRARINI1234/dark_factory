@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from dark_factory.domain.models import Spec, StatusSpec, StatusTarefa
-from dark_factory.isolamento import Nivel, nivel_efetivo
 from dark_factory.orchestrator.ociosidade import tem_tarefa_aberta
 from dark_factory.orchestrator.session_state import EstadoSessoes
+from dark_factory.providers.isolamento import Nivel, nivel_efetivo
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry.linha_do_tempo import texto_da_linha
 
