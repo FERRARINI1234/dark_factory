@@ -73,11 +73,10 @@ def descrever(ev: dict[str, Any], nomes: dict[str, str]) -> str:
     return f"{tipo} {acao or ''}".strip()
 
 
-def linha_com_custo(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
-    """Os eventos da spec em ordem, cada um com o custo acumulado da spec até ali (dos spans com `spec`)."""
-    eventos = sorted(LinhaDoTempo(runtime).da_spec(spec_id), key=lambda e: e["em"])
+def spans_da_spec(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
+    """Os spans de custo (traces) com esta spec, em ordem de tempo."""
     pasta = runtime / "traces"
-    spans = sorted(
+    return sorted(
         (
             s
             for arq in (sorted(pasta.glob("*.jsonl")) if pasta.exists() else [])
@@ -86,6 +85,12 @@ def linha_com_custo(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
         ),
         key=lambda s: s["em"],
     )
+
+
+def linha_com_custo(runtime: Path, spec_id: str) -> list[dict[str, Any]]:
+    """Os eventos da spec em ordem, cada um com o custo acumulado da spec até ali (dos spans com `spec`)."""
+    eventos = sorted(LinhaDoTempo(runtime).da_spec(spec_id), key=lambda e: e["em"])
+    spans = spans_da_spec(runtime, spec_id)
     total, i = 0.0, 0
     for ev in eventos:
         while i < len(spans) and spans[i]["em"] <= ev["em"]:
