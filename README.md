@@ -173,6 +173,15 @@ repete até a aprovação.
 
 **Instalar**
 
+Do PyPI (a partir da 0.5.0) ou direto do GitHub:
+
+```bash
+uv tool install dark-factory                                              # PyPI
+uv tool install git+https://github.com/FERRARINI1234/dark_factory.git     # GitHub, a versão da main
+```
+
+Ou a partir de um clone:
+
 ```bash
 git clone https://github.com/FERRARINI1234/dark_factory.git
 cd dark_factory
@@ -650,6 +659,13 @@ integracoes/       skills e commands para o Claude Code e o Cursor (instalados p
 ```
 
 Contribuições são bem-vindas: abra uma issue ou um PR.
+
+### Publicar uma versão
+
+Uma tag `v*` dispara a esteira [`release.yml`](.github/workflows/release.yml): ela roda os gates, gera o pacote,
+confere que ele instala, publica no TestPyPI e, depois da aprovação no ambiente `pypi` do GitHub, no PyPI. A
+publicação usa Trusted Publishing (OIDC), sem token guardado. O histórico de versões fica no
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licença
 
