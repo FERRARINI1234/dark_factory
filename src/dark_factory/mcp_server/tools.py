@@ -32,6 +32,7 @@ from dark_factory.store.factory_store import SECOES_MEMORIA, FactoryStore, NaoEn
 
 SINCRONIZACAO = "sincronizacao"
 GATE_MERGE = "gate_merge"
+QA_SMOKE = "qa_smoke"
 SECAO_POR_NOME = dict(zip(("projeto", "preferencias", "aprendizados", "erros"), SECOES_MEMORIA, strict=True))
 """Nome curto (usado pela ferramenta) → título da seção em MEMORIA.md."""
 
@@ -43,6 +44,7 @@ class Correio(Protocol):
 class FluxoSpec(Protocol):
     async def apos_mudanca_de_tarefa(self, spec_id: str) -> None: ...
     async def apos_revisao_de_pr(self, spec_id: str, aprovado: bool, comentarios: str) -> None: ...
+    async def apos_qa(self, spec_id: str, aprovado: bool, motivos: list[str], qa: str) -> list[str]: ...
 
 
 class Recusa(ToolError):
@@ -643,7 +645,9 @@ class FerramentasFabrica:
         if destino.uuid not in self._subarvore(ch):
             raise Recusa(f"{destino.nome} não está abaixo de você na hierarquia.")
         if destino.uuid in protegidas(self.store.carregar_fabrica()):
-            raise Recusa(f"{destino.nome} é o Supervisor ou o revisor de PR da fábrica e não pode ser dispensada.")
+            raise Recusa(
+                f"{destino.nome} é o Supervisor, o revisor de PR ou o QA da fábrica e não pode ser dispensada."
+            )
         if tem_tarefa_aberta(self.store, destino.uuid):
             raise Recusa(f"{destino.nome} tem tarefa aberta: reatribua ou conclua antes de dispensar.")
         if not motivo.strip():
@@ -684,6 +688,29 @@ class FerramentasFabrica:
         self.eventos.publicar("revisao", spec=spec_id, decisao=decisao, revisor=ch.uuid, comentarios=comentarios)
         await self.fluxo.apos_revisao_de_pr(spec_id, decisao == "aprovar", comentarios)
         return "Revisão registrada."
+
+    # ---------- QA ----------
+    def _spec_em_qa(self, ch: Persona, spec_id: str) -> None:
+        if ch.uuid != self.store.carregar_fabrica().qa:
+            raise Recusa("Só a persona de QA da fábrica decide o QA.")
+        spec = self._spec(spec_id)
+        if spec.status is not StatusSpec.EM_QA:
+            raise Recusa(f"{spec_id} não está em QA (status {spec.status.value}).")
+
+    async def qa_aprovar(self, ch: Persona, spec_id: str, observacao: str = "") -> str:
+        self._spec_em_qa(ch, spec_id)
+        self.eventos.publicar("qa", spec=spec_id, decisao="aprovar", qa=ch.uuid, observacao=observacao)
+        await self.fluxo.apos_qa(spec_id, True, [], ch.uuid)
+        return "QA aprovado; o PR segue."
+
+    async def qa_reprovar(self, ch: Persona, spec_id: str, motivos: list[str]) -> str:
+        self._spec_em_qa(ch, spec_id)
+        motivos = [m.strip() for m in motivos if m.strip()]
+        if not motivos:
+            raise Recusa("Reprovar exige ao menos um motivo (um por problema).")
+        self.eventos.publicar("qa", spec=spec_id, decisao="reprovar", qa=ch.uuid, motivos=motivos)
+        criadas = await self.fluxo.apos_qa(spec_id, False, motivos, ch.uuid)
+        return f"QA reprovado; tarefas de correção: {', '.join(criadas) or '—'}."
 
 
 def _nome_wt(p: Persona) -> str:

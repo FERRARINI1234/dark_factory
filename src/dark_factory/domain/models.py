@@ -26,6 +26,7 @@ class StatusSpec(StrEnum):
     EM_ANDAMENTO = "em_andamento"
     TRAVADA = "travada"
     CONCLUIDA = "concluida"
+    EM_QA = "em_qa"
     PR_ABERTO = "pr_aberto"
     EM_REVISAO = "em_revisao"
     MUDANCAS_PEDIDAS = "mudancas_pedidas"
@@ -108,6 +109,10 @@ class Fabrica:
     host: str = "auto"
     supervisor: str | None = None
     revisor_pr: str | None = None
+    qa: str | None = None
+    """Persona de QA: aprova ou reprova a spec antes do PR. Sem ela, só o `comando_qa` (se houver) roda."""
+    comando_qa: str | None = None
+    """Smoke do alvo rodado na integração antes do PR (ex.: `uv run python -m app --smoke`)."""
     catalogos_agentes: tuple[CatalogoAgentes, ...] = ()
     kbs_externas: tuple[str, ...] = ()
     compactacao_pct: int = 80

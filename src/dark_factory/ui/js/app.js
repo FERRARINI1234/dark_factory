@@ -53,6 +53,7 @@ const telas = {
       <div><small>Teto</small><span>${f.teto_gasto_usd ? usd(f.teto_gasto_usd) : "—"}</span></div></div>
       <div class="kv"><span>Repositório alvo</span><span><code>${esc(f.repo_alvo)}</code> · base <code>${esc(f.branch_base)}</code></span>
       <span>Supervisor</span><span>${esc(nomeDe(f.supervisor))}</span><span>Revisor de PR</span><span>${esc(nomeDe(f.revisor_pr))}</span>
+      <span>QA</span><span>${f.qa ? esc(nomeDe(f.qa)) : "—"}${f.comando_qa ? ` · <code>${esc(f.comando_qa)}</code>` : ""}</span>
       <span>Paralelismo</span><span>${f.paralelismo_max} sessões</span>
       <span>Situação</span><span class="st ${f.pausada ? "wait" : "live"}">${f.pausada ? "pausada · " + esc(f.motivo) : "rodando"}</span></div>`;
   },

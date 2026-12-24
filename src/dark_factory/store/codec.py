@@ -74,6 +74,8 @@ def fabrica_para_meta(f: Fabrica) -> dict[str, Any]:
         "host": f.host,
         "supervisor": f.supervisor,
         "revisor_pr": f.revisor_pr,
+        "qa": f.qa,
+        "comando_qa": f.comando_qa,
         "catalogos_agentes": [{"provedor": c.provedor.value, "caminho": c.caminho} for c in f.catalogos_agentes],
         "kbs_externas": list(f.kbs_externas),
         "compactacao_pct": f.compactacao_pct,
@@ -129,6 +131,8 @@ def fabrica_de_meta(raiz: Path, meta: dict[str, Any], descricao: str = "") -> Fa
         host=meta.get("host", "auto"),
         supervisor=meta.get("supervisor"),
         revisor_pr=meta.get("revisor_pr"),
+        qa=meta.get("qa"),
+        comando_qa=meta.get("comando_qa"),
         catalogos_agentes=tuple(
             CatalogoAgentes(Provedor(c["provedor"]), c["caminho"]) for c in meta.get("catalogos_agentes") or ()
         ),

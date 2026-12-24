@@ -30,7 +30,7 @@ def tem_tarefa_aberta(store: FactoryStore, uuid: str) -> bool:
 
 def protegidas(fabrica: Fabrica) -> set[str]:
     """Quem não entra na contagem nem pode ser dispensado: o Supervisor e o revisor de PR."""
-    return {u for u in (fabrica.supervisor, fabrica.revisor_pr) if u}
+    return {u for u in (fabrica.supervisor, fabrica.revisor_pr, fabrica.qa) if u}
 
 
 class Ociosidade:

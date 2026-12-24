@@ -313,6 +313,16 @@ def criar_servidor_mcp(ferramentas: FerramentasFabrica, tokens: Tokens) -> MCPSe
         """Revisor de PR: decisao = 'aprovar' ou 'pedir_mudancas'."""
         return await f.revisar_pr(quem(ctx), spec_id, decisao, comentarios)
 
+    @mcp.tool()
+    async def qa_aprovar(spec_id: str, ctx: Context, observacao: str = "") -> str:
+        """QA: a spec em QA cumpre os critérios de pronto; o PR é aberto."""
+        return await f.qa_aprovar(quem(ctx), spec_id, observacao)
+
+    @mcp.tool()
+    async def qa_reprovar(spec_id: str, motivos: list[str], ctx: Context) -> str:
+        """QA: reprova a spec em QA. Um motivo por problema; cada um vira uma tarefa de correção."""
+        return await f.qa_reprovar(quem(ctx), spec_id, motivos)
+
     return mcp
 
 

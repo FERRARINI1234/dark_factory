@@ -27,3 +27,7 @@ class FluxoNulo:
 
     async def apos_revisao_de_pr(self, spec_id: str, aprovado: bool, comentarios: str) -> None:
         self.revisoes.append((spec_id, aprovado, comentarios))
+
+    async def apos_qa(self, spec_id: str, aprovado: bool, motivos: list[str], qa: str) -> list[str]:
+        self.revisoes.append((spec_id, aprovado, "; ".join(motivos)))
+        return []

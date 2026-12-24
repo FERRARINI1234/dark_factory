@@ -140,6 +140,10 @@ repete até a aprovação.
   se a base andou durante a revisão.
 - **Gate de merge.** Depois da sincronização, o gate roda de novo. Se falhar, a spec volta para "em
   andamento" com a tarefa "Corrigir falha do gate de merge".
+- **QA (opcional).** Depois do gate de merge e antes do PR. Só com `comando_qa`, ele é mais um gate: se
+  falhar, vira a tarefa "Corrigir falha do comando de QA". Com a persona `qa`, a spec vai para `em_qa`, e
+  ela recebe o worktree da integração e a saída do comando. Ela decide com `qa_aprovar` (o PR abre) ou
+  `qa_reprovar(motivos)`: cada motivo vira uma tarefa de correção e, integradas, a spec volta ao QA.
 - **Sessões que não somem.** Um turno acima de `timeout_turno_s` recebe um pedido de status; sem resposta,
   a persona fica **travada**, o chefe é avisado e a vaga é liberada. Se o processo do provedor morrer, a
   sessão é retomada pelo mesmo `sessao_id`, com espera crescente, até 3 vezes. Ao reiniciar a fábrica, quem
@@ -293,7 +297,8 @@ ajusta as habilidades da equipe com `designar_habilidades`.
 **Aguardando ordens.** Uma persona sem tarefa aberta fica no estado "aguardando ordens": não procura trabalho
 nem explora a máquina, só responde ao que lhe perguntarem. Passado `ociosidade_max_h`, o chefe dela é avisado
 uma vez e pode atribuir uma tarefa ou dispensá-la com `dispensar_persona`. A dispensa desativa a persona,
-como o `persona disable`, e mantém a memória e os arquivos. O Supervisor e o revisor de PR não entram na conta.
+como o `persona disable`, e mantém a memória e os arquivos. O Supervisor, o revisor de PR e o QA não entram
+na conta.
 
 **Personalidade e memória.** O `PERSONA.md` pode ter uma seção `## Personalidade` (tom, valores, estilo de
 trabalho, colaboração), editável na UI, com `dark-factory persona edit Diego --personalidade "..."` ou pelo
@@ -458,6 +463,8 @@ gates:                     # opcional, mas recomendado
   timeout_s: 600
   integracao: true         # antes de cada commit de tarefa
   merge: true              # depois da sincronização com a base, antes do PR e do merge
+qa: <uuid>                 # opcional: persona que aprova ou reprova a spec antes do PR
+comando_qa: uv run python -m app --smoke   # opcional: smoke na integração antes do PR
 isolamento: regras         # nenhum | regras | sandbox (ver docs/ISOLATION.md)
 sandbox:
   negar: [dark-factory, sudo, git push, git rebase, git worktree]   # comandos de shell negados às personas

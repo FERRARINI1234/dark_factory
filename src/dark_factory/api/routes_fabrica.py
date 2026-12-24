@@ -34,6 +34,8 @@ async def fabrica(orq: Orq) -> dict[str, Any]:
         "branch_base": f.branch_base,
         "supervisor": f.supervisor,
         "revisor_pr": f.revisor_pr,
+        "qa": f.qa,
+        "comando_qa": f.comando_qa,
         "paralelismo_max": f.paralelismo_max,
         "teto_gasto_usd": orq.freios.teto_usd,
         "pausada": orq.freios.pausada,

@@ -8,12 +8,12 @@ from dataclasses import replace
 from dark_factory.brain.grafo import Cerebro
 from dark_factory.brain.historico import Entrega, objetivo_da_spec, registrar_entrega
 from dark_factory.brain.lint import verificar
-from dark_factory.domain.models import Mensagem, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem
+from dark_factory.domain.models import Gate, Mensagem, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem
 from dark_factory.domain.states import status_derivado_da_spec, validar_transicao_spec
 from dark_factory.git_svc.integration import Integracao
 from dark_factory.git_svc.worktrees import GitErro, Worktrees, git
 from dark_factory.host_svc.base import HostErro, HostPR, PedidoPR
-from dark_factory.mcp_server.tools import GATE_MERGE, SINCRONIZACAO, Correio
+from dark_factory.mcp_server.tools import GATE_MERGE, QA_SMOKE, SINCRONIZACAO, Correio
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.quality.gates import Gates, isolamento_de
 from dark_factory.store.factory_store import FactoryStore, agora
@@ -159,7 +159,82 @@ class FluxoDeSpec:
         except GitErro as exc:
             self._avisar(spec.supervisor, spec, f"Não consegui sincronizar a {spec.id} com a base: {exc}")
             return
-        await self._abrir_pr(spec)
+        if await self._qa_liberou(spec):
+            await self._abrir_pr(spec)
+
+    async def _qa_liberou(self, spec: Spec) -> bool:
+        """Sem QA configurado, libera. Só com `comando_qa`, ele é um gate antes do PR. Com a persona de QA, a spec
+        vai para em_qa e ela decide (com a saída do comando, se houver); o PR espera a decisão."""
+        fabrica = self.store.carregar_fabrica_commitada()
+        if not fabrica.qa and not fabrica.comando_qa:
+            return True
+        integracao = self.worktrees.pasta(spec.id, "integracao")
+        saida = ""
+        if fabrica.comando_qa:
+            timeout = fabrica.gates.timeout_s if fabrica.gates else Gate(fabrica.comando_qa).timeout_s
+            r = await self.gates.rodar(Gate(fabrica.comando_qa, timeout), integracao, spec.id, "qa")
+            if not fabrica.qa:
+                if not r.ok:
+                    self._tarefa_de_sistema(
+                        spec,
+                        QA_SMOKE,
+                        "Corrigir falha do comando de QA",
+                        StatusTarefa.TODO,
+                        f"O comando de QA (`{fabrica.comando_qa}`) falhou na integração da spec. Delegue a correção "
+                        f"ou corrija. Quando ela for integrada, o PR segue.\n\n{r.resumo()}",
+                    )
+                return r.ok
+            saida = (
+                f"\n\nSaída do comando de QA (`{fabrica.comando_qa}`): {'passou' if r.ok else 'FALHOU'}.\n{r.resumo()}"
+            )
+        self._mudar(spec, StatusSpec.EM_QA)
+        self._avisar(
+            fabrica.qa,
+            spec,
+            f"A {spec.id} ({spec.titulo}) está pronta para QA. O código integrado está em {integracao}. Leia a spec "
+            "com ver_spec, confira cada critério de pronto exercitando o sistema (não só lendo o diff) e decida: "
+            "qa_aprovar, ou qa_reprovar com um motivo por problema (cada motivo vira uma tarefa de correção)." + saida,
+        )
+        return False
+
+    async def apos_qa(self, spec_id: str, aprovado: bool, motivos: list[str], qa: str) -> list[str]:
+        """Aprovado: abre o PR. Reprovado: cada motivo vira uma tarefa e a spec volta a em_andamento. Devolve os ids
+        das tarefas criadas."""
+        async with self._locks[spec_id]:
+            spec = self.store.obter_spec(spec_id)
+            if aprovado:
+                await self._abrir_pr(spec)
+                return []
+            criadas = [self._tarefa_de_correcao(spec, motivo, qa) for motivo in motivos]
+            spec = self._mudar(spec, StatusSpec.EM_ANDAMENTO)
+            lista = "\n".join(f"- {t}: {m}" for t, m in zip(criadas, motivos, strict=True))
+            self._avisar(
+                spec.dono or spec.supervisor,
+                spec,
+                f"O QA reprovou a {spec.id}. Tarefas de correção criadas, sem responsável:\n{lista}\n\n"
+                "Delegue cada uma (delegar_tarefa). Quando todas forem integradas, a spec volta ao QA.",
+            )
+            return criadas
+
+    def _tarefa_de_correcao(self, spec: Spec, motivo: str, qa: str) -> str:
+        supervisor = spec.dono or spec.supervisor
+        tarefa = Tarefa(
+            id=self.store.proximo_id_tarefa(spec.id),
+            spec=spec.id,
+            titulo=f"QA: {motivo.strip().splitlines()[0][:70]}",
+            status=StatusTarefa.TODO,
+            responsavel=None,
+            revisor=supervisor,
+            criada_por=qa,
+            corpo=f"## Descrição\nReprovado no QA: {motivo.strip()}\n\n"
+            "## Critério de pronto\nO QA aprova este ponto.\n\n## Histórico\n",
+        )
+        self.store.salvar_tarefa(tarefa)
+        self.store.commit(f"{spec.id}/{tarefa.id}: correção pedida pelo QA")
+        self.eventos.publicar(
+            "tarefa", spec=spec.id, tarefa=tarefa.id, status=tarefa.status.value, acao="criada", titulo=tarefa.titulo
+        )
+        return tarefa.id
 
     async def _abrir_pr(self, spec: Spec) -> None:
         fabrica = self.store.carregar_fabrica()
