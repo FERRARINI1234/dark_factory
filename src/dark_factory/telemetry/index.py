@@ -10,52 +10,52 @@ from dark_factory.store import jsonl_io
 
 
 @dataclass
-class EstadoPersona:
-    status: str = "ociosa"
-    tarefa_atual: str | None = None
-    contexto: int = 0
+class AgentState:
+    status: str = "idle"
+    current_task: str | None = None
+    context: int = 0
     tokens: int = 0
-    custo_usd: float = 0.0
-    segundos_ativa: float = 0.0
-    turno_desde: datetime | None = None
-    sessao_id: str | None = None
+    cost_usd: float = 0.0
+    active_seconds: float = 0.0
+    turn_since: datetime | None = None
+    session_id: str | None = None
 
 
 @dataclass
-class Telemetria:
-    """Índice em memória (estado ao vivo por persona e custo acumulado), reconstruído de .runtime/traces."""
+class Telemetry:
+    """In-memory index (live state per agent and accumulated cost), rebuilt from .runtime/traces."""
 
-    pasta: Path
-    personas: dict[str, EstadoPersona] = field(default_factory=lambda: defaultdict(EstadoPersona))
-    custo_por_spec: dict[str, float] = field(default_factory=lambda: defaultdict(float))
+    folder: Path
+    agents: dict[str, AgentState] = field(default_factory=lambda: defaultdict(AgentState))
+    cost_per_spec: dict[str, float] = field(default_factory=lambda: defaultdict(float))
 
     @classmethod
-    def carregar(cls, runtime: Path) -> Telemetria:
+    def load(cls, runtime: Path) -> Telemetry:
         t = cls(runtime / "traces")
-        for arq in sorted(t.pasta.glob("*.jsonl")) if t.pasta.exists() else []:
-            for span in jsonl_io.ler(arq):
-                t._acumular(span)
+        for file in sorted(t.folder.glob("*.jsonl")) if t.folder.exists() else []:
+            for span in jsonl_io.read(file):
+                t._accumulate(span)
         return t
 
-    def _acumular(self, span: dict[str, Any]) -> None:
-        estado = self.personas[span["persona"]]
-        estado.tokens += int(span.get("tokens_in", 0)) + int(span.get("tokens_out", 0))
-        estado.custo_usd += float(span.get("custo_usd", 0.0))
-        estado.segundos_ativa += float(span.get("duracao_s", 0.0))
+    def _accumulate(self, span: dict[str, Any]) -> None:
+        state = self.agents[span["agent"]]
+        state.tokens += int(span.get("tokens_in", 0)) + int(span.get("tokens_out", 0))
+        state.cost_usd += float(span.get("cost_usd", 0.0))
+        state.active_seconds += float(span.get("duration_s", 0.0))
         if span.get("spec"):
-            self.custo_por_spec[span["spec"]] += float(span.get("custo_usd", 0.0))
+            self.cost_per_spec[span["spec"]] += float(span.get("cost_usd", 0.0))
 
-    def registrar_span(self, span: dict[str, Any]) -> None:
-        span.setdefault("em", datetime.now().astimezone().isoformat())
-        jsonl_io.acrescentar(self.pasta / f"{span['em'][:10]}.jsonl", span)
-        self._acumular(span)
+    def record_span(self, span: dict[str, Any]) -> None:
+        span.setdefault("at", datetime.now().astimezone().isoformat())
+        jsonl_io.append(self.folder / f"{span['at'][:10]}.jsonl", span)
+        self._accumulate(span)
 
     @property
-    def custo_total(self) -> float:
-        return sum(e.custo_usd for e in self.personas.values())
+    def total_cost(self) -> float:
+        return sum(e.cost_usd for e in self.agents.values())
 
-    def foto(self) -> dict[str, dict[str, Any]]:
+    def snapshot(self) -> dict[str, dict[str, Any]]:
         return {
-            uuid: {**asdict(e), "turno_desde": e.turno_desde.isoformat() if e.turno_desde else None}
-            for uuid, e in self.personas.items()
+            uuid: {**asdict(e), "turn_since": e.turn_since.isoformat() if e.turn_since else None}
+            for uuid, e in self.agents.items()
         }

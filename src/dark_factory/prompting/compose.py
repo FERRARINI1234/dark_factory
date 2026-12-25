@@ -4,74 +4,87 @@ from dataclasses import dataclass
 from importlib import resources
 from importlib.resources.abc import Traversable
 
-from dark_factory.catalog.agents import AgenteBase
-from dark_factory.domain.models import Persona
+from dark_factory.catalog.roles import Role
+from dark_factory.domain.models import Agent
 
 
 @dataclass(frozen=True, slots=True)
-class ContextoSessao:
-    persona: Persona
-    agente: AgenteBase
-    memoria: str
-    chefe: Persona | None
-    subordinados: tuple[Persona, ...]
+class SessionContext:
+    agent: Agent
+    role: Role
+    memory: str
+    manager: Agent | None
+    reports: tuple[Agent, ...]
     handoff: str | None = None
-    mapa: str = ""
+    map_data: str = ""
+    language: str = "en"
 
 
-LIMITE_MAPA = 6000
-"""O mapa entra inteiro no prompt de toda persona: acima disso, é cortado com aviso (mantenha-o curto)."""
+MAP_LIMIT = 6000
+"""The map goes whole into every agent's prompt: above this size it is cut, with a notice (keep it short)."""
 
 
 def _templates() -> Traversable:
     return resources.files("dark_factory.prompting").joinpath("templates")
 
 
-def regras_da_fabrica() -> str:
-    return _templates().joinpath("regras_fabrica.md").read_text(encoding="utf-8")
+LANGUAGE_NAMES = {"pt-BR": "Brazilian Portuguese", "en": "English", "es": "Spanish"}
 
 
-def habilidades_embutidas() -> dict[str, str]:
-    """Habilidades que a própria fábrica fornece (ex.: cerebro-curar), pelo nome."""
-    pasta = _templates().joinpath("habilidades")
+def language_name(code: str) -> str:
+    """Readable name of a language code; an unknown code is used as it is."""
+    return LANGUAGE_NAMES.get(code) or LANGUAGE_NAMES.get(code.split("-")[0], code)
+
+
+def factory_rules(language: str = "en") -> str:
+    rules = _templates().joinpath("factory_rules.md").read_text(encoding="utf-8").rstrip()
+    return (
+        f"{rules}\n\n## Language\nWrite specs, tasks, commit messages, pull request titles and descriptions, "
+        f"knowledge notes and every message in {language_name(language)}.\n"
+    )
+
+
+def builtin_skills() -> dict[str, str]:
+    """Skills the factory itself provides (e.g. knowledge-curate), by name."""
+    folder = _templates().joinpath("skills")
     return {
-        a.name.removesuffix(".md"): a.read_text(encoding="utf-8") for a in pasta.iterdir() if a.name.endswith(".md")
+        s.name.removesuffix(".md"): s.read_text(encoding="utf-8") for s in folder.iterdir() if s.name.endswith(".md")
     }
 
 
-def _mapa(texto: str) -> str:
-    texto = texto.strip()
-    if not texto:
-        return "# Mapa do cérebro\n\n(ainda vazio: a primeira demanda monta o cérebro)"
-    if len(texto) > LIMITE_MAPA:
-        texto = texto[:LIMITE_MAPA].rsplit("\n", 1)[0] + "\n\n(mapa cortado: leia o resto com cerebro_ler MAPA)"
-    return f"# Mapa do cérebro\n\n{texto}"
+def _map(text: str) -> str:
+    text = text.strip()
+    if not text:
+        return "# Knowledge map\n\n(still empty: the first request builds the knowledge base)"
+    if len(text) > MAP_LIMIT:
+        text = text[:MAP_LIMIT].rsplit("\n", 1)[0] + "\n\n(map truncated: read the rest with knowledge_read MAP)"
+    return f"# Knowledge map\n\n{text}"
 
 
-def _equipe(ctx: ContextoSessao) -> str:
-    chefe = f"{ctx.chefe.nome} ({ctx.chefe.funcao})" if ctx.chefe else "nenhum — você é o topo (Supervisor)"
-    subs = ", ".join(f"{s.nome} ({s.funcao})" for s in ctx.subordinados) or "nenhum"
-    criar = "pode" if ctx.persona.pode_criar_personas else "não pode"
-    limite = f" (máximo {ctx.persona.max_subordinados} subordinados)" if ctx.persona.pode_criar_personas else ""
-    return f"- Chefe: {chefe}\n- Subordinados: {subs}\n- Você {criar} contratar novas personas{limite}."
+def _team(ctx: SessionContext) -> str:
+    manager = f"{ctx.manager.name} ({ctx.manager.title})" if ctx.manager else "none: you are at the top (Supervisor)"
+    reports = ", ".join(f"{s.name} ({s.title})" for s in ctx.reports) or "none"
+    hire = "can" if ctx.agent.can_hire else "cannot"
+    limit = f" (at most {ctx.agent.max_reports} reports)" if ctx.agent.can_hire else ""
+    return f"- Manager: {manager}\n- Reports: {reports}\n- You {hire} hire new agents{limit}."
 
 
-def compor_contexto(ctx: ContextoSessao) -> str:
-    p = ctx.persona
-    partes = [
-        regras_da_fabrica(),
-        f"# Quem você é\n\nVocê é **{p.nome}**, {p.funcao}. Seu identificador é `{p.uuid}`.\n\n{p.quem_sou}".rstrip()
-        + (f"\n\n## Sua personalidade\n{p.personalidade.strip()}" if p.personalidade.strip() else ""),
-        f"## Sua equipe\n{_equipe(ctx)}",
-        f"## Habilidades declaradas\nSkills: {', '.join(p.skills) or '—'}. MCPs: {', '.join(p.mcps) or '—'}.",
-        f"# Seu agente-base: {ctx.agente.nome}\n\n{ctx.agente.corpo.strip()}",
-        f"# Sua memória\n\n{ctx.memoria.strip() or '(ainda vazia)'}",
+def compose_context(ctx: SessionContext) -> str:
+    p = ctx.agent
+    parts = [
+        factory_rules(ctx.language),
+        f"# Who you are\n\nYou are **{p.name}**, {p.title}. Your identifier is `{p.uuid}`.\n\n{p.about}".rstrip()
+        + (f"\n\n## Your personality\n{p.personality.strip()}" if p.personality.strip() else ""),
+        f"## Your team\n{_team(ctx)}",
+        f"## Declared skills\nSkills: {', '.join(p.skills) or '—'}. MCPs: {', '.join(p.mcps) or '—'}.",
+        f"# Your role: {ctx.role.name}\n\n{ctx.role.body.strip()}",
+        f"# Your memory\n\n{ctx.memory.strip() or '(still empty)'}",
     ]
-    embutidas = habilidades_embutidas()
-    partes.extend(embutidas[nome].strip() for nome in p.skills if nome in embutidas)
-    partes.append(_mapa(ctx.mapa))
+    builtin = builtin_skills()
+    parts.extend(builtin[name].strip() for name in p.skills if name in builtin)
+    parts.append(_map(ctx.map_data))
     if ctx.handoff:
-        partes.append(
-            f"# Continuação\n\nSua sessão anterior foi renovada por limite de contexto. Handoff:\n\n{ctx.handoff}"
+        parts.append(
+            f"# Continuation\n\nYour previous session was renewed at the context limit. Handoff:\n\n{ctx.handoff}"
         )
-    return "\n\n---\n\n".join(partes) + "\n"
+    return "\n\n---\n\n".join(parts) + "\n"

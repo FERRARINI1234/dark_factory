@@ -9,29 +9,29 @@ from typing import Protocol
 from dark_factory.domain.models import PullRequest
 
 
-class HostErro(RuntimeError):
+class HostError(RuntimeError):
     pass
 
 
 @dataclass(frozen=True, slots=True)
-class PedidoPR:
+class PullRequestDraft:
     branch: str
     base: str
-    titulo: str
-    corpo: str
+    title: str
+    body: str
     issue: str | None = None
-    """Issue (GitHub) ou work item (Azure DevOps) que o PR fecha."""
+    """Issue (GitHub) or work item (Azure DevOps) that the PR closes."""
 
 
 @dataclass(frozen=True, slots=True)
 class Issue:
-    numero: str
-    titulo: str
-    corpo: str
+    number: str
+    title: str
+    body: str
     url: str
 
 
-PADROES_DE_ISSUE = (
+ISSUE_PATTERNS = (
     re.compile(r"github\.com/[^/\s]+/[^/\s]+/issues/(\d+)"),
     re.compile(r"/_workitems/edit/(\d+)"),
     re.compile(r"\bAB#(\d+)\b"),
@@ -39,48 +39,48 @@ PADROES_DE_ISSUE = (
 )
 
 
-class IssueInvalida(ValueError):
+class InvalidIssue(ValueError):
     pass
 
 
-def numero_de_issue(valor: str | None) -> str | None:
-    """'#12', '12' ou vazio; qualquer outra coisa é recusada (o número vai para o corpo do PR e para o gh/az)."""
-    numero = (valor or "").strip().lstrip("#")
-    if not numero:
+def issue_number(value: str | None) -> str | None:
+    """'#12', '12' or empty; anything else is refused (the number goes into the PR body and to gh/az)."""
+    number = (value or "").strip().lstrip("#")
+    if not number:
         return None
-    if not re.fullmatch(r"\d{1,9}", numero):
-        raise IssueInvalida(f"issue '{valor}' inválida: passe só o número, como 12 ou #12")
-    return numero
+    if not re.fullmatch(r"\d{1,9}", number):
+        raise InvalidIssue(f"invalid issue '{value}': pass just the number, like 12 or #12")
+    return number
 
 
-def issue_citada(texto: str) -> str | None:
-    """Número da primeira issue citada no texto: URL de issue do GitHub, de work item do Azure DevOps, AB#N ou #N."""
-    for padrao in PADROES_DE_ISSUE:
-        if achado := padrao.search(texto):
-            return achado.group(1)
+def cited_issue(text: str) -> str | None:
+    """Number of the first issue cited in the text: a GitHub issue URL, an Azure DevOps work item URL, AB#N or #N."""
+    for pattern in ISSUE_PATTERNS:
+        if finding := pattern.search(text):
+            return finding.group(1)
     return None
 
 
 class HostPR(Protocol):
-    """Onde vive o repositório alvo: abrir PR, registrar a revisão do agente e fazer o merge."""
+    """Where the target repository lives: open the PR, record the agent's review and merge."""
 
-    nome: str
+    name: str
 
-    async def abrir_pr(self, pedido: PedidoPR) -> PullRequest: ...
-    async def registrar_revisao(self, pr: PullRequest, aprovado: bool, comentarios: str) -> None: ...
+    async def open_pr(self, draft: PullRequestDraft) -> PullRequest: ...
+    async def record_review(self, pr: PullRequest, approved: bool, comments: str) -> None: ...
     async def merge(self, pr: PullRequest) -> bool:
-        """True se mergeou; False se uma política do host impediu (aguardando_politica)."""
+        """True if it merged; False if a host policy blocked it (awaiting_policy)."""
         ...
 
-    async def estado(self, pr: PullRequest) -> str:
-        """'aberto', 'mergeado' ou 'fechado' (sem merge): usado no modo de aprovação `host`."""
+    async def state(self, pr: PullRequest) -> str:
+        """'open', 'merged' or 'closed' (without merge): used in `host` approval mode."""
         ...
 
-    async def ler_issue(self, numero: str) -> Issue: ...
-    async def comentar_issue(self, numero: str, texto: str) -> None: ...
+    async def read_issue(self, number: str) -> Issue: ...
+    async def comment_issue(self, number: str, text: str) -> None: ...
 
 
-async def rodar(cwd: Path, *args: str) -> tuple[int, str, str]:
+async def run(cwd: Path, *args: str) -> tuple[int, str, str]:
     proc = await asyncio.create_subprocess_exec(
         *args, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
@@ -88,15 +88,15 @@ async def rodar(cwd: Path, *args: str) -> tuple[int, str, str]:
     return proc.returncode or 0, out.decode().strip(), err.decode().strip()
 
 
-def numero_do_pr(url: str | None) -> str:
-    achado = re.search(r"/(\d+)/?$", url or "")
-    if not achado:
-        raise HostErro(f"não reconheço o número do PR em {url!r}")
-    return achado.group(1)
+def pr_number(url: str | None) -> str:
+    finding = re.search(r"/(\d+)/?$", url or "")
+    if not finding:
+        raise HostError(f"cannot find the PR number in {url!r}")
+    return finding.group(1)
 
 
-def url_do_commit(url_do_pr: str | None, sha: str) -> str | None:
-    """O commit no host, derivado da URL do PR: GitHub (`…/pull/N`) e Azure DevOps (`…/_git/repo/pullrequest/N`).
-    Host local, ou URL que não reconheço: None."""
-    achado = re.match(r"(https?://.+?)/(?:pull|pullrequest)/\d+/?$", url_do_pr or "")
-    return f"{achado.group(1)}/commit/{sha}" if achado else None
+def commit_url(pr_url: str | None, sha: str) -> str | None:
+    """The commit on the host, derived from the PR URL: GitHub (`…/pull/N`) and Azure DevOps
+    (`…/_git/repo/pullrequest/N`). Local host, or an unrecognized URL: None."""
+    finding = re.match(r"(https?://.+?)/(?:pull|pullrequest)/\d+/?$", pr_url or "")
+    return f"{finding.group(1)}/commit/{sha}" if finding else None

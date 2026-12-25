@@ -4,95 +4,95 @@ import uuid
 from dataclasses import replace
 from typing import Any
 
-from dark_factory.catalog.agents import Catalogo
-from dark_factory.domain.models import Demanda, Persona, Provedor
-from dark_factory.store.factory_store import FactoryStore, agora
+from dark_factory.catalog.roles import Catalog
+from dark_factory.domain.models import Agent, Provider, Request
+from dark_factory.store.factory_store import FactoryStore, now
 
 
-class GestaoInvalida(ValueError):
+class InvalidManagement(ValueError):
     pass
 
 
-CAMPOS_EDITAVEIS = {
-    "nome",
-    "funcao",
-    "superior",
-    "provedor",
-    "modelo",
-    "agente_base",
+EDITABLE_FIELDS = {
+    "name",
+    "title",
+    "manager",
+    "provider",
+    "model",
+    "role",
     "skills",
     "mcps",
-    "janela_contexto_max",
-    "pode_criar_personas",
-    "max_subordinados",
-    "ativo",
-    "quem_sou",
-    "personalidade",
+    "context_window_max",
+    "can_hire",
+    "max_reports",
+    "active",
+    "about",
+    "personality",
 }
 
 
 class AdminService:
-    """Gestão de personas, agentes e demandas. Usado pela CLI, pela API, pelo MCP de administração
-    e pela ferramenta criar_persona das próprias personas."""
+    """Management of agents, roles and requests. Used by the CLI, the API, the admin MCP and the agents' own
+    hire_agent tool."""
 
     def __init__(self, store: FactoryStore) -> None:
         self.store = store
 
     @property
-    def catalogo(self) -> Catalogo:
-        return Catalogo(self.store.carregar_fabrica())
+    def catalog(self) -> Catalog:
+        return Catalog(self.store.load_factory())
 
-    def _validar(self, persona: Persona) -> None:
-        if not persona.nome.strip() or not persona.funcao.strip():
-            raise GestaoInvalida("nome e função são obrigatórios")
-        if persona.superior and persona.superior not in {p.uuid for p in self.store.listar_personas()}:
-            raise GestaoInvalida(f"superior {persona.superior} não existe")
-        if persona.superior == persona.uuid:
-            raise GestaoInvalida("uma persona não pode ser chefe de si mesma")
-        self.catalogo.resolver(persona.agente_base)
+    def _validate(self, agent: Agent) -> None:
+        if not agent.name.strip() or not agent.title.strip():
+            raise InvalidManagement("name and title are required")
+        if agent.manager and agent.manager not in {p.uuid for p in self.store.list_agents()}:
+            raise InvalidManagement(f"manager {agent.manager} does not exist")
+        if agent.manager == agent.uuid:
+            raise InvalidManagement("an agent cannot be its own manager")
+        self.catalog.resolver(agent.role)
 
-    def criar_persona(self, criado_por: str | None = None, **campos: Any) -> Persona:
-        campos.setdefault("uuid", str(uuid.uuid4()))
-        campos["provedor"] = Provedor(campos["provedor"])
-        campos["skills"] = tuple(campos.get("skills") or ())
-        campos["mcps"] = tuple(campos.get("mcps") or ())
-        persona = Persona(criado_por=criado_por, **campos)
-        self._validar(persona)
-        self.store.salvar_persona(persona)
-        self.store.commit(f"persona: contrata {persona.nome} ({persona.funcao})")
-        return persona
+    def hire_agent(self, created_by: str | None = None, **fields: Any) -> Agent:
+        fields.setdefault("uuid", str(uuid.uuid4()))
+        fields["provider"] = Provider(fields["provider"])
+        fields["skills"] = tuple(fields.get("skills") or ())
+        fields["mcps"] = tuple(fields.get("mcps") or ())
+        agent = Agent(created_by=created_by, **fields)
+        self._validate(agent)
+        self.store.save_agent(agent)
+        self.store.commit(f"agent: hire {agent.name} ({agent.title})")
+        return agent
 
-    def editar_persona(self, uuid_persona: str, **mudancas: Any) -> Persona:
-        invalidos = set(mudancas) - CAMPOS_EDITAVEIS
-        if invalidos:
-            raise GestaoInvalida(f"campos não editáveis: {', '.join(sorted(invalidos))}")
-        if "provedor" in mudancas:
-            mudancas["provedor"] = Provedor(mudancas["provedor"])
-        for campo in ("skills", "mcps"):
-            if campo in mudancas:
-                mudancas[campo] = tuple(mudancas[campo])
-        persona = replace(self.store.obter_persona(uuid_persona), **mudancas)
-        self._validar(persona)
-        self.store.salvar_persona(persona)
-        self.store.commit(f"persona: edita {persona.nome}")
-        return persona
+    def edit_agent(self, agent_uuid: str, **changes: Any) -> Agent:
+        invalid = set(changes) - EDITABLE_FIELDS
+        if invalid:
+            raise InvalidManagement(f"fields not editable: {', '.join(sorted(invalid))}")
+        if "provider" in changes:
+            changes["provider"] = Provider(changes["provider"])
+        for field_name in ("skills", "mcps"):
+            if field_name in changes:
+                changes[field_name] = tuple(changes[field_name])
+        agent = replace(self.store.get_agent(agent_uuid), **changes)
+        self._validate(agent)
+        self.store.save_agent(agent)
+        self.store.commit(f"agent: edit {agent.name}")
+        return agent
 
-    def subordinados(self, uuid_persona: str) -> list[Persona]:
-        return [p for p in self.store.listar_personas() if p.superior == uuid_persona and p.ativo]
+    def reports(self, agent_uuid: str) -> list[Agent]:
+        return [p for p in self.store.list_agents() if p.manager == agent_uuid and p.active]
 
-    def registrar_demanda(
-        self, titulo: str, texto: str, origem: str, prioridade: str = "normal", issue: str | None = None
-    ) -> Demanda:
-        demanda = self.store.registrar_demanda(
-            Demanda(
-                arquivo="",
-                titulo=titulo,
-                texto=texto,
-                origem=origem,
-                criada_em=agora(),
-                prioridade=prioridade,
+    def submit_request(
+        self, title: str, text: str, source: str, priority: str = "normal", issue: str | None = None
+    ) -> Request:
+        request = self.store.submit_request(
+            Request(
+                file="",
+                title=title,
+                text=text,
+                source=source,
+                created_at=now(),
+                priority=priority,
                 issue=issue,
             )
         )
-        self.store.commit(f"demanda: {titulo}")
-        return demanda
+        self.store.commit(f"request: {title}")
+        return request

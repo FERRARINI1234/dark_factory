@@ -1,435 +1,449 @@
-// dark_factory UI — telas do mock validado, com dados de /api e eventos ao vivo de /api/events.
-import { telaCerebro } from "./cerebro.js";
-import { telaMetricas } from "./metricas.js";
-import { telaLineage } from "./lineage.js";
-import { telaQuadro } from "./quadro.js";
-import { telaRelatorio } from "./relatorio.js";
+// dark_factory UI: the validated mock screens, fed by /api and live events from /api/events.
+import { knowledgeScreen } from "./knowledge.js";
+import { metricsScreen } from "./metrics.js";
+import { historyScreen } from "./history.js";
+import { boardScreen } from "./board.js";
+import { reportScreen } from "./report.js";
 
 const $ = (sel) => document.querySelector(sel);
 const app = $("#app");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const usd = (v) => "US$ " + Number(v || 0).toFixed(2);
-const kt = (v) => Number(v || 0).toLocaleString("pt-BR");
-const STATUS = ["todo", "doing", "block", "done"];
+const num = (v) => Number(v || 0).toLocaleString("en-US");
+const STATUSES = ["todo", "doing", "blocked", "done"];
 
-const rotuloStatus = (st) => (st || "ociosa").replaceAll("_", " ");
-const classeStatus = (st) => ({ trabalhando: "live", travada: "err", retomando: "wait", alertada: "wait" })[st] || "idle";
+const statusLabel = (st) => (st || "idle").replaceAll("_", " ");
+const statusClass = (st) => ({ working: "live", stuck: "err", resuming: "wait", alerted: "wait" })[st] || "idle";
 
-async function api(caminho, opcoes = {}) {
-  const r = await fetch("/api" + caminho, {
+async function api(path, options = {}) {
+  const r = await fetch("/api" + path, {
     headers: { "Content-Type": "application/json" },
-    ...opcoes,
-    body: opcoes.body ? JSON.stringify(opcoes.body) : undefined,
+    ...options,
+    body: options.body ? JSON.stringify(options.body) : undefined,
   });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
 
-const estado = { fabrica: null, personas: [], feed: [] };
-const nomeDe = (uuid) => estado.personas.find((p) => p.uuid === uuid)?.nome || uuid || "—";
+const state = { factory: null, agents: [], feed: [] };
+const nameOf = (uuid) => state.agents.find((p) => p.uuid === uuid)?.name || uuid || "—";
+const pauseLabel = (paused) => (paused ? "Resume factory" : "Pause factory");
 
-async function recarregar() {
-  [estado.fabrica, estado.personas] = await Promise.all([api("/fabrica"), api("/personas")]);
-  $("#titulo").textContent = "dark_factory · " + estado.fabrica.nome;
-  $("#bt-pausa").textContent = estado.fabrica.pausada ? "Retomar fábrica" : "Pausar fábrica";
+async function reload() {
+  [state.factory, state.agents] = await Promise.all([api("/factory"), api("/agents")]);
+  $("#title").textContent = "dark_factory · " + state.factory.name;
+  $("#bt-pause").textContent = pauseLabel(state.factory.paused);
 }
 
-// ---------- telas ----------
-const telas = {
-  async metricas(arg) {
-    await telaMetricas({ app, api, esc, arg });
-  },
-  async relatorio() {
-    await telaRelatorio({ app, api, esc });
+// ---------- screens ----------
+const screens = {
+  async metrics(arg) {
+    await metricsScreen({ app, api, esc, arg });
   },
 
-  async cerebro(arg) {
-    await telaCerebro({ app, api, esc, arg });
+  async report() {
+    await reportScreen({ app, api, esc });
   },
 
-  async quadro() {
-    await telaQuadro({ app, api, esc, estado, abrirLinhaDoTempo });
+  async knowledge(arg) {
+    await knowledgeScreen({ app, api, esc, arg });
   },
 
-  async fabrica() {
-    const f = estado.fabrica;
+  async board() {
+    await boardScreen({ app, api, esc, state, openTimeline });
+  },
+
+  async factory() {
+    const f = state.factory;
     const specs = await api("/specs");
-    const ativas = estado.personas.filter((p) => p.estado?.status === "trabalhando").length;
-    app.innerHTML = `<h1>${esc(f.nome)}</h1><div class="mut">${esc(f.descricao || "")}</div>
-      <div class="kpis"><div><small>Personas</small><span>${estado.personas.length}</span></div>
-      <div><small>Trabalhando agora</small><span>${ativas}</span></div>
+    const working = state.agents.filter((p) => p.state?.status === "working").length;
+    app.innerHTML = `<h1>${esc(f.name)}</h1><div class="mut">${esc(f.description || "")}</div>
+      <div class="kpis"><div><small>Agents</small><span>${state.agents.length}</span></div>
+      <div><small>Working now</small><span>${working}</span></div>
       <div><small>Specs</small><span>${specs.length}</span></div>
-      <div><small>Gasto total</small><span>${usd(f.custo_total_usd)}</span></div>
-      <div><small>Teto</small><span>${f.teto_gasto_usd ? usd(f.teto_gasto_usd) : "—"}</span></div></div>
-      <div class="kv"><span>Repositório alvo</span><span><code>${esc(f.repo_alvo)}</code> · base <code>${esc(f.branch_base)}</code></span>
-      <span>Supervisor</span><span>${esc(nomeDe(f.supervisor))}</span><span>Revisor de PR</span><span>${esc(nomeDe(f.revisor_pr))}</span>
-      <span>QA</span><span>${f.qa ? esc(nomeDe(f.qa)) : "—"}${f.comando_qa ? ` · <code>${esc(f.comando_qa)}</code>` : ""}</span>
-      <span>Paralelismo</span><span>${f.paralelismo_max} sessões</span>
-      <span>Situação</span><span class="st ${f.pausada ? "wait" : "live"}">${f.pausada ? "pausada · " + esc(f.motivo) : "rodando"}</span>
-      <span>Avisos no navegador</span><span><button class="btn" id="bt-avisos">${avisosLigados() ? "Desligar" : "Ligar"}</button>
-      <span class="mut">persona travada, gate falhando, teto de gasto, PR aberto, merge</span></span></div>`;
-    $("#bt-avisos").onclick = async () => {
-      if (avisosLigados()) localStorage.removeItem("df-avisos");
-      else if ("Notification" in window && (await Notification.requestPermission()) === "granted") localStorage.setItem("df-avisos", "1");
-      rotear();
+      <div><small>Total spend</small><span>${usd(f.total_cost_usd)}</span></div>
+      <div><small>Budget</small><span>${f.budget_usd ? usd(f.budget_usd) : "—"}</span></div></div>
+      <div class="kv"><span>Target repository</span><span><code>${esc(f.target_repo)}</code> · base <code>${esc(f.base_branch)}</code></span>
+      <span>Supervisor</span><span>${esc(nameOf(f.supervisor))}</span><span>PR reviewer</span><span>${esc(nameOf(f.reviewer))}</span>
+      <span>QA</span><span>${f.qa ? esc(nameOf(f.qa)) : "—"}${f.qa_command ? ` · <code>${esc(f.qa_command)}</code>` : ""}</span>
+      <span>Parallelism</span><span>${esc(f.max_parallel)} sessions</span>
+      <span>Status</span><span class="st ${f.paused ? "wait" : "live"}">${f.paused ? "paused · " + esc(f.reason) : "running"}</span>
+      <span>Browser notifications</span><span><button class="btn" id="bt-notify">${notificationsOn() ? "Turn off" : "Turn on"}</button>
+      <span class="mut">stuck agent, failing checks, budget reached, PR opened, merge</span></span></div>`;
+    $("#bt-notify").onclick = async () => {
+      if (notificationsOn()) localStorage.removeItem("df-notifications");
+      else if ("Notification" in window && (await Notification.requestPermission()) === "granted") localStorage.setItem("df-notifications", "1");
+      route();
     };
   },
 
   async specs(arg, sub) {
-    if (arg && sub === "lineage") return telaLineage({ app, api, esc, estado, specId: decodeURIComponent(arg) });
+    if (arg && sub === "history") return historyScreen({ app, api, esc, state, specId: decodeURIComponent(arg) });
     const specs = await api("/specs");
     if (!specs.length) {
-      app.innerHTML = `<h1>Specs</h1><div class="vazio">Nenhuma spec ainda. Mande uma demanda: o Supervisor transforma em spec e tarefas.</div>`;
+      app.innerHTML = `<h1>Specs</h1><div class="empty">No specs yet. Send a request: the Supervisor turns it into a spec and tasks.</div>`;
       return;
     }
     app.innerHTML = `<h1>Specs</h1>` + specs.map((s) => `<div class="card" style="margin-bottom:14px">
-      <h3>${esc(s.id)} · ${esc(s.titulo)} <button class="btn" data-linha="${esc(s.id)}">Linha do tempo</button>
-        <a class="btn" href="#/specs/${encodeURIComponent(s.id)}/lineage">Lineage</a></h3>
-      <div class="mut">status <b>${esc(s.status)}</b> · dono ${esc(nomeDe(s.dono))}${s.pr?.url ? ` · PR <code>${esc(s.pr.url)}</code> (${esc(s.pr.status)})` : ""}</div>
-      ${s.bloqueada_orcamento ? `<div class="toolbar"><span class="st err">bloqueada pelo teto de gasto</span><button class="btn" data-liberar="${esc(s.id)}">Liberar mais US$</button></div>` : ""}
-      ${s.status === "aguardando_dono" ? (estado.fabrica.aprovacao === "dono"
-        ? `<div class="toolbar"><button class="btn pri" data-aprovar="${esc(s.id)}">Aprovar merge</button><button class="btn danger" data-reprovar="${esc(s.id)}">Reprovar</button></div>`
-        : `<div class="st wait">O revisor aprovou: faça o merge no host; a fábrica segue sozinha.</div>`) : ""}
-      <div class="kanban">${STATUS.map((st) => `<div class="col"><h4>${st}</h4>${s.tarefas.filter((t) => t.status === st).map((t) => `
-        <div class="t"><b>${esc(t.id)}</b> ${esc(t.titulo)}<br><span class="mut">${esc(nomeDe(t.responsavel))}</span>
-        ${t.aguardando_revisao ? '<span class="tag">revisão</span>' : ""}${t.bloqueio ? `<div class="st err">${esc(t.bloqueio)}</div>` : ""}
+      <h3>${esc(s.id)} · ${esc(s.title)} <button class="btn" data-timeline="${esc(s.id)}">Timeline</button>
+        <a class="btn" href="#/specs/${encodeURIComponent(s.id)}/history">History</a></h3>
+      <div class="mut">status <b>${esc(s.status)}</b> · owner ${esc(nameOf(s.owner))}${s.pr?.url ? ` · PR <code>${esc(s.pr.url)}</code> (${esc(s.pr.status)})` : ""}</div>
+      ${s.budget_blocked ? `<div class="toolbar"><span class="st err">blocked by the budget</span><button class="btn" data-raise="${esc(s.id)}">Raise budget</button></div>` : ""}
+      ${s.status === "awaiting_owner" ? (state.factory.approval === "owner"
+        ? `<div class="toolbar"><button class="btn pri" data-approve="${esc(s.id)}">Approve merge</button><button class="btn danger" data-reject="${esc(s.id)}">Reject</button></div>`
+        : `<div class="st wait">The reviewer approved: merge on the host; the factory carries on by itself.</div>`) : ""}
+      <div class="kanban">${STATUSES.map((st) => `<div class="col"><h4>${st}</h4>${s.tasks.filter((t) => t.status === st).map((t) => `
+        <div class="t"><b>${esc(t.id)}</b> ${esc(t.title)}<br><span class="mut">${esc(nameOf(t.assignee))}</span>
+        ${t.awaiting_review ? '<span class="tag">review</span>' : ""}${t.blocker ? `<div class="st err">${esc(t.blocker)}</div>` : ""}
         ${t.commit ? `<div><code>${esc(t.commit.slice(0, 8))}</code></div>` : ""}</div>`).join("")}</div>`).join("")}</div></div>`).join("");
-    app.querySelectorAll("[data-linha]").forEach((b) => (b.onclick = () => abrirLinhaDoTempo(b.dataset.linha)));
-    const decidir = async (id, aprovar, motivos = []) => {
-      try { await api(`/specs/${encodeURIComponent(id)}/aprovacao`, { method: "POST", body: { aprovar, motivos } }); }
+    app.querySelectorAll("[data-timeline]").forEach((b) => (b.onclick = () => openTimeline(b.dataset.timeline)));
+    const decide = async (id, approve, reasons = []) => {
+      try { await api(`/specs/${encodeURIComponent(id)}/approval`, { method: "POST", body: { approve, reasons } }); }
       catch (e) { alert(e.message); }
-      rotear();
+      route();
     };
-    app.querySelectorAll("[data-liberar]").forEach((b) => (b.onclick = async () => {
-      const valor = Number(prompt("Quanto somar ao teto desta spec (US$)?", "5"));
-      if (!(valor > 0)) return;
-      try { await api(`/specs/${encodeURIComponent(b.dataset.liberar)}/liberar`, { method: "POST", body: { mais_usd: valor } }); }
+    app.querySelectorAll("[data-raise]").forEach((b) => (b.onclick = async () => {
+      const amount = Number(prompt("How much to add to this spec's budget (US$)?", "5"));
+      if (!(amount > 0)) return;
+      try { await api(`/specs/${encodeURIComponent(b.dataset.raise)}/raise-budget`, { method: "POST", body: { more_usd: amount } }); }
       catch (e) { alert(e.message); }
-      rotear();
+      route();
     }));
-    app.querySelectorAll("[data-aprovar]").forEach((b) => (b.onclick = () => decidir(b.dataset.aprovar, true)));
-    app.querySelectorAll("[data-reprovar]").forEach((b) => (b.onclick = () => {
-      const texto = prompt("Motivos da reprovação (um por linha; cada um vira uma tarefa):");
-      if (texto && texto.trim()) decidir(b.dataset.reprovar, false, texto.split("\n"));
+    app.querySelectorAll("[data-approve]").forEach((b) => (b.onclick = () => decide(b.dataset.approve, true)));
+    app.querySelectorAll("[data-reject]").forEach((b) => (b.onclick = () => {
+      const text = prompt("Reasons for rejecting (one per line; each becomes a task):");
+      if (text && text.trim()) decide(b.dataset.reject, false, text.split("\n"));
     }));
   },
 
-  async execucao() {
+  async runs() {
     const specs = await api("/specs");
-    const atual = {};
-    specs.forEach((s) => s.tarefas.filter((t) => t.status === "doing" && t.responsavel).forEach((t) => (atual[t.responsavel] = `${s.id}/${t.id} ${t.titulo}`)));
-    const raiz = estado.personas.filter((p) => !p.superior);
-    const no = (p) => {
-      const e = p.estado || {};
-      const pct = Math.min(100, Math.round((100 * (e.contexto || 0)) / (p.janela_contexto_max || 1)));
-      const filhos = estado.personas.filter((x) => x.superior === p.uuid);
-      const cls = e.status === "trabalhando" ? "live" : "";
-      return `<li><div class="node ${cls} ${p.superior ? "" : "sup"}" data-p="${esc(p.uuid)}">
-        ${p.criado_por ? '<span class="new">contratada</span>' : ""}
-        <div class="role">${esc(p.funcao)}</div><div class="nm">${esc(p.nome)}</div>
-        <div class="task">${esc(atual[p.uuid] || "sem tarefa")}</div>
-        <div class="st ${classeStatus(e.status)}">${esc(rotuloStatus(e.status))}</div>
+    const current = {};
+    specs.forEach((s) => s.tasks.filter((t) => t.status === "doing" && t.assignee).forEach((t) => (current[t.assignee] = `${s.id}/${t.id} ${t.title}`)));
+    const roots = state.agents.filter((p) => !p.manager);
+    const node = (p) => {
+      const e = p.state || {};
+      const pct = Math.min(100, Math.round((100 * (e.context || 0)) / (p.context_window_max || 1)));
+      const reports = state.agents.filter((x) => x.manager === p.uuid);
+      const cls = e.status === "working" ? "live" : "";
+      return `<li><div class="node ${cls} ${p.manager ? "" : "sup"}" data-p="${esc(p.uuid)}">
+        ${p.created_by ? '<span class="new">hired</span>' : ""}
+        <div class="role">${esc(p.title)}</div><div class="nm">${esc(p.name)}</div>
+        <div class="task">${esc(current[p.uuid] || "no task")}</div>
+        <div class="st ${statusClass(e.status)}">${esc(statusLabel(e.status))}</div>
         <div class="ctx"><i class="${pct >= 80 ? "hi" : ""}" style="width:${pct}%"></i></div>
-        <div class="mut">${kt(e.contexto)} / ${kt(p.janela_contexto_max)} · ${usd(e.custo_usd)}</div>
-        <span class="tag prov-${p.provedor === "claude" ? "claude" : "google"}">${esc(p.provedor)} · ${esc(p.modelo)}</span></div>
-        ${filhos.length ? `<ul>${filhos.map(no).join("")}</ul>` : ""}</li>`;
+        <div class="mut">${num(e.context)} / ${num(p.context_window_max)} · ${usd(e.cost_usd)}</div>
+        <span class="tag prov-${p.provider === "claude" ? "claude" : "google"}">${esc(p.provider)} · ${esc(p.model)}</span></div>
+        ${reports.length ? `<ul>${reports.map(node).join("")}</ul>` : ""}</li>`;
     };
-    app.innerHTML = `<h1>Execução ao vivo</h1>
-      <div class="two"><div class="canvas tree"><ul>${raiz.map(no).join("")}</ul></div>
-      <div class="card"><h2>Trace ao vivo</h2><div class="feed" id="feed">${feedHTML()}</div></div></div>`;
-    app.querySelectorAll(".node").forEach((n) => n.addEventListener("click", () => abrirPersona(n.dataset.p)));
+    app.innerHTML = `<h1>Live runs</h1>
+      <div class="two"><div class="canvas tree"><ul>${roots.map(node).join("")}</ul></div>
+      <div class="card"><h2>Live trace</h2><div class="feed" id="feed">${feedHTML()}</div></div></div>`;
+    app.querySelectorAll(".node").forEach((n) => n.addEventListener("click", () => openAgent(n.dataset.p)));
   },
 
-  async equipe() {
-    const ordem = [];
-    const visitar = (p, nivel) => {
-      ordem.push([p, nivel]);
-      estado.personas.filter((x) => x.superior === p.uuid).forEach((x) => visitar(x, nivel + 1));
+  async team() {
+    const order = [];
+    const visit = (p, level) => {
+      order.push([p, level]);
+      state.agents.filter((x) => x.manager === p.uuid).forEach((x) => visit(x, level + 1));
     };
-    estado.personas.filter((p) => !p.superior || !estado.personas.some((x) => x.uuid === p.superior)).forEach((p) => visitar(p, 0));
-    app.innerHTML = `<div class="toolbar" style="justify-content:space-between"><h1 style="margin:0">Equipe</h1>
-      <button class="btn pri" id="eq-nova">+ Nova persona</button></div>
-      <div class="mut">Clique numa persona para ver a memória dela e abrir o chat. A hierarquia define quem delega a quem.</div>
-      <table style="margin-top:12px"><tr><th>Nome</th><th>Função</th><th>Provedor / modelo</th><th>Agente-base</th><th>Status</th><th>Gasto</th><th></th></tr>
-      ${ordem.map(([p, nivel]) => `<tr class="click ${p.ativo ? "" : "inativa"}" data-p="${esc(p.uuid)}">
-      <td style="padding-left:${10 + nivel * 22}px">${nivel ? '<span class="mut">↳</span> ' : ""}<b>${esc(p.nome)}</b>${p.ativo ? "" : ' <span class="tag">inativa</span>'}
-      ${p.pode_criar_personas ? '<span class="tag">contrata</span>' : ""}</td>
-      <td>${esc(p.funcao)}</td><td>${esc(p.provedor)} · ${esc(p.modelo)}</td><td>${esc(p.agente_base)}</td>
-      <td><span class="st ${classeStatus(p.estado?.status)}">${esc(rotuloStatus(p.estado?.status))}</span></td><td>${usd(p.estado?.custo_usd)}</td>
-      <td class="acoes"><button class="btn" data-editar="${esc(p.uuid)}">Editar</button>
-      <button class="btn ${p.ativo ? "danger" : ""}" data-ativo="${esc(p.uuid)}">${p.ativo ? "Desativar" : "Reativar"}</button></td></tr>`).join("")}</table>`;
-    $("#eq-nova").onclick = () => abrirEditor();
-    app.querySelectorAll("tr.click").forEach((r) => r.addEventListener("click", () => abrirPersona(r.dataset.p)));
-    app.querySelectorAll("button[data-editar]").forEach((b) => b.addEventListener("click", (ev) => {
+    state.agents.filter((p) => !p.manager || !state.agents.some((x) => x.uuid === p.manager)).forEach((p) => visit(p, 0));
+    app.innerHTML = `<div class="toolbar" style="justify-content:space-between"><h1 style="margin:0">Team</h1>
+      <button class="btn pri" id="team-hire">+ Hire agent</button></div>
+      <div class="mut">Click an agent to see its memory and open the chat. The hierarchy defines who delegates to whom.</div>
+      <table style="margin-top:12px"><tr><th>Name</th><th>Title</th><th>Provider / model</th><th>Role</th><th>Status</th><th>Spend</th><th></th></tr>
+      ${order.map(([p, level]) => `<tr class="click ${p.active ? "" : "inactive"}" data-p="${esc(p.uuid)}">
+      <td style="padding-left:${10 + level * 22}px">${level ? '<span class="mut">↳</span> ' : ""}<b>${esc(p.name)}</b>${p.active ? "" : ' <span class="tag">dismissed</span>'}
+      ${p.can_hire ? '<span class="tag">hires</span>' : ""}</td>
+      <td>${esc(p.title)}</td><td>${esc(p.provider)} · ${esc(p.model)}</td><td>${esc(p.role)}</td>
+      <td><span class="st ${statusClass(p.state?.status)}">${esc(statusLabel(p.state?.status))}</span></td><td>${usd(p.state?.cost_usd)}</td>
+      <td class="actions"><button class="btn" data-edit="${esc(p.uuid)}">Edit</button>
+      <button class="btn ${p.active ? "danger" : ""}" data-active="${esc(p.uuid)}">${p.active ? "Dismiss" : "Rehire"}</button></td></tr>`).join("")}</table>`;
+    $("#team-hire").onclick = () => openEditor();
+    app.querySelectorAll("tr.click").forEach((r) => r.addEventListener("click", () => openAgent(r.dataset.p)));
+    app.querySelectorAll("button[data-edit]").forEach((b) => b.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      abrirEditor(estado.personas.find((p) => p.uuid === b.dataset.editar));
+      openEditor(state.agents.find((p) => p.uuid === b.dataset.edit));
     }));
-    app.querySelectorAll("button[data-ativo]").forEach((b) => b.addEventListener("click", async (ev) => {
+    app.querySelectorAll("button[data-active]").forEach((b) => b.addEventListener("click", async (ev) => {
       ev.stopPropagation();
-      const p = estado.personas.find((x) => x.uuid === b.dataset.ativo);
-      if (p.ativo && !confirm(`Desativar ${p.nome}? A sessão é encerrada; a memória e os arquivos ficam.`)) return;
-      try { await api("/personas/" + p.uuid, { method: "PATCH", body: { ativo: !p.ativo } }); }
+      const p = state.agents.find((x) => x.uuid === b.dataset.active);
+      if (p.active && !confirm(`Dismiss ${p.name}? The session ends; the memory and files stay.`)) return;
+      try { await api("/agents/" + p.uuid, { method: "PATCH", body: { active: !p.active } }); }
       catch (e) { alert(e.message); }
-      await recarregar();
-      rotear();
+      await reload();
+      route();
     }));
   },
 
-  async agentes() {
-    const lista = await api("/agentes");
-    app.innerHTML = `<h1>Agentes-base</h1><div class="mut">Corpo .md que cada persona assume. Editar um agente compartilhado afeta todas as personas que o usam.</div>
-      <table style="margin-top:12px"><tr><th>Agente</th><th>Origem</th><th>Usado por</th><th></th></tr>
-      ${lista.map((a) => `<tr><td><b>${esc(a.nome)}</b><div class="mut">${esc(a.descricao)}</div></td><td class="mut">${esc(a.origem)}</td>
-      <td>${esc(a.usado_por.join(", ") || "—")}</td><td><button class="btn" data-a="${esc(a.nome)}">Ver / editar</button></td></tr>`).join("")}</table>`;
-    app.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => editarAgente(b.dataset.a)));
+  async roles() {
+    const list = await api("/roles");
+    app.innerHTML = `<h1>Roles</h1><div class="mut">The .md body each agent takes on. Editing a shared role affects every agent that uses it.</div>
+      <table style="margin-top:12px"><tr><th>Role</th><th>Source</th><th>Used by</th><th></th></tr>
+      ${list.map((a) => `<tr><td><b>${esc(a.name)}</b><div class="mut">${esc(a.description)}</div></td><td class="mut">${esc(a.source)}</td>
+      <td>${esc(a.used_by.join(", ") || "—")}</td><td><button class="btn" data-a="${esc(a.name)}">View / edit</button></td></tr>`).join("")}</table>`;
+    app.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => editRole(b.dataset.a)));
   },
 
-  async arquivos() {
-    const arvore = await api("/arquivos?profundidade=4");
-    const ul = (itens) => `<ul>${itens.map((i) => i.pasta
-      ? `<li class="dir">📁 ${esc(i.nome)}${i.filhos ? ul(i.filhos) : ""}</li>`
-      : `<li data-c="${esc(i.caminho)}">📄 ${esc(i.nome)}</li>`).join("")}</ul>`;
-    app.innerHTML = `<h1>Arquivos da fábrica</h1><div class="mut">Tudo é .md no git da fábrica (repo/, worktrees/ e .runtime/ ficam fora do versionamento).</div>
-      <div class="files" style="margin-top:12px"><div class="card">${ul(arvore)}</div><div><pre class="md" id="arq">Escolha um arquivo.</pre></div></div>`;
+  async files() {
+    const tree = await api("/files?depth=4");
+    const ul = (items) => `<ul>${items.map((i) => i.folder
+      ? `<li class="dir">📁 ${esc(i.name)}${i.children ? ul(i.children) : ""}</li>`
+      : `<li data-c="${esc(i.path)}">📄 ${esc(i.name)}</li>`).join("")}</ul>`;
+    app.innerHTML = `<h1>Factory files</h1><div class="mut">Everything is .md in the factory's git (repo/, worktrees/ and .runtime/ stay out of version control).</div>
+      <div class="files" style="margin-top:12px"><div class="card">${ul(tree)}</div><div><pre class="md" id="file-view">Pick a file.</pre></div></div>`;
     app.querySelectorAll("li[data-c]").forEach((li) => li.addEventListener("click", async (ev) => {
       ev.stopPropagation();
-      $("#arq").textContent = (await api("/arquivo?caminho=" + encodeURIComponent(li.dataset.c))).conteudo;
+      $("#file-view").textContent = (await api("/file?path=" + encodeURIComponent(li.dataset.c))).content;
     }));
   },
 
   async chat(uuid) {
-    const p = (await api("/personas/" + uuid));
-    document.title = "Chat · " + p.nome;
-    app.innerHTML = `<div class="chat" style="margin:-22px"><aside><h2>${esc(p.nome)}</h2><div class="mut">${esc(p.funcao)}</div>
-      <div class="kv"><span>Provedor</span><span>${esc(p.provedor)} · ${esc(p.modelo)}</span><span>Agente-base</span><span>${esc(p.agente_base)}</span>
-      <span>Chefe</span><span>${esc(nomeDe(p.superior))}</span><span>Status</span><span id="ch-st">${esc(rotuloStatus(p.estado?.status))}</span><span>Isolamento</span><span>${esc(p.isolamento || "")}</span></div>
-      ${p.estado?.status === "travada" ? '<button class="btn danger" id="bt-retomar">Retomar persona</button>' : ""}
-      <label class="check"><input type="checkbox" id="urg"> Urgente (interrompe o turno atual)</label></aside>
-      <div><div class="msgs" id="msgs"></div><div class="compose"><input id="inp" placeholder="Fale com ${esc(p.nome)}: sua mensagem entra na sessão como intervenção">
-      <button class="btn pri" id="env">Enviar</button></div></div></div>`;
-    const desenhar = async () => {
-      const conversa = await api(`/personas/${uuid}/chat`);
-      $("#msgs").innerHTML = conversa.map((m) => {
-        const cls = m.papel === "entrada" ? "me" : m.papel === "ferramenta" ? "sys" : "";
-        const quem = m.papel === "entrada" ? "para " + p.nome : m.papel === "ferramenta" ? "ferramenta" : p.nome;
-        return `<div class="msg ${cls}"><div class="who">${esc(quem)} · ${esc((m.em || "").slice(11, 19))}</div>${esc(m.texto).replace(/\n/g, "<br>")}</div>`;
+    const p = await api("/agents/" + uuid);
+    document.title = "Chat · " + p.name;
+    app.innerHTML = `<div class="chat" style="margin:-22px"><aside><h2>${esc(p.name)}</h2><div class="mut">${esc(p.title)}</div>
+      <div class="kv"><span>Provider</span><span>${esc(p.provider)} · ${esc(p.model)}</span><span>Role</span><span>${esc(p.role)}</span>
+      <span>Manager</span><span>${esc(nameOf(p.manager))}</span><span>Status</span><span id="ch-st">${esc(statusLabel(p.state?.status))}</span><span>Isolation</span><span>${esc(p.isolation || "")}</span></div>
+      ${p.state?.status === "stuck" ? '<button class="btn danger" id="bt-resume">Resume agent</button>' : ""}
+      <label class="check"><input type="checkbox" id="urgent"> Urgent (interrupts the current turn)</label></aside>
+      <div><div class="msgs" id="msgs"></div><div class="compose"><input id="inp" placeholder="Talk to ${esc(p.name)}: your message enters the session as an intervention">
+      <button class="btn pri" id="send">Send</button></div></div></div>`;
+    const draw = async () => {
+      const conversation = await api(`/agents/${uuid}/chat`);
+      $("#msgs").innerHTML = conversation.map((m) => {
+        const cls = m.role === "entry" ? "me" : m.role === "tool" ? "sys" : "";
+        const who = m.role === "entry" ? "to " + p.name : m.role === "tool" ? "tool" : p.name;
+        return `<div class="msg ${cls}"><div class="who">${esc(who)} · ${esc((m.at || "").slice(11, 19))}</div>${esc(m.text).replace(/\n/g, "<br>")}</div>`;
       }).join("");
       $("#msgs").scrollTop = 1e9;
     };
-    const retomar = $("#bt-retomar");
-    if (retomar) retomar.onclick = async () => {
-      await api(`/personas/${uuid}/retomar`, { method: "POST" });
-      retomar.remove();
-      $("#ch-st").textContent = "ociosa";
+    const resume = $("#bt-resume");
+    if (resume) resume.onclick = async () => {
+      await api(`/agents/${uuid}/resume`, { method: "POST" });
+      resume.remove();
+      $("#ch-st").textContent = "idle";
     };
-    const enviar = async () => {
+    const send = async () => {
       const i = $("#inp");
       if (!i.value.trim()) return;
-      await api(`/personas/${uuid}/chat`, { method: "POST", body: { texto: i.value, urgente: $("#urg").checked } });
+      await api(`/agents/${uuid}/chat`, { method: "POST", body: { text: i.value, urgent: $("#urgent").checked } });
       i.value = "";
     };
-    $("#env").addEventListener("click", enviar);
-    $("#inp").addEventListener("keydown", (e) => e.key === "Enter" && enviar());
-    estado.aoEvento = (tipo, d) => {
-      if (d.persona === uuid) { desenhar(); if (d.status) $("#ch-st").textContent = d.status; }
+    $("#send").addEventListener("click", send);
+    $("#inp").addEventListener("keydown", (e) => e.key === "Enter" && send());
+    state.onEvent = (kind, d) => {
+      if (d.agent === uuid) { draw(); if (d.status) $("#ch-st").textContent = statusLabel(d.status); }
     };
-    await desenhar();
+    await draw();
   },
 };
 
 function feedHTML() {
-  return estado.feed.slice(-200).reverse().map((f) => `<div><span class="mut">${esc(f.em.slice(11, 19))}</span> <b>${esc(nomeDe(f.persona))}</b> ${esc(f.texto)}</div>`).join("") || '<div class="mut">Sem eventos ainda.</div>';
+  return state.feed.slice(-200).reverse().map((f) => `<div><span class="mut">${esc(f.at.slice(11, 19))}</span> <b>${esc(nameOf(f.agent))}</b> ${esc(f.text)}</div>`).join("") || '<div class="mut">No events yet.</div>';
 }
 
-// ---------- drawer, editor, agentes, demanda ----------
-const ROTULO_EVENTO = { spec: "spec", tarefa: "tarefa", gate: "gate", revisao: "revisão", qa: "QA", travamento: "travou", aprovacao: "dono" };
-function descreverEvento(ev) {
-  const quem = nomeDe(ev.responsavel || ev.persona || ev.revisor || ev.qa);
-  switch (ev.tipo) {
-    case "spec": return `→ <b>${esc(ev.status)}</b>${ev.pr && ev.status === "pr_aberto" ? ` · <code>${esc(ev.pr)}</code>` : ""}`;
-    case "tarefa": return `<b>${esc(ev.tarefa)}</b> ${esc(ev.acao || ev.status)}${ev.motivo ? `: ${esc(ev.motivo)}` : ""} · ${esc(quem)}`;
-    case "gate": return `${esc(ev.rotulo)}${ev.tarefa ? " " + esc(ev.tarefa) : ""}: <span class="st ${ev.ok ? "live" : "err"}">${ev.ok ? "ok" : "falhou"}</span>`;
-    case "revisao": return `${esc(ev.decisao)} · ${esc(quem)}${ev.comentarios ? `<div class="mut">${esc(ev.comentarios)}</div>` : ""}`;
-    case "qa": return `${esc(ev.decisao)}${ev.motivos ? `<div class="mut">${ev.motivos.map(esc).join("<br>")}</div>` : ""}`;
-    case "travamento": return `${esc(quem)} em ${esc(ev.tarefa)}: ${esc(ev.motivo)}`;
-    default: return esc(ev.acao || "");
+// ---------- drawer, editor, roles, request ----------
+const EVENT_LABEL = {
+  spec: "spec", task: "task", checks: "checks", checks_aborted: "checks", commit: "commit", review: "review",
+  qa: "QA", stuck: "stuck", approval: "owner", budget: "budget",
+};
+function describeEvent(ev) {
+  const who = nameOf(ev.assignee || ev.agent || ev.reviewer || ev.qa);
+  switch (ev.kind) {
+    case "spec": return `→ <b>${esc(ev.status)}</b>${ev.pr && ev.status === "pr_open" ? ` · <code>${esc(ev.pr)}</code>` : ""}`;
+    case "task": return `<b>${esc(ev.task)}</b> ${esc(ev.action || ev.status)}${ev.reason ? `: ${esc(ev.reason)}` : ""} · ${esc(who)}`;
+    case "checks": return `${esc(ev.label)}${ev.task ? " " + esc(ev.task) : ""}: <span class="st ${ev.ok ? "live" : "err"}">${ev.ok ? "ok" : "failed"}</span>`;
+    case "checks_aborted": return `${esc(ev.label)}${ev.task ? " " + esc(ev.task) : ""}: aborted${ev.error ? ` · ${esc(ev.error)}` : ""}`;
+    case "review": return `${esc(ev.decision)} · ${esc(who)}${ev.comments ? `<div class="mut">${esc(ev.comments)}</div>` : ""}`;
+    case "qa": return `${esc(ev.decision)}${ev.reasons ? `<div class="mut">${ev.reasons.map(esc).join("<br>")}</div>` : ""}`;
+    case "approval": return `${esc(ev.decision)}${ev.reasons?.length ? `<div class="mut">${ev.reasons.map(esc).join("<br>")}</div>` : ""}`;
+    case "budget": return ev.reached ? `budget reached · ${usd(ev.cost_usd)} of ${usd(ev.budget_usd)}` : `budget raised to ${usd(ev.budget_usd)}`;
+    case "stuck": return `${esc(who)} on ${esc(ev.task)}: ${esc(ev.reason)}`;
+    default: return esc(ev.action || "");
   }
 }
 
-async function abrirLinhaDoTempo(specId) {
-  const eventos = await api(`/specs/${encodeURIComponent(specId)}/linha-do-tempo`);
+async function openTimeline(specId) {
+  const events = await api(`/specs/${encodeURIComponent(specId)}/timeline`);
   const d = $("#drawer");
-  d.innerHTML = `<button class="btn" style="float:right" id="fechar">✕</button><h2>${esc(specId)} · linha do tempo</h2>
-    ${eventos.length ? `<ol class="linha">${eventos.map((ev) => `<li><small>${esc(ev.em.slice(5, 16).replace("T", " "))} · US$ ${Number(ev.custo_acumulado_usd).toFixed(4)}</small>
-      <span class="tag">${esc(ROTULO_EVENTO[ev.tipo] || ev.tipo)}</span> ${descreverEvento(ev)}</li>`).join("")}</ol>`
-      : `<div class="vazio">Sem eventos gravados para esta spec.</div>`}`;
+  d.innerHTML = `<button class="btn" style="float:right" id="close">✕</button><h2>${esc(specId)} · timeline</h2>
+    ${events.length ? `<ol class="timeline">${events.map((ev) => `<li><small>${esc(ev.at.slice(5, 16).replace("T", " "))} · US$ ${Number(ev.running_cost_usd).toFixed(4)}</small>
+      <span class="tag">${esc(EVENT_LABEL[ev.kind] || ev.kind)}</span> ${describeEvent(ev)}</li>`).join("")}</ol>`
+      : `<div class="empty">No events recorded for this spec.</div>`}`;
   d.classList.add("open");
-  $("#fechar").onclick = () => d.classList.remove("open");
+  $("#close").onclick = () => d.classList.remove("open");
 }
-async function abrirPersona(uuid) {
-  const p = await api("/personas/" + uuid);
+
+async function openAgent(uuid) {
+  const p = await api("/agents/" + uuid);
   const d = $("#drawer");
-  d.innerHTML = `<button class="btn" style="float:right" id="fechar">✕</button><h2>${esc(p.nome)}</h2><div class="mut">${esc(p.funcao)} · <code>${esc(p.uuid)}</code></div>
-    <div class="toolbar"><button class="btn pri" id="d-chat">Abrir chat</button><button class="btn" id="d-editar">Editar persona</button></div>
-    <div class="kv"><span>Agente-base</span><span>${esc(p.agente_base)}</span><span>Skills</span><span>${esc((p.skills || []).join(", ") || "—")}</span>
-    <span>MCPs</span><span>${esc((p.mcps || []).join(", ") || "—")}</span><span>Janela de contexto</span><span>${kt(p.janela_contexto_max)} tokens</span>
-    <span>Pode contratar</span><span>${p.pode_criar_personas ? "sim, até " + p.max_subordinados : "não"}</span></div>
-    ${["PERSONA.md", "MEMORIA.md", "TAREFAS.md"].map((n) => `<h3>${n}</h3><pre class="md">${esc(p.arquivos[n])}</pre>`).join("")}`;
+  d.innerHTML = `<button class="btn" style="float:right" id="close">✕</button><h2>${esc(p.name)}</h2><div class="mut">${esc(p.title)} · <code>${esc(p.uuid)}</code></div>
+    <div class="toolbar"><button class="btn pri" id="d-chat">Open chat</button><button class="btn" id="d-edit">Edit agent</button></div>
+    <div class="kv"><span>Role</span><span>${esc(p.role)}</span><span>Skills</span><span>${esc((p.skills || []).join(", ") || "—")}</span>
+    <span>MCPs</span><span>${esc((p.mcps || []).join(", ") || "—")}</span><span>Context window</span><span>${num(p.context_window_max)} tokens</span>
+    <span>Can hire</span><span>${p.can_hire ? "yes, up to " + esc(p.max_reports) : "no"}</span></div>
+    ${["AGENT.md", "MEMORY.md", "TASKS.md"].map((n) => `<h3>${n}</h3><pre class="md">${esc(p.files[n])}</pre>`).join("")}`;
   d.classList.add("open");
-  $("#fechar").onclick = () => d.classList.remove("open");
+  $("#close").onclick = () => d.classList.remove("open");
   $("#d-chat").onclick = () => window.open(location.pathname + "#/chat/" + uuid, "_blank");
-  $("#d-editar").onclick = () => abrirEditor(p);
+  $("#d-edit").onclick = () => openEditor(p);
 }
 
-// Lista de escolhas: caixas de seleção quando a fábrica define o catálogo; senão, texto livre separado por vírgula.
-function campoLista(id, rotulo, disponiveis, atuais) {
-  if (!disponiveis.length) {
-    return `<label>${rotulo} (separados por vírgula)</label><input type="text" id="${id}" value="${esc(atuais.join(", "))}">`;
+// A list of choices: checkboxes when the factory defines the catalog; otherwise free text separated by commas.
+function listField(id, label, available, current) {
+  if (!available.length) {
+    return `<label>${label} (comma separated)</label><input type="text" id="${id}" value="${esc(current.join(", "))}">`;
   }
-  const extras = atuais.filter((x) => !disponiveis.includes(x));
-  return `<label>${rotulo}</label><div class="chips" id="${id}">${[...disponiveis, ...extras].map((x) => `<label class="chip">
-    <input type="checkbox" value="${esc(x)}" ${atuais.includes(x) ? "checked" : ""}> ${esc(x)}</label>`).join("")}</div>`;
+  const extras = current.filter((x) => !available.includes(x));
+  return `<label>${label}</label><div class="chips" id="${id}">${[...available, ...extras].map((x) => `<label class="chip">
+    <input type="checkbox" value="${esc(x)}" ${current.includes(x) ? "checked" : ""}> ${esc(x)}</label>`).join("")}</div>`;
 }
 
-function lerLista(id) {
+function readList(id) {
   const el = $("#" + id);
   if (el.tagName === "INPUT") return el.value.split(",").map((s) => s.trim()).filter(Boolean);
   return [...el.querySelectorAll("input:checked")].map((c) => c.value);
 }
 
-async function abrirEditor(p = null) {
-  const agentes = await api("/agentes");
-  const f = estado.fabrica;
+async function openEditor(p = null) {
+  const roles = await api("/roles");
+  const f = state.factory;
   const m = $("#modal");
-  const v = p || { provedor: "claude", modelo: "claude-haiku-5-5", janela_contexto_max: 120000, max_subordinados: 5, superior: f.supervisor };
-  m.innerHTML = `<div class="form"><h2>${p ? "Editar " + esc(p.nome) : "Nova persona"}</h2>
-    <div class="f2"><div><label>Nome</label><input type="text" id="e-nome" value="${esc(v.nome || "")}" placeholder="ex.: Lia"></div>
-    <div><label>Função</label><input type="text" id="e-funcao" value="${esc(v.funcao || "")}" placeholder="ex.: QA"></div></div>
-    <div class="f2"><div><label>Provedor</label><select id="e-prov"><option value="claude">Claude Code</option><option value="cursor">Cursor</option><option value="opencode">OpenCode</option></select></div>
-    <div><label>Modelo</label><input type="text" id="e-modelo" list="e-modelos" value="${esc(v.modelo)}"><datalist id="e-modelos"></datalist></div></div>
-    <div class="f2"><div><label>Agente-base</label><select id="e-agente">${agentes.map((a) => `<option ${a.nome === v.agente_base ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</select></div>
-    <div><label>Chefe</label><select id="e-chefe"><option value="">— (topo)</option>${estado.personas.filter((x) => x.uuid !== v.uuid && x.ativo).map((x) => `<option value="${esc(x.uuid)}" ${x.uuid === v.superior ? "selected" : ""}>${esc(x.nome)} · ${esc(x.funcao)}</option>`).join("")}</select></div></div>
-    ${campoLista("e-skills", "Skills", f.skills_disponiveis || [], v.skills || [])}
-    ${campoLista("e-mcps", "MCPs", f.mcps_disponiveis || [], v.mcps || [])}
-    <label>Janela de contexto máxima: <b id="e-ctxv">${kt(v.janela_contexto_max)}</b> tokens (a sessão renova ao atingir o limite da fábrica)</label>
-    <input type="range" id="e-ctx" min="20000" max="1000000" step="10000" value="${v.janela_contexto_max}" style="width:100%">
-    <div class="f2"><div class="check"><input type="checkbox" id="e-criar" ${v.pode_criar_personas ? "checked" : ""}><label for="e-criar" style="margin:0;color:var(--txt)">Pode contratar subordinados</label></div>
-    <div id="e-max-box"><label>Máximo de subordinados</label><input type="number" id="e-max" min="1" max="50" value="${Number(v.max_subordinados || 5)}"></div></div>
-    <label>Quem sou (texto livre, entra no contexto da persona)</label><textarea id="e-quem" rows="4">${esc(v.quem_sou || "")}</textarea>
-    <label>Personalidade (tom, valores, estilo de trabalho, colaboração)</label><textarea id="e-pers" rows="3" placeholder="Tom: direto e cordial. Valores: simplicidade, testes antes. Colaboração: pergunta cedo ao chefe.">${esc(v.personalidade || "")}</textarea>
-    <div class="toolbar" style="justify-content:flex-end"><button class="btn" id="e-cancelar">Cancelar</button><button class="btn pri" id="e-salvar">Salvar</button></div>
-    <div class="st err" id="e-erro"></div></div>`;
+  const v = p || { provider: "claude", model: "claude-haiku-5-5", context_window_max: 120000, max_reports: 5, manager: f.supervisor };
+  m.innerHTML = `<div class="form"><h2>${p ? "Edit " + esc(p.name) : "Hire agent"}</h2>
+    <div class="f2"><div><label>Name</label><input type="text" id="e-name" value="${esc(v.name || "")}" placeholder="e.g. Lia"></div>
+    <div><label>Title</label><input type="text" id="e-title" value="${esc(v.title || "")}" placeholder="e.g. QA"></div></div>
+    <div class="f2"><div><label>Provider</label><select id="e-prov"><option value="claude">Claude Code</option><option value="cursor">Cursor</option><option value="opencode">OpenCode</option></select></div>
+    <div><label>Model</label><input type="text" id="e-model" list="e-models" value="${esc(v.model)}"><datalist id="e-models"></datalist></div></div>
+    <div class="f2"><div><label>Role</label><select id="e-role">${roles.map((a) => `<option ${a.name === v.role ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></div>
+    <div><label>Manager</label><select id="e-manager"><option value="">— (top)</option>${state.agents.filter((x) => x.uuid !== v.uuid && x.active).map((x) => `<option value="${esc(x.uuid)}" ${x.uuid === v.manager ? "selected" : ""}>${esc(x.name)} · ${esc(x.title)}</option>`).join("")}</select></div></div>
+    ${listField("e-skills", "Skills", f.available_skills || [], v.skills || [])}
+    ${listField("e-mcps", "MCPs", f.available_mcps || [], v.mcps || [])}
+    <label>Maximum context window: <b id="e-ctxv">${num(v.context_window_max)}</b> tokens (the session renews when it reaches the factory limit)</label>
+    <input type="range" id="e-ctx" min="20000" max="1000000" step="10000" value="${Number(v.context_window_max)}" style="width:100%">
+    <div class="f2"><div class="check"><input type="checkbox" id="e-hire" ${v.can_hire ? "checked" : ""}><label for="e-hire" style="margin:0;color:var(--txt)">Can hire reports</label></div>
+    <div id="e-max-box"><label>Maximum reports</label><input type="number" id="e-max" min="1" max="50" value="${Number(v.max_reports || 5)}"></div></div>
+    <label>About (free text, goes into the agent's context)</label><textarea id="e-about" rows="4">${esc(v.about || "")}</textarea>
+    <label>Personality (tone, values, work style, collaboration)</label><textarea id="e-pers" rows="3" placeholder="Tone: direct and friendly. Values: simplicity, tests first. Collaboration: asks the manager early.">${esc(v.personality || "")}</textarea>
+    <div class="toolbar" style="justify-content:flex-end"><button class="btn" id="e-cancel">Cancel</button><button class="btn pri" id="e-save">Save</button></div>
+    <div class="st err" id="e-error"></div></div>`;
   m.classList.add("open");
-  const sugerir = () => {
-    $("#e-modelos").innerHTML = ((f.modelos_sugeridos || {})[$("#e-prov").value] || []).map((x) => `<option value="${esc(x)}">`).join("");
+  const suggest = () => {
+    $("#e-models").innerHTML = ((f.suggested_models || {})[$("#e-prov").value] || []).map((x) => `<option value="${esc(x)}">`).join("");
   };
-  const mostrarMax = () => ($("#e-max-box").style.visibility = $("#e-criar").checked ? "visible" : "hidden");
-  $("#e-prov").value = v.provedor;
+  const showMax = () => ($("#e-max-box").style.visibility = $("#e-hire").checked ? "visible" : "hidden");
+  $("#e-prov").value = v.provider;
   $("#e-prov").onchange = () => {
-    sugerir();
-    const lista = (f.modelos_sugeridos || {})[$("#e-prov").value] || [];
-    if (lista.length && !lista.includes($("#e-modelo").value)) $("#e-modelo").value = lista[0];
+    suggest();
+    const list = (f.suggested_models || {})[$("#e-prov").value] || [];
+    if (list.length && !list.includes($("#e-model").value)) $("#e-model").value = list[0];
   };
-  sugerir();
-  mostrarMax();
-  $("#e-criar").onchange = mostrarMax;
-  $("#e-ctx").oninput = (e) => ($("#e-ctxv").textContent = kt(e.target.value));
-  $("#e-cancelar").onclick = () => m.classList.remove("open");
-  $("#e-salvar").onclick = async () => {
-    const faltando = [["#e-nome", "nome"], ["#e-funcao", "função"], ["#e-modelo", "modelo"]].filter(([id]) => !$(id).value.trim()).map(([, n]) => n);
-    if (faltando.length) { $("#e-erro").textContent = "Preencha: " + faltando.join(", "); return; }
-    const corpo = {
-      nome: $("#e-nome").value.trim(), funcao: $("#e-funcao").value.trim(), provedor: $("#e-prov").value, modelo: $("#e-modelo").value.trim(),
-      agente_base: $("#e-agente").value, superior: $("#e-chefe").value || null, skills: lerLista("e-skills"), mcps: lerLista("e-mcps"),
-      janela_contexto_max: Number($("#e-ctx").value), pode_criar_personas: $("#e-criar").checked,
-      max_subordinados: Number($("#e-max").value), quem_sou: $("#e-quem").value, personalidade: $("#e-pers").value,
+  suggest();
+  showMax();
+  $("#e-hire").onchange = showMax;
+  $("#e-ctx").oninput = (e) => ($("#e-ctxv").textContent = num(e.target.value));
+  $("#e-cancel").onclick = () => m.classList.remove("open");
+  $("#e-save").onclick = async () => {
+    const missing = [["#e-name", "name"], ["#e-title", "title"], ["#e-model", "model"]].filter(([id]) => !$(id).value.trim()).map(([, n]) => n);
+    if (missing.length) { $("#e-error").textContent = "Fill in: " + missing.join(", "); return; }
+    const body = {
+      name: $("#e-name").value.trim(), title: $("#e-title").value.trim(), provider: $("#e-prov").value, model: $("#e-model").value.trim(),
+      role: $("#e-role").value, manager: $("#e-manager").value || null, skills: readList("e-skills"), mcps: readList("e-mcps"),
+      context_window_max: Number($("#e-ctx").value), can_hire: $("#e-hire").checked,
+      max_reports: Number($("#e-max").value), about: $("#e-about").value, personality: $("#e-pers").value,
     };
     try {
-      await api(p ? "/personas/" + p.uuid : "/personas", { method: p ? "PATCH" : "POST", body: corpo });
+      await api(p ? "/agents/" + p.uuid : "/agents", { method: p ? "PATCH" : "POST", body });
       m.classList.remove("open");
-      await recarregar();
-      rotear();
-    } catch (e) { $("#e-erro").textContent = e.message; }
+      await reload();
+      route();
+    } catch (e) { $("#e-error").textContent = e.message; }
   };
 }
 
-async function editarAgente(nome) {
-  const a = await api("/agentes/" + encodeURIComponent(nome));
+async function editRole(name) {
+  const a = await api("/roles/" + encodeURIComponent(name));
   const m = $("#modal");
-  const aviso = a.usado_por.length > 1 ? `<div class="st wait">Compartilhado por ${esc(a.usado_por.join(", "))}: a edição afeta todas.</div>` : "";
-  m.innerHTML = `<div class="form" style="width:860px"><h2>${esc(a.nome)}</h2><div class="mut"><code>${esc(a.caminho)}</code></div>${aviso}
-    <textarea class="code" id="a-texto">${esc(a.texto)}</textarea>
-    <div class="toolbar" style="justify-content:flex-end"><input type="text" id="a-suf" placeholder="duplicar só para… (ex.: Diego)">
-    <button class="btn" id="a-dup">Duplicar</button><button class="btn" id="a-cancelar">Fechar</button><button class="btn pri" id="a-salvar">Salvar</button></div>
-    <div class="st err" id="a-erro"></div></div>`;
+  const notice = a.used_by.length > 1 ? `<div class="st wait">Shared by ${esc(a.used_by.join(", "))}: the edit affects all of them.</div>` : "";
+  m.innerHTML = `<div class="form" style="width:860px"><h2>${esc(a.name)}</h2><div class="mut"><code>${esc(a.path)}</code></div>${notice}
+    <textarea class="code" id="a-text">${esc(a.text)}</textarea>
+    <div class="toolbar" style="justify-content:flex-end"><input type="text" id="a-suffix" placeholder="duplicate just for… (e.g. Diego)">
+    <button class="btn" id="a-dup">Duplicate</button><button class="btn" id="a-cancel">Close</button><button class="btn pri" id="a-save">Save</button></div>
+    <div class="st err" id="a-error"></div></div>`;
   m.classList.add("open");
-  $("#a-cancelar").onclick = () => m.classList.remove("open");
-  $("#a-salvar").onclick = async () => {
-    try { await api("/agentes/" + encodeURIComponent(nome), { method: "PUT", body: { texto: $("#a-texto").value } }); m.classList.remove("open"); rotear(); }
-    catch (e) { $("#a-erro").textContent = e.message; }
+  $("#a-cancel").onclick = () => m.classList.remove("open");
+  $("#a-save").onclick = async () => {
+    try { await api("/roles/" + encodeURIComponent(name), { method: "PUT", body: { text: $("#a-text").value } }); m.classList.remove("open"); route(); }
+    catch (e) { $("#a-error").textContent = e.message; }
   };
   $("#a-dup").onclick = async () => {
-    if (!$("#a-suf").value.trim()) return;
-    await api("/agentes/" + encodeURIComponent(nome) + "/duplicar", { method: "POST", body: { sufixo: $("#a-suf").value } });
-    m.classList.remove("open"); rotear();
+    if (!$("#a-suffix").value.trim()) return;
+    try { await api("/roles/" + encodeURIComponent(name) + "/duplicate", { method: "POST", body: { suffix: $("#a-suffix").value } }); }
+    catch (e) { $("#a-error").textContent = e.message; return; }
+    m.classList.remove("open"); route();
   };
 }
 
-function abrirDemanda() {
+function openRequest() {
   const m = $("#modal");
-  m.innerHTML = `<div class="form"><h2>Nova demanda</h2><div class="mut">Vai para o Supervisor, que cria a spec, as tarefas e delega sozinho.</div>
-    <label>Título</label><input type="text" id="dm-titulo"><label>Descrição</label><textarea id="dm-texto" rows="8"></textarea>
-    <label>Prioridade</label><select id="dm-prio"><option>normal</option><option>alta</option><option>baixa</option></select>
-    <div class="toolbar" style="justify-content:flex-end"><button class="btn" id="dm-cancelar">Cancelar</button><button class="btn pri" id="dm-enviar">Enviar</button></div></div>`;
+  m.innerHTML = `<div class="form"><h2>New request</h2><div class="mut">It goes to the Supervisor, who writes the spec and the tasks and delegates on its own.</div>
+    <label>Title</label><input type="text" id="rq-title"><label>Description</label><textarea id="rq-text" rows="8"></textarea>
+    <label>Priority</label><select id="rq-prio"><option>normal</option><option>high</option><option>low</option></select>
+    <div class="toolbar" style="justify-content:flex-end"><button class="btn" id="rq-cancel">Cancel</button><button class="btn pri" id="rq-send">Send</button></div></div>`;
   m.classList.add("open");
-  $("#dm-cancelar").onclick = () => m.classList.remove("open");
-  $("#dm-enviar").onclick = async () => {
-    if (!$("#dm-titulo").value.trim()) return;
-    await api("/demandas", { method: "POST", body: { titulo: $("#dm-titulo").value, texto: $("#dm-texto").value, prioridade: $("#dm-prio").value } });
+  $("#rq-cancel").onclick = () => m.classList.remove("open");
+  $("#rq-send").onclick = async () => {
+    if (!$("#rq-title").value.trim()) return;
+    await api("/requests", { method: "POST", body: { title: $("#rq-title").value, text: $("#rq-text").value, priority: $("#rq-prio").value } });
     m.classList.remove("open");
   };
 }
 
-// ---------- roteamento e eventos ----------
-async function rotear() {
-  const [, rota = "fabrica", arg, sub] = location.hash.split("/");
-  estado.aoEvento = null;
-  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.r === rota));
-  try { await (telas[rota] || telas.fabrica)(arg, sub); }
-  catch (e) { app.innerHTML = `<div class="vazio">Erro: ${esc(e.message)}</div>`; }
+// ---------- routing and events ----------
+async function route() {
+  const [, name = "factory", arg, sub] = location.hash.split("/");
+  state.onEvent = null;
+  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", a.dataset.r === name));
+  try { await (screens[name] || screens.factory)(arg, sub); }
+  catch (e) { app.innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`; }
 }
 
-const avisosLigados = () => localStorage.getItem("df-avisos") === "1" && "Notification" in window && Notification.permission === "granted";
+const notificationsOn = () => localStorage.getItem("df-notifications") === "1" && "Notification" in window && Notification.permission === "granted";
 
-let redesenho = null;
-function aoVivo() {
-  const fonte = new EventSource("/api/events");
-  const tratar = (tipo) => fonte.addEventListener(tipo, async (ev) => {
+const EVENT_KINDS = [
+  "factory", "agent", "task", "spec", "checks", "checks_started", "checks_aborted", "review", "approval", "budget",
+  "stuck", "knowledge", "notification", "turn", "commit", "qa", "handoff", "trace",
+];
+let redraw = null;
+function live() {
+  const source = new EventSource("/api/events");
+  const handle = (kind) => source.addEventListener(kind, async (ev) => {
     const d = JSON.parse(ev.data);
-    if (tipo === "notificacao" && avisosLigados()) new Notification(d.titulo, { body: d.texto, tag: d.evento });
-    if (tipo === "trace") {
-      const texto = d.evento === "ferramenta" ? "→ " + (d.dados?.nome || "") : d.evento === "erro" ? "erro: " + (d.dados?.stderr || "") : (d.dados?.texto || "").slice(0, 160);
-      estado.feed.push({ em: d.em, persona: d.persona, texto });
+    if (kind === "notification" && notificationsOn()) new Notification(d.title, { body: d.text, tag: d.event });
+    if (kind === "trace") {
+      const text = d.event === "tool" ? "→ " + (d.data?.name || "") : d.event === "error" ? "error: " + (d.data?.stderr || "") : (d.data?.text || "").slice(0, 160);
+      state.feed.push({ at: d.at, agent: d.agent, text });
       if ($("#feed")) $("#feed").innerHTML = feedHTML();
     }
-    if (tipo === "fabrica" && estado.fabrica && "pausada" in d) {
-      // o botão do cabeçalho vale para toda tela, mesmo as que tratam os próprios eventos
-      Object.assign(estado.fabrica, { pausada: d.pausada, motivo: d.motivo });
-      $("#bt-pausa").textContent = d.pausada ? "Retomar fábrica" : "Pausar fábrica";
+    if (kind === "factory" && state.factory && "paused" in d) {
+      // the header button applies to every screen, even those that handle their own events
+      Object.assign(state.factory, { paused: d.paused, reason: d.reason });
+      $("#bt-pause").textContent = pauseLabel(d.paused);
     }
-    if (estado.aoEvento) { estado.aoEvento(tipo, d); return; }
-    if (["persona", "spec", "tarefa", "fabrica"].includes(tipo)) {
-      clearTimeout(redesenho);
-      redesenho = setTimeout(async () => { await recarregar(); rotear(); }, 400);
+    if (state.onEvent) { state.onEvent(kind, d); return; }
+    if (["agent", "spec", "task", "factory"].includes(kind)) {
+      clearTimeout(redraw);
+      redraw = setTimeout(async () => { await reload(); route(); }, 400);
     }
   });
-  ["persona", "spec", "tarefa", "fabrica", "trace", "turno", "handoff", "notificacao", "gate", "gate_inicio", "gate_abortado", "commit", "revisao", "qa", "aprovacao"].forEach(tratar);
+  EVENT_KINDS.forEach(handle);
 }
 
-$("#bt-demanda").onclick = abrirDemanda;
-$("#bt-persona").onclick = () => abrirEditor();
-$("#bt-pausa").onclick = async () => { await api(estado.fabrica.pausada ? "/retomar" : "/pausar", { method: "POST" }); await recarregar(); rotear(); };
-window.addEventListener("hashchange", rotear);
-await recarregar();
-await rotear();
-aoVivo();
+$("#bt-request").onclick = openRequest;
+$("#bt-hire").onclick = () => openEditor();
+$("#bt-pause").onclick = async () => { await api(state.factory.paused ? "/resume" : "/pause", { method: "POST" }); await reload(); route(); };
+window.addEventListener("hashchange", route);
+await reload();
+await route();
+live();

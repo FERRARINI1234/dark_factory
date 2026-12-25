@@ -1,4 +1,4 @@
-"""Regras de transição de tarefas e specs, e o status da spec derivado das tarefas."""
+"""Task and spec transition rules, and the spec status derived from its tasks."""
 
 from __future__ import annotations
 
@@ -8,72 +8,72 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from dark_factory.domain.models import StatusSpec, StatusTarefa, Tarefa
+from dark_factory.domain.models import SpecStatus, Task, TaskStatus
 from dark_factory.domain.states import (
-    TransicaoInvalida,
-    status_derivado_da_spec,
-    validar_transicao_spec,
-    validar_transicao_tarefa,
+    InvalidTransition,
+    status_from_spec,
+    validate_spec_transition,
+    validate_task_transition,
 )
 
 
-def _tarefa(status: StatusTarefa, **kw: object) -> Tarefa:
-    return replace(Tarefa(id="T-01", spec="SPEC-001", titulo="x", status=status), **kw)  # type: ignore[arg-type]
+def _task(status: TaskStatus, **kw: object) -> Task:
+    return replace(Task(id="T-01", spec="SPEC-001", title="x", status=status), **kw)  # type: ignore[arg-type]
 
 
-def test_tarefa_so_vai_para_done_com_commit() -> None:
-    with pytest.raises(TransicaoInvalida, match="commit"):
-        validar_transicao_tarefa(_tarefa(StatusTarefa.DOING), StatusTarefa.DONE)
-    validar_transicao_tarefa(_tarefa(StatusTarefa.DOING, commit="abc"), StatusTarefa.DONE)
+def test_task_moves_to_done_only_with_a_commit() -> None:
+    with pytest.raises(InvalidTransition, match="commit"):
+        validate_task_transition(_task(TaskStatus.DOING), TaskStatus.DONE)
+    validate_task_transition(_task(TaskStatus.DOING, commit="abc"), TaskStatus.DONE)
 
 
-def test_tarefa_so_bloqueia_com_motivo() -> None:
-    with pytest.raises(TransicaoInvalida, match="motivo"):
-        validar_transicao_tarefa(_tarefa(StatusTarefa.DOING), StatusTarefa.BLOCK)
-    validar_transicao_tarefa(_tarefa(StatusTarefa.DOING, bloqueio="sem acesso"), StatusTarefa.BLOCK)
+def test_task_is_blocked_only_with_a_reason() -> None:
+    with pytest.raises(InvalidTransition, match="requires a reason"):
+        validate_task_transition(_task(TaskStatus.DOING), TaskStatus.BLOCKED)
+    validate_task_transition(_task(TaskStatus.DOING, blocker="no access"), TaskStatus.BLOCKED)
 
 
-def test_tarefa_em_todo_nao_pula_direto_para_done() -> None:
-    with pytest.raises(TransicaoInvalida):
-        validar_transicao_tarefa(_tarefa(StatusTarefa.TODO, commit="abc"), StatusTarefa.DONE)
+def test_todo_task_cannot_jump_straight_to_done() -> None:
+    with pytest.raises(InvalidTransition):
+        validate_task_transition(_task(TaskStatus.TODO, commit="abc"), TaskStatus.DONE)
 
 
-@given(st.sampled_from(list(StatusTarefa)))
-def test_tarefa_em_done_nao_sai_de_done(nova: StatusTarefa) -> None:
-    with pytest.raises(TransicaoInvalida):
-        validar_transicao_tarefa(_tarefa(StatusTarefa.DONE, commit="abc", bloqueio="x"), nova)
+@given(st.sampled_from(list(TaskStatus)))
+def test_done_task_never_leaves_done(new: TaskStatus) -> None:
+    with pytest.raises(InvalidTransition):
+        validate_task_transition(_task(TaskStatus.DONE, commit="abc", blocker="x"), new)
 
 
-def test_spec_so_abre_pr_depois_de_concluida() -> None:
-    with pytest.raises(TransicaoInvalida):
-        validar_transicao_spec(StatusSpec.EM_ANDAMENTO, StatusSpec.PR_ABERTO)
-    validar_transicao_spec(StatusSpec.CONCLUIDA, StatusSpec.PR_ABERTO)
+def test_spec_opens_a_pr_only_after_its_tasks_are_done() -> None:
+    with pytest.raises(InvalidTransition):
+        validate_spec_transition(SpecStatus.IN_PROGRESS, SpecStatus.PR_OPEN)
+    validate_spec_transition(SpecStatus.TASKS_DONE, SpecStatus.PR_OPEN)
 
 
-def test_spec_so_e_mergeada_depois_de_aprovada() -> None:
-    with pytest.raises(TransicaoInvalida):
-        validar_transicao_spec(StatusSpec.EM_REVISAO, StatusSpec.MERGEADA)
-    validar_transicao_spec(StatusSpec.APROVADA, StatusSpec.MERGEADA)
+def test_spec_is_merged_only_after_approval() -> None:
+    with pytest.raises(InvalidTransition):
+        validate_spec_transition(SpecStatus.IN_REVIEW, SpecStatus.MERGED)
+    validate_spec_transition(SpecStatus.APPROVED, SpecStatus.MERGED)
 
 
-def test_spec_conclui_quando_todas_as_tarefas_estao_em_done() -> None:
-    feitas = [_tarefa(StatusTarefa.DONE, commit="a"), _tarefa(StatusTarefa.DONE, commit="b")]
-    assert status_derivado_da_spec(StatusSpec.EM_ANDAMENTO, feitas) is StatusSpec.CONCLUIDA
-    parcial = [*feitas, _tarefa(StatusTarefa.DOING)]
-    assert status_derivado_da_spec(StatusSpec.EM_ANDAMENTO, parcial) is StatusSpec.EM_ANDAMENTO
+def test_spec_completes_when_all_tasks_are_done() -> None:
+    done = [_task(TaskStatus.DONE, commit="a"), _task(TaskStatus.DONE, commit="b")]
+    assert status_from_spec(SpecStatus.IN_PROGRESS, done) is SpecStatus.TASKS_DONE
+    partial = [*done, _task(TaskStatus.DOING)]
+    assert status_from_spec(SpecStatus.IN_PROGRESS, partial) is SpecStatus.IN_PROGRESS
 
 
-def test_tarefa_bloqueada_trava_a_spec_e_desbloquear_destrava() -> None:
-    tarefas = [_tarefa(StatusTarefa.DONE, commit="a"), _tarefa(StatusTarefa.BLOCK, bloqueio="x")]
-    assert status_derivado_da_spec(StatusSpec.EM_ANDAMENTO, tarefas) is StatusSpec.TRAVADA
-    destravada = [_tarefa(StatusTarefa.DONE, commit="a"), _tarefa(StatusTarefa.DOING)]
-    assert status_derivado_da_spec(StatusSpec.TRAVADA, destravada) is StatusSpec.EM_ANDAMENTO
+def test_blocked_task_makes_the_spec_stuck_and_unblocking_frees_it() -> None:
+    tasks = [_task(TaskStatus.DONE, commit="a"), _task(TaskStatus.BLOCKED, blocker="x")]
+    assert status_from_spec(SpecStatus.IN_PROGRESS, tasks) is SpecStatus.STUCK
+    unstuck = [_task(TaskStatus.DONE, commit="a"), _task(TaskStatus.DOING)]
+    assert status_from_spec(SpecStatus.STUCK, unstuck) is SpecStatus.IN_PROGRESS
 
 
-def test_spec_sem_tarefas_nao_conclui() -> None:
-    assert status_derivado_da_spec(StatusSpec.EM_ANDAMENTO, []) is StatusSpec.EM_ANDAMENTO
+def test_spec_without_tasks_does_not_complete() -> None:
+    assert status_from_spec(SpecStatus.IN_PROGRESS, []) is SpecStatus.IN_PROGRESS
 
 
-def test_spec_fora_de_execucao_nao_muda_pelas_tarefas() -> None:
-    feitas = [_tarefa(StatusTarefa.DONE, commit="a")]
-    assert status_derivado_da_spec(StatusSpec.PR_ABERTO, feitas) is StatusSpec.PR_ABERTO
+def test_spec_outside_execution_does_not_change_with_its_tasks() -> None:
+    done = [_task(TaskStatus.DONE, commit="a")]
+    assert status_from_spec(SpecStatus.PR_OPEN, done) is SpecStatus.PR_OPEN

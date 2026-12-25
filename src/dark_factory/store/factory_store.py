@@ -6,329 +6,301 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from dark_factory.domain.models import Demanda, Fabrica, Persona, Spec, StatusTarefa, Tarefa, slugify
-from dark_factory.domain.states import validar_transicao_tarefa
+from dark_factory.domain.models import Agent, Factory, Request, Spec, Task, TaskStatus, slugify
+from dark_factory.domain.states import validate_task_transition
 from dark_factory.store import codec
-from dark_factory.store.frontmatter_io import acrescentar_secao, gravar_md, ler_md, ler_md_texto
+from dark_factory.store.frontmatter_io import append_section, read_md, read_md_text, write_md
 
 GITIGNORE = "repo/\nworktrees/\n.runtime/\n"
-PASTAS = ("agentes", "personas", "specs", "cerebro", "demandas/entrada", "demandas/aceitas")
-SECOES_MEMORIA = ("Sobre o projeto", "Preferências do dono", "Aprendizados", "Erros a evitar")
-PASTAS_ANTIGAS = {"adr": "cerebro/arquitetura/decisoes", "notes": "cerebro/notas", "knowledgebase": "cerebro/notas"}
-"""Fábricas criadas antes do cérebro: o conteúdo destas pastas migra para o cérebro (`migrar_para_cerebro`)."""
-MAPA_INICIAL = """# Mapa do projeto
+FOLDERS = ("roles", "agents", "specs", "knowledge", "requests/inbox", "requests/accepted")
+MEMORY_SECTIONS = ("About the project", "Owner preferences", "Learnings", "Mistakes to avoid")
+TASKS_HEADING = "Completed tasks"
+ABOUT = "About"
+PERSONALITY = "Personality"
+INITIAL_MAP = """# Project map
 
-Ainda vazio. A primeira demanda da fábrica monta o cérebro: visão geral, componentes, padrões, regras de negócio.
+Still empty. The factory's first request builds the knowledge base: overview, components, patterns, business rules.
 
-Regiões: negocio/ · arquitetura/ · padroes/ · operacao/ · codigo/ · historico/ · notas/
+Regions: business/ · architecture/ · patterns/ · operations/ · code/ · history/ · notes/
 """
 
 
-class NaoEncontrado(LookupError):
+class NotFound(LookupError):
     pass
 
 
-def agora() -> datetime:
+def now() -> datetime:
     return datetime.now().astimezone()
 
 
 class FactoryStore:
-    """Único escritor dos arquivos da fábrica. Tudo que vai para o git da fábrica passa por aqui."""
+    """The only writer of the factory files. Everything that goes into the factory git goes through here."""
 
-    def __init__(self, raiz: Path) -> None:
-        self.raiz = raiz
-        self._fabrica_salva = False
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._saved_factory = False
 
-    # ---------- estrutura ----------
+    # ---------- structure ----------
     @classmethod
-    def criar(cls, fabrica: Fabrica) -> FactoryStore:
-        raiz = fabrica.raiz
-        raiz.mkdir(parents=True, exist_ok=True)
-        for pasta in PASTAS:
-            (raiz / pasta).mkdir(parents=True, exist_ok=True)
-            (raiz / pasta / ".gitkeep").touch()
-        (raiz / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
-        gravar_md(raiz / "cerebro" / "MAPA.md", {"tipo": "mapa", "titulo": f"Mapa de {fabrica.nome}"}, MAPA_INICIAL)
-        loja = cls(raiz)
-        loja.salvar_fabrica(fabrica)
-        if not (raiz / ".git").exists():
-            loja._git("init", "-q", "-b", "main")
-        loja.commit(f"fabrica: cria {fabrica.nome}")
-        return loja
+    def create(cls, factory: Factory) -> FactoryStore:
+        root = factory.root
+        root.mkdir(parents=True, exist_ok=True)
+        for folder in FOLDERS:
+            (root / folder).mkdir(parents=True, exist_ok=True)
+            (root / folder / ".gitkeep").touch()
+        (root / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
+        write_md(root / "knowledge" / "MAP.md", {"kind": "map", "title": f"Map of {factory.name}"}, INITIAL_MAP)
+        store = cls(root)
+        store.save_factory(factory)
+        if not (root / ".git").exists():
+            store._git("init", "-q", "-b", "main")
+        store.commit(f"factory: create {factory.name}")
+        return store
 
     @property
     def runtime(self) -> Path:
-        return self.raiz / ".runtime"
+        return self.root / ".runtime"
 
-    # ---------- fábrica ----------
-    def carregar_fabrica(self) -> Fabrica:
-        meta, corpo = ler_md(self.raiz / "FACTORY.md")
-        titulo = f"# {meta.get('nome', '')}"
-        descricao = corpo.strip().removeprefix(titulo).strip()
-        return codec.fabrica_de_meta(self.raiz, meta, descricao)
+    # ---------- factory ----------
+    def load_factory(self) -> Factory:
+        meta, body = read_md(self.root / "FACTORY.md")
+        title = f"# {meta.get('name', '')}"
+        description = body.strip().removeprefix(title).strip()
+        return codec.factory_from_meta(self.root, meta, description)
 
-    def salvar_fabrica(self, fabrica: Fabrica) -> None:
-        corpo = f"# {fabrica.nome}\n\n{fabrica.descricao}".rstrip()
-        gravar_md(self.raiz / "FACTORY.md", codec.fabrica_para_meta(fabrica), corpo)
-        self._fabrica_salva = True
+    def save_factory(self, factory: Factory) -> None:
+        body = f"# {factory.name}\n\n{factory.description}".rstrip()
+        write_md(self.root / "FACTORY.md", codec.factory_to_meta(factory), body)
+        self._saved_factory = True
 
-    def carregar_fabrica_commitada(self) -> Fabrica:
-        """FACTORY.md como está no último commit: o que vale para gates, que personas não podem trocar pelo shell."""
-        r = subprocess.run(["git", "show", "HEAD:FACTORY.md"], cwd=self.raiz, capture_output=True, text=True)
+    def load_committed_factory(self) -> Factory:
+        """FACTORY.md as of the last commit: what counts for the checks, which agents cannot change from the shell."""
+        r = subprocess.run(["git", "show", "HEAD:FACTORY.md"], cwd=self.root, capture_output=True, text=True)
         if r.returncode != 0:
-            return self.carregar_fabrica()
-        meta, corpo = ler_md_texto(r.stdout)
-        return codec.fabrica_de_meta(self.raiz, meta, corpo.strip().removeprefix(f"# {meta.get('nome', '')}").strip())
+            return self.load_factory()
+        meta, body = read_md_text(r.stdout)
+        return codec.factory_from_meta(self.root, meta, body.strip().removeprefix(f"# {meta.get('name', '')}").strip())
 
-    def fabrica_alterada_fora(self) -> bool:
-        """FACTORY.md mudou em disco sem passar por salvar_fabrica (ex.: editado pelo shell de uma persona)."""
-        return bool(self._git_opcional("status", "--porcelain", "--", "FACTORY.md"))
+    def factory_changed_outside(self) -> bool:
+        """FACTORY.md changed on disk without going through save_factory (e.g. edited from an agent's shell)."""
+        return bool(self._git_optional("status", "--porcelain", "--", "FACTORY.md"))
 
-    # ---------- personas ----------
-    def _pasta_persona(self, uuid: str) -> Path:
-        achadas = sorted((self.raiz / "personas").glob(f"{uuid}-*"))
-        if not achadas:
-            raise NaoEncontrado(f"persona {uuid}")
-        return achadas[0]
+    # ---------- agents ----------
+    def _agent_folder(self, uuid: str) -> Path:
+        found = sorted((self.root / "agents").glob(f"{uuid}-*"))
+        if not found:
+            raise NotFound(f"agent {uuid}")
+        return found[0]
 
-    def persona_existe(self, uuid: str) -> bool:
-        return any((self.raiz / "personas").glob(f"{uuid}-*"))
+    def agent_exists(self, uuid: str) -> bool:
+        return any((self.root / "agents").glob(f"{uuid}-*"))
 
-    def listar_personas(self) -> list[Persona]:
-        personas = []
-        for arq in sorted((self.raiz / "personas").glob("*/PERSONA.md")):
-            meta, corpo = ler_md(arq)
-            personas.append(codec.persona_de_meta(meta, _secao(corpo, "Quem sou")))
-        return personas
+    def list_agents(self) -> list[Agent]:
+        agents = []
+        for file in sorted((self.root / "agents").glob("*/AGENT.md")):
+            meta, body = read_md(file)
+            agents.append(codec.agent_from_meta(meta, _section(body, ABOUT)))
+        return agents
 
-    def obter_persona(self, uuid: str) -> Persona:
-        meta, corpo = ler_md(self._pasta_persona(uuid) / "PERSONA.md")
-        return codec.persona_de_meta(meta, _secao(corpo, "Quem sou"), _secao(corpo, "Personalidade"))
+    def get_agent(self, uuid: str) -> Agent:
+        meta, body = read_md(self._agent_folder(uuid) / "AGENT.md")
+        return codec.agent_from_meta(meta, _section(body, ABOUT), _section(body, PERSONALITY))
 
-    def salvar_persona(self, persona: Persona) -> Path:
+    def save_agent(self, agent: Agent) -> Path:
         try:
-            pasta = self._pasta_persona(persona.uuid)
-        except NaoEncontrado:
-            pasta = self.raiz / "personas" / persona.slug
-        corpo = f"## Quem sou\n{persona.quem_sou.strip()}\n\n## Função\n{persona.funcao}\n"
-        if persona.personalidade.strip():
-            corpo += f"\n## Personalidade\n{persona.personalidade.strip()}\n"
-        gravar_md(pasta / "PERSONA.md", codec.persona_para_meta(persona), corpo)
-        if not (pasta / "MEMORIA.md").exists():
-            gravar_md(pasta / "MEMORIA.md", {"persona": persona.uuid}, "".join(f"## {s}\n\n" for s in SECOES_MEMORIA))
-        if not (pasta / "TAREFAS.md").exists():
-            gravar_md(pasta / "TAREFAS.md", {"persona": persona.uuid}, "## Tarefas realizadas\n")
-        return pasta
+            folder = self._agent_folder(agent.uuid)
+        except NotFound:
+            folder = self.root / "agents" / agent.slug
+        body = f"## {ABOUT}\n{agent.about.strip()}\n\n## Title\n{agent.title}\n"
+        if agent.personality.strip():
+            body += f"\n## {PERSONALITY}\n{agent.personality.strip()}\n"
+        write_md(folder / "AGENT.md", codec.agent_to_meta(agent), body)
+        if not (folder / "MEMORY.md").exists():
+            write_md(folder / "MEMORY.md", {"agent": agent.uuid}, "".join(f"## {s}\n\n" for s in MEMORY_SECTIONS))
+        if not (folder / "TASKS.md").exists():
+            write_md(folder / "TASKS.md", {"agent": agent.uuid}, f"## {TASKS_HEADING}\n")
+        return folder
 
-    def ler_memoria(self, uuid: str) -> str:
-        return ler_md(self._pasta_persona(uuid) / "MEMORIA.md")[1]
+    def read_memory(self, uuid: str) -> str:
+        return read_md(self._agent_folder(uuid) / "MEMORY.md")[1]
 
-    def acrescentar_memoria(self, uuid: str, texto: str, secao: str = "Aprendizados") -> None:
-        """Acrescenta uma linha datada no fim da seção (criada se faltar, como em memórias antigas)."""
-        if secao not in SECOES_MEMORIA:
-            raise ValueError(f"seção de memória '{secao}' não existe: {', '.join(SECOES_MEMORIA)}")
-        caminho = self._pasta_persona(uuid) / "MEMORIA.md"
-        meta, corpo = ler_md(caminho)
-        linha = f"- ({agora():%Y-%m-%d}) {texto.strip()}"
-        gravar_md(caminho, meta, _inserir_na_secao(corpo, secao, linha))
+    def append_memory(self, uuid: str, text: str, section: str = "Learnings") -> None:
+        """Appends a dated line at the end of the section (created if missing, as in old memories)."""
+        if section not in MEMORY_SECTIONS:
+            raise ValueError(f"memory section '{section}' does not exist: {', '.join(MEMORY_SECTIONS)}")
+        path = self._agent_folder(uuid) / "MEMORY.md"
+        meta, body = read_md(path)
+        line = f"- ({now():%Y-%m-%d}) {text.strip()}"
+        write_md(path, meta, _insert_in_section(body, section, line))
 
-    def reescrever_memoria(self, uuid: str, texto: str) -> int:
-        """Troca a memória pela versão consolidada, mantendo as quatro seções. Devolve o número de linhas."""
-        caminho = self._pasta_persona(uuid) / "MEMORIA.md"
-        meta, _ = ler_md(caminho)
-        corpo = texto.strip() + "\n"
-        for secao in SECOES_MEMORIA:
-            if not re.search(rf"^## {re.escape(secao)}\s*$", corpo, re.M):
-                corpo += f"\n## {secao}\n"
-        gravar_md(caminho, meta, corpo)
-        return len(corpo.splitlines())
+    def rewrite_memory(self, uuid: str, text: str) -> int:
+        """Replaces the memory with the consolidated version, keeping the four sections. Returns the line count."""
+        path = self._agent_folder(uuid) / "MEMORY.md"
+        meta, _ = read_md(path)
+        body = text.strip() + "\n"
+        for section in MEMORY_SECTIONS:
+            if not re.search(rf"^## {re.escape(section)}\s*$", body, re.M):
+                body += f"\n## {section}\n"
+        write_md(path, meta, body)
+        return len(body.splitlines())
 
-    def acrescentar_historico(self, uuid: str, linha: str) -> None:
-        acrescentar_secao(self._pasta_persona(uuid) / "TAREFAS.md", f"- {linha.strip()}")
+    def append_history(self, uuid: str, line: str) -> None:
+        append_section(self._agent_folder(uuid) / "TASKS.md", f"- {line.strip()}")
 
     # ---------- specs ----------
-    def listar_specs(self) -> list[Spec]:
+    def list_specs(self) -> list[Spec]:
         specs = []
-        for arq in sorted((self.raiz / "specs").glob("*/SPEC.md")):
-            meta, corpo = ler_md(arq)
-            specs.append(codec.spec_de_meta(meta, arq.parent.name, corpo))
+        for file in sorted((self.root / "specs").glob("*/SPEC.md")):
+            meta, body = read_md(file)
+            specs.append(codec.spec_from_meta(meta, file.parent.name, body))
         return specs
 
-    def obter_spec(self, spec_id: str) -> Spec:
-        for spec in self.listar_specs():
+    def get_spec(self, spec_id: str) -> Spec:
+        for spec in self.list_specs():
             if spec.id.lower() == spec_id.lower():
                 return spec
-        raise NaoEncontrado(f"spec {spec_id}")
+        raise NotFound(f"spec {spec_id}")
 
-    def proximo_id_spec(self) -> str:
-        numeros = [int(m.group(1)) for s in self.listar_specs() if (m := re.search(r"(\d+)$", s.id))]
-        return f"SPEC-{max(numeros, default=0) + 1:03d}"
+    def next_spec_id(self) -> str:
+        numbers = [int(m.group(1)) for s in self.list_specs() if (m := re.search(r"(\d+)$", s.id))]
+        return f"SPEC-{max(numbers, default=0) + 1:03d}"
 
-    def salvar_spec(self, spec: Spec) -> None:
-        gravar_md(self.raiz / "specs" / spec.pasta / "SPEC.md", codec.spec_para_meta(spec), spec.corpo)
-        for status in StatusTarefa:
-            (self.raiz / "specs" / spec.pasta / "tarefas" / status.value).mkdir(parents=True, exist_ok=True)
+    def save_spec(self, spec: Spec) -> None:
+        write_md(self.root / "specs" / spec.folder / "SPEC.md", codec.spec_to_meta(spec), spec.body)
+        for status in TaskStatus:
+            (self.root / "specs" / spec.folder / "tasks" / status.value).mkdir(parents=True, exist_ok=True)
 
     @staticmethod
-    def pasta_para_spec(spec_id: str, titulo: str) -> str:
-        return f"{spec_id.lower()}-{slugify(titulo)[:40]}".rstrip("-")
+    def folder_for_spec(spec_id: str, title: str) -> str:
+        return f"{spec_id.lower()}-{slugify(title)[:40]}".rstrip("-")
 
-    # ---------- tarefas ----------
-    def _pasta_tarefas(self, spec_id: str) -> Path:
-        return self.raiz / "specs" / self.obter_spec(spec_id).pasta / "tarefas"
+    # ---------- tasks ----------
+    def _tasks_folder(self, spec_id: str) -> Path:
+        return self.root / "specs" / self.get_spec(spec_id).folder / "tasks"
 
-    def listar_tarefas(self, spec_id: str) -> list[Tarefa]:
-        base = self._pasta_tarefas(spec_id)
-        tarefas = []
-        for status in StatusTarefa:
-            for arq in sorted((base / status.value).glob("T-*.md")):
-                meta, corpo = ler_md(arq)
-                tarefas.append(codec.tarefa_de_meta(meta, status, corpo))
-        return sorted(tarefas, key=lambda t: t.id)
+    def list_tasks(self, spec_id: str) -> list[Task]:
+        base = self._tasks_folder(spec_id)
+        tasks = []
+        for status in TaskStatus:
+            for file in sorted((base / status.value).glob("T-*.md")):
+                meta, body = read_md(file)
+                tasks.append(codec.task_from_meta(meta, status, body))
+        return sorted(tasks, key=lambda t: t.id)
 
-    def obter_tarefa(self, spec_id: str, tarefa_id: str) -> Tarefa:
-        for tarefa in self.listar_tarefas(spec_id):
-            if tarefa.id == tarefa_id:
-                return tarefa
-        raise NaoEncontrado(f"{spec_id}/{tarefa_id}")
+    def get_task(self, spec_id: str, task_id: str) -> Task:
+        for task in self.list_tasks(spec_id):
+            if task.id == task_id:
+                return task
+        raise NotFound(f"{spec_id}/{task_id}")
 
-    def proximo_id_tarefa(self, spec_id: str) -> str:
-        numeros = [int(t.id.split("-")[1]) for t in self.listar_tarefas(spec_id)]
-        return f"T-{max(numeros, default=0) + 1:02d}"
+    def next_task_id(self, spec_id: str) -> str:
+        numbers = [int(t.id.split("-")[1]) for t in self.list_tasks(spec_id)]
+        return f"T-{max(numbers, default=0) + 1:02d}"
 
-    def salvar_tarefa(self, tarefa: Tarefa) -> None:
-        """Grava a tarefa na pasta do seu status. Mudança de status = mover o arquivo, validada."""
-        base = self._pasta_tarefas(tarefa.spec)
-        anterior = next(base.glob(f"*/{tarefa.id}-*.md"), None)
-        if anterior is not None:
-            meta_ant, corpo_ant = ler_md(anterior)
-            atual = codec.tarefa_de_meta(meta_ant, StatusTarefa(anterior.parent.name), corpo_ant)
-            if atual.status is not tarefa.status:
-                validar_transicao_tarefa(replace(atual, commit=tarefa.commit, bloqueio=tarefa.bloqueio), tarefa.status)
-            anterior.unlink()
-        destino = base / tarefa.status.value / f"{tarefa.id}-{slugify(tarefa.titulo)[:40]}.md"
-        gravar_md(destino, codec.tarefa_para_meta(tarefa), tarefa.corpo)
+    def save_task(self, task: Task) -> None:
+        """Writes the task in its status folder. A status change moves the file, after validation."""
+        base = self._tasks_folder(task.spec)
+        previous = next(base.glob(f"*/{task.id}-*.md"), None)
+        if previous is not None:
+            old_meta, old_body = read_md(previous)
+            current = codec.task_from_meta(old_meta, TaskStatus(previous.parent.name), old_body)
+            if current.status is not task.status:
+                validate_task_transition(replace(current, commit=task.commit, blocker=task.blocker), task.status)
+            previous.unlink()
+        destination = base / task.status.value / f"{task.id}-{slugify(task.title)[:40]}.md"
+        write_md(destination, codec.task_to_meta(task), task.body)
 
-    # ---------- conhecimento (atalhos para o cérebro) ----------
-    def escrever_nota(self, titulo: str, texto: str, spec: str | None = None) -> Path:
-        prefixo = f"{agora():%Y-%m-%d}-{spec.lower()}-" if spec else f"{agora():%Y-%m-%d}-"
-        caminho = self.raiz / "cerebro" / "notas" / f"{prefixo}{slugify(titulo)[:50]}.md"
-        meta = {"tipo": "nota", "titulo": titulo, "spec": spec, "atualizado_em": f"{agora():%Y-%m-%d}"}
-        gravar_md(caminho, meta, texto)
-        return caminho
+    # ---------- knowledge (shortcuts) ----------
+    def write_note(self, title: str, text: str, spec: str | None = None) -> Path:
+        prefix = f"{now():%Y-%m-%d}-{spec.lower()}-" if spec else f"{now():%Y-%m-%d}-"
+        path = self.root / "knowledge" / "notes" / f"{prefix}{slugify(title)[:50]}.md"
+        meta = {"kind": "note", "title": title, "spec": spec, "updated_at": f"{now():%Y-%m-%d}"}
+        write_md(path, meta, text)
+        return path
 
-    def escrever_adr(self, titulo: str, contexto: str, decisao: str, consequencias: str) -> Path:
-        pasta = self.raiz / "cerebro" / "arquitetura" / "decisoes"
-        numeros = [int(m.group(1)) for a in pasta.glob("ADR-*.md") if (m := re.match(r"ADR-(\d+)", a.name))]
-        numero = max(numeros, default=0) + 1
-        caminho = pasta / f"ADR-{numero:04d}-{slugify(titulo)[:50]}.md"
-        corpo = f"# {titulo}\n\n## Contexto\n{contexto}\n\n## Decisão\n{decisao}\n\n## Consequências\n{consequencias}\n"
+    def write_adr(self, title: str, context: str, decision: str, consequences: str) -> Path:
+        folder = self.root / "knowledge" / "architecture" / "decisions"
+        numbers = [int(m.group(1)) for a in folder.glob("ADR-*.md") if (m := re.match(r"ADR-(\d+)", a.name))]
+        number = max(numbers, default=0) + 1
+        path = folder / f"ADR-{number:04d}-{slugify(title)[:50]}.md"
+        body = f"# {title}\n\n## Context\n{context}\n\n## Decision\n{decision}\n\n## Consequences\n{consequences}\n"
         meta = {
-            "tipo": "decisao",
-            "titulo": titulo,
-            "numero": numero,
-            "status": "aceita",
-            "data": f"{agora():%Y-%m-%d}",
+            "kind": "decision",
+            "title": title,
+            "number": number,
+            "status": "accepted",
+            "updated_at": f"{now():%Y-%m-%d}",
         }
-        gravar_md(caminho, meta, corpo)
-        return caminho
+        write_md(path, meta, body)
+        return path
 
-    def promover_conhecimento(self, titulo: str, texto: str, autor: str) -> Path:
-        caminho = self.raiz / "cerebro" / "notas" / f"{slugify(titulo)[:60]}.md"
-        if caminho.exists():
-            acrescentar_secao(caminho, f"\n- ({agora():%Y-%m-%d}, {autor}) {texto.strip()}")
+    def promote_knowledge(self, title: str, text: str, author: str) -> Path:
+        path = self.root / "knowledge" / "notes" / f"{slugify(title)[:60]}.md"
+        if path.exists():
+            append_section(path, f"\n- ({now():%Y-%m-%d}, {author}) {text.strip()}")
         else:
-            meta = {"tipo": "nota", "titulo": titulo, "autor": autor, "atualizado_em": f"{agora():%Y-%m-%d}"}
-            gravar_md(caminho, meta, f"# {titulo}\n\n- {texto.strip()}\n")
-        return caminho
+            meta = {"kind": "note", "title": title, "author": author, "updated_at": f"{now():%Y-%m-%d}"}
+            write_md(path, meta, f"# {title}\n\n- {text.strip()}\n")
+        return path
 
-    def ler_mapa(self) -> str:
-        """Corpo do cerebro/MAPA.md (sem o frontmatter), ou vazio."""
-        caminho = self.raiz / "cerebro" / "MAPA.md"
-        return ler_md(caminho)[1] if caminho.exists() else ""
+    def read_map(self) -> str:
+        """Body of knowledge/MAP.md (without the front matter), or empty."""
+        path = self.root / "knowledge" / "MAP.md"
+        return read_md(path)[1] if path.exists() else ""
 
-    def migrar_para_cerebro(self) -> list[str]:
-        """Fábrica de antes do cérebro: move adr/, notes/ e knowledgebase/ para dentro de cerebro/ (com o tipo
-        no frontmatter) e cria o MAPA.md. Idempotente. Devolve o que foi movido (vazio se nada)."""
-        movidos: list[str] = []
-        for antiga, nova in PASTAS_ANTIGAS.items():
-            origem = self.raiz / antiga
-            if not origem.is_dir():
-                continue
-            for arq in sorted(origem.glob("*.md")):
-                meta, corpo = ler_md(arq)
-                meta.setdefault("tipo", "decisao" if antiga == "adr" else "nota")
-                destino = self.raiz / nova / arq.name
-                if destino.exists():
-                    destino = destino.with_name(f"{arq.stem}-{antiga}.md")
-                gravar_md(destino, meta, corpo)
-                arq.unlink()
-                movidos.append(f"{antiga}/{arq.name} → {destino.relative_to(self.raiz)}")
-            for resto in origem.iterdir():
-                if resto.name == ".gitkeep":
-                    resto.unlink()
-            if not any(origem.iterdir()):
-                origem.rmdir()
-        mapa = self.raiz / "cerebro" / "MAPA.md"
-        if not mapa.exists():
-            nome = self.carregar_fabrica().nome
-            gravar_md(mapa, {"tipo": "mapa", "titulo": f"Mapa de {nome}"}, MAPA_INICIAL)
-            movidos.append("cerebro/MAPA.md criado")
-        return movidos
+    # ---------- requests ----------
+    def submit_request(self, request: Request) -> Request:
+        name = f"{request.created_at:%Y-%m-%d-%H%M%S}-{slugify(request.title)[:50]}.md"
+        path = self.root / "requests" / "inbox" / name
+        write_md(path, codec.request_to_meta(request), request.text)
+        return replace(request, file=str(path.relative_to(self.root)))
 
-    # ---------- demandas ----------
-    def registrar_demanda(self, demanda: Demanda) -> Demanda:
-        nome = f"{demanda.criada_em:%Y-%m-%d-%H%M%S}-{slugify(demanda.titulo)[:50]}.md"
-        caminho = self.raiz / "demandas" / "entrada" / nome
-        gravar_md(caminho, codec.demanda_para_meta(demanda), demanda.texto)
-        return replace(demanda, arquivo=str(caminho.relative_to(self.raiz)))
+    def pending_requests(self) -> list[Request]:
+        pending = []
+        for file in sorted((self.root / "requests" / "inbox").glob("*.md")):
+            meta, body = read_md(file)
+            pending.append(codec.request_from_meta(str(file.relative_to(self.root)), meta, body))
+        return pending
 
-    def demandas_pendentes(self) -> list[Demanda]:
-        pendentes = []
-        for arq in sorted((self.raiz / "demandas" / "entrada").glob("*.md")):
-            meta, corpo = ler_md(arq)
-            pendentes.append(codec.demanda_de_meta(str(arq.relative_to(self.raiz)), meta, corpo))
-        return pendentes
+    def accept_request(self, request: Request) -> None:
+        source = self.root / request.file
+        destination = self.root / "requests" / "accepted" / source.name
+        write_md(destination, codec.request_to_meta(request), request.text)
+        source.unlink(missing_ok=True)
 
-    def aceitar_demanda(self, demanda: Demanda) -> None:
-        origem = self.raiz / demanda.arquivo
-        destino = self.raiz / "demandas" / "aceitas" / origem.name
-        gravar_md(destino, codec.demanda_para_meta(demanda), demanda.texto)
-        origem.unlink(missing_ok=True)
-
-    # ---------- git da fábrica ----------
-    def commit(self, mensagem: str) -> bool:
-        """Commita o estado. FACTORY.md só entra quando foi gravado por salvar_fabrica."""
+    # ---------- factory git ----------
+    def commit(self, message: str) -> bool:
+        """Commits the state. FACTORY.md goes in only when it was written by save_factory."""
         self._git("add", "-A", "--", ".", ":!FACTORY.md")
-        if self._fabrica_salva:
+        if self._saved_factory:
             self._git("add", "--", "FACTORY.md")
-            self._fabrica_salva = False
+            self._saved_factory = False
         if not self._git("diff", "--cached", "--name-only").strip():
             return False
-        identidade: list[str] = []
-        if not self._git_opcional("config", "user.name"):
-            identidade = ["-c", "user.name=dark_factory", "-c", "user.email=dark_factory@localhost"]
-        self._git(*identidade, "commit", "-q", "-m", mensagem)
+        identity: list[str] = []
+        if not self._git_optional("config", "user.name"):
+            identity = ["-c", "user.name=dark_factory", "-c", "user.email=dark_factory@localhost"]
+        self._git(*identity, "commit", "-q", "-m", message)
         return True
 
-    def _git_opcional(self, *args: str) -> str:
-        r = subprocess.run(["git", *args], cwd=self.raiz, capture_output=True, text=True)
+    def _git_optional(self, *args: str) -> str:
+        r = subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True)
         return r.stdout.strip() if r.returncode == 0 else ""
 
     def _git(self, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=self.raiz, check=True, capture_output=True, text=True).stdout
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True).stdout
 
 
-def _inserir_na_secao(corpo: str, secao: str, linha: str) -> str:
-    m = re.search(rf"^## {re.escape(secao)}[ \t]*(?:\n|\Z)(.*?)(?=^## |\Z)", corpo, re.S | re.M)
+def _insert_in_section(body: str, section: str, line: str) -> str:
+    m = re.search(rf"^## {re.escape(section)}[ \t]*(?:\n|\Z)(.*?)(?=^## |\Z)", body, re.S | re.M)
     if not m:
-        return corpo.rstrip() + f"\n\n## {secao}\n{linha}\n"
-    conteudo = m.group(1).rstrip()
-    novo = (conteudo + "\n" if conteudo else "") + linha + "\n\n"
-    cabecalho = corpo[: m.start(1)]
-    return cabecalho + ("" if cabecalho.endswith("\n") else "\n") + novo + corpo[m.end(1) :].lstrip("\n")
+        return body.rstrip() + f"\n\n## {section}\n{line}\n"
+    content = m.group(1).rstrip()
+    updated = (content + "\n" if content else "") + line + "\n\n"
+    header = body[: m.start(1)]
+    return header + ("" if header.endswith("\n") else "\n") + updated + body[m.end(1) :].lstrip("\n")
 
 
-def _secao(corpo: str, titulo: str) -> str:
-    m = re.search(rf"^## {re.escape(titulo)}\n(.*?)(?=^## |\Z)", corpo, re.S | re.M)
+def _section(body: str, title: str) -> str:
+    m = re.search(rf"^## {re.escape(title)}\n(.*?)(?=^## |\Z)", body, re.S | re.M)
     return m.group(1).strip() if m else ""

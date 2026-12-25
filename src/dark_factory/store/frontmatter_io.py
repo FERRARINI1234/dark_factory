@@ -7,26 +7,26 @@ from typing import Any
 import frontmatter
 
 
-def ler_md_texto(texto: str) -> tuple[dict[str, Any], str]:
-    post = frontmatter.loads(texto)
+def read_md_text(text: str) -> tuple[dict[str, Any], str]:
+    post = frontmatter.loads(text)
     return dict(post.metadata), post.content
 
 
-def ler_md(caminho: Path) -> tuple[dict[str, Any], str]:
-    post = frontmatter.loads(caminho.read_text(encoding="utf-8"))
+def read_md(path: Path) -> tuple[dict[str, Any], str]:
+    post = frontmatter.loads(path.read_text(encoding="utf-8"))
     return dict(post.metadata), post.content
 
 
-def gravar_md(caminho: Path, meta: dict[str, Any], corpo: str) -> None:
-    """Grava de forma atômica (tmp + rename). Síncrona de propósito: no loop asyncio do
-    orquestrador ela roda sem ponto de suspensão, então duas escritas nunca se intercalam."""
-    caminho.parent.mkdir(parents=True, exist_ok=True)
-    texto = frontmatter.dumps(frontmatter.Post(corpo, **meta), sort_keys=False)
-    tmp = caminho.with_name(caminho.name + ".tmp")
-    tmp.write_text(texto.rstrip() + "\n", encoding="utf-8")
-    os.replace(tmp, caminho)
+def write_md(path: Path, meta: dict[str, Any], body: str) -> None:
+    """Writes atomically (tmp + rename). Synchronous on purpose: in the orchestrator's asyncio loop it runs
+    without a suspension point, so two writes never interleave."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = frontmatter.dumps(frontmatter.Post(body, **meta), sort_keys=False)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text.rstrip() + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
 
-def acrescentar_secao(caminho: Path, linha: str) -> None:
-    meta, corpo = ler_md(caminho)
-    gravar_md(caminho, meta, corpo.rstrip() + "\n" + linha.rstrip() + "\n")
+def append_section(path: Path, line: str) -> None:
+    meta, body = read_md(path)
+    write_md(path, meta, body.rstrip() + "\n" + line.rstrip() + "\n")

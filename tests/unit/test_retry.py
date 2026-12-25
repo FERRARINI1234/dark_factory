@@ -1,10 +1,10 @@
-"""Política de retomada quando o provedor cai: atrasos crescentes e um limite de tentativas."""
+"""Resume policy when the provider crashes: growing delays and a limit on attempts."""
 
 from __future__ import annotations
 
-from dark_factory.orchestrator.retry import PoliticaDeRetry
+from dark_factory.orchestrator.retry import RetryPolicy
 
 
-def test_atraso_por_tentativa_segue_a_tabela_e_acaba_depois_da_ultima() -> None:
-    politica = PoliticaDeRetry((10, 60, 300))
-    assert [politica.proximo(n) for n in (0, 1, 2, 3, 4)] == [None, 10, 60, 300, None]
+def test_delay_per_attempt_follows_the_table_and_ends_after_the_last() -> None:
+    policy = RetryPolicy((10, 60, 300))
+    assert [policy.next_one(n) for n in (0, 1, 2, 3, 4)] == [None, 10, 60, 300, None]

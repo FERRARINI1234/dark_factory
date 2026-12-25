@@ -5,116 +5,116 @@ import re
 from pathlib import Path
 
 from dark_factory.domain.models import PullRequest
-from dark_factory.host_svc.base import HostErro, Issue, PedidoPR, numero_do_pr, rodar
+from dark_factory.host_svc.base import HostError, Issue, PullRequestDraft, pr_number, run
 
 
-def partes_azure(url: str) -> tuple[str, str, str]:
-    """(organização, projeto, repositório) de uma URL https://dev.azure.com/org/proj/_git/repo."""
-    achado = re.search(r"dev\.azure\.com/([^/]+)/([^/]+)/_git/([^/?#]+)", url) or re.search(
+def azure_parts(url: str) -> tuple[str, str, str]:
+    """(organization, project, repository) from a URL https://dev.azure.com/org/proj/_git/repo."""
+    finding = re.search(r"dev\.azure\.com/([^/]+)/([^/]+)/_git/([^/?#]+)", url) or re.search(
         r"([^/.]+)\.visualstudio\.com/([^/]+)/_git/([^/?#]+)", url
     )
-    if not achado:
-        raise HostErro(f"URL do Azure DevOps não reconhecida: {url}")
-    org, projeto, repo = achado.groups()
-    return org, projeto, repo.removesuffix(".git")
+    if not finding:
+        raise HostError(f"unrecognized Azure DevOps URL: {url}")
+    org, project, repo = finding.groups()
+    return org, project, repo.removesuffix(".git")
 
 
 class AzureDevOpsHost:
-    """PRs via `az repos` (extensão azure-devops)."""
+    """PRs through `az repos` (azure-devops extension)."""
 
-    nome = "azure_devops"
+    name = "azure_devops"
 
     def __init__(self, url_repo: str, cwd: Path) -> None:
-        self.org, self.projeto, self.repo = partes_azure(url_repo)
+        self.org, self.project, self.repo = azure_parts(url_repo)
         self.cwd = cwd
 
-    def _comuns(self) -> list[str]:
+    def _common(self) -> list[str]:
         return ["--org", f"https://dev.azure.com/{self.org}", "--output", "json"]
 
-    async def abrir_pr(self, pedido: PedidoPR) -> PullRequest:
-        codigo, out, err = await rodar(
+    async def open_pr(self, draft: PullRequestDraft) -> PullRequest:
+        code, out, err = await run(
             self.cwd,
             "az",
             "repos",
             "pr",
             "create",
             "--project",
-            self.projeto,
+            self.project,
             "--repository",
             self.repo,
             "--source-branch",
-            pedido.branch,
+            draft.branch,
             "--target-branch",
-            pedido.base,
+            draft.base,
             "--title",
-            pedido.titulo,
+            draft.title,
             "--description",
-            pedido.corpo,
-            *(["--work-items", pedido.issue] if pedido.issue else []),
-            *self._comuns(),
+            draft.body,
+            *(["--work-items", draft.issue] if draft.issue else []),
+            *self._common(),
         )
-        if codigo != 0:
-            raise HostErro(f"az repos pr create: {err or out}")
+        if code != 0:
+            raise HostError(f"az repos pr create: {err or out}")
         pr_id = json.loads(out)["pullRequestId"]
-        url = f"https://dev.azure.com/{self.org}/{self.projeto}/_git/{self.repo}/pullrequest/{pr_id}"
-        return PullRequest(url=url, status="aberto")
+        url = f"https://dev.azure.com/{self.org}/{self.project}/_git/{self.repo}/pullrequest/{pr_id}"
+        return PullRequest(url=url, status="open")
 
-    async def registrar_revisao(self, pr: PullRequest, aprovado: bool, comentarios: str) -> None:
-        voto = "approve" if aprovado else "wait-for-author"
-        codigo, out, err = await rodar(
-            self.cwd, "az", "repos", "pr", "set-vote", "--id", numero_do_pr(pr.url), "--vote", voto, *self._comuns()
+    async def record_review(self, pr: PullRequest, approved: bool, comments: str) -> None:
+        vote = "approve" if approved else "wait-for-author"
+        code, out, err = await run(
+            self.cwd, "az", "repos", "pr", "set-vote", "--id", pr_number(pr.url), "--vote", vote, *self._common()
         )
-        if codigo != 0:
-            raise HostErro(f"az repos pr set-vote: {err or out}")
+        if code != 0:
+            raise HostError(f"az repos pr set-vote: {err or out}")
 
-    async def ler_issue(self, numero: str) -> Issue:
-        codigo, out, err = await rodar(self.cwd, "az", "boards", "work-item", "show", "--id", numero, *self._comuns())
-        if codigo != 0:
-            raise HostErro(f"az boards work-item show: {err or out}")
-        campos = json.loads(out).get("fields") or {}
-        url = f"https://dev.azure.com/{self.org}/{self.projeto}/_workitems/edit/{numero}"
-        corpo = re.sub(r"<[^>]+>", "", campos.get("System.Description") or "")
-        return Issue(numero, campos.get("System.Title", ""), corpo.strip(), url)
+    async def read_issue(self, number: str) -> Issue:
+        code, out, err = await run(self.cwd, "az", "boards", "work-item", "show", "--id", number, *self._common())
+        if code != 0:
+            raise HostError(f"az boards work-item show: {err or out}")
+        fields = json.loads(out).get("fields") or {}
+        url = f"https://dev.azure.com/{self.org}/{self.project}/_workitems/edit/{number}"
+        body = re.sub(r"<[^>]+>", "", fields.get("System.Description") or "")
+        return Issue(number, fields.get("System.Title", ""), body.strip(), url)
 
-    async def comentar_issue(self, numero: str, texto: str) -> None:
-        codigo, out, err = await rodar(
-            self.cwd, "az", "boards", "work-item", "update", "--id", numero, "--discussion", texto, *self._comuns()
+    async def comment_issue(self, number: str, text: str) -> None:
+        code, out, err = await run(
+            self.cwd, "az", "boards", "work-item", "update", "--id", number, "--discussion", text, *self._common()
         )
-        if codigo != 0:
-            raise HostErro(f"az boards work-item update: {err or out}")
+        if code != 0:
+            raise HostError(f"az boards work-item update: {err or out}")
 
-    async def estado(self, pr: PullRequest) -> str:
-        codigo, out, err = await rodar(
+    async def state(self, pr: PullRequest) -> str:
+        code, out, err = await run(
             self.cwd,
             "az",
             "repos",
             "pr",
             "show",
             "--id",
-            numero_do_pr(pr.url),
+            pr_number(pr.url),
             "--query",
             "status",
-            *self._comuns(),
+            *self._common(),
         )
-        if codigo != 0:
-            raise HostErro(f"az repos pr show: {err or out}")
+        if code != 0:
+            raise HostError(f"az repos pr show: {err or out}")
         try:
             status = json.loads(out)
         except ValueError as exc:
-            raise HostErro(f"az repos pr show devolveu algo inesperado: {out[:200]}") from exc
-        return {"completed": "mergeado", "abandoned": "fechado"}.get(status, "aberto")
+            raise HostError(f"az repos pr show returned something unexpected: {out[:200]}") from exc
+        return {"completed": "merged", "abandoned": "closed"}.get(status, "open")
 
     async def merge(self, pr: PullRequest) -> bool:
-        codigo, _, _ = await rodar(
+        code, _, _ = await run(
             self.cwd,
             "az",
             "repos",
             "pr",
             "update",
             "--id",
-            numero_do_pr(pr.url),
+            pr_number(pr.url),
             "--status",
             "completed",
-            *self._comuns(),
+            *self._common(),
         )
-        return codigo == 0
+        return code == 0

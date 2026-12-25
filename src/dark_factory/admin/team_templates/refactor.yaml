@@ -1,0 +1,42 @@
+description: Refactoring without changing behavior - Supervisor, two devs, a demanding PR reviewer and a Librarian.
+factory:
+  max_parallel: 4
+agents:
+  - key: supervisor
+    slot: supervisor
+    name: Supervisor
+    title: Factory supervisor
+    model: claude-opus-5-6
+    role: supervisor
+    can_hire: true
+    max_reports: 6
+    about: I split the refactoring into small steps, each with the tests passing before and after.
+  - key: reviewer
+    slot: reviewer
+    manager: supervisor
+    name: Reviewer
+    title: PR reviewer
+    model: claude-opus-5-6
+    role: reviewer
+    about: I make sure no behavior changed and that the design got simpler.
+  - key: dev1
+    manager: supervisor
+    name: Ana
+    title: Developer
+    model: claude-sonnet-5-6
+    role: dev
+    about: I refactor in small steps, without changing behavior, with the tests always green.
+  - key: dev2
+    manager: supervisor
+    name: Bruno
+    title: Developer
+    model: claude-sonnet-5-6
+    role: dev
+    about: I refactor in small steps, without changing behavior, with the tests always green.
+  - key: librarian
+    manager: supervisor
+    name: Bia
+    title: Librarian
+    model: claude-haiku-5-5
+    role: librarian
+    about: I record the refactoring's design decisions in the knowledge base.

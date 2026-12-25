@@ -2,46 +2,45 @@ from __future__ import annotations
 
 import uuid
 
-from dark_factory.brain.grafo import Cerebro
-from dark_factory.brain.historico import AVISO_CEREBRO_VAZIO, cerebro_vazio
-from dark_factory.domain.models import Mensagem, TipoMensagem
-from dark_factory.mcp_server.tools import Correio
-from dark_factory.store.factory_store import FactoryStore, agora
+from dark_factory.domain.models import Message, MessageKind
+from dark_factory.knowledge.graph import Knowledge
+from dark_factory.knowledge.history import EMPTY_KNOWLEDGE_WARNING, empty_knowledge
+from dark_factory.mcp_server.tools import Mail
+from dark_factory.store.factory_store import FactoryStore, now
 
 
 class Intake:
-    """Leva as demandas de demandas/entrada/ (UI, CLI, chat, arquivo, MCP admin) ao Supervisor."""
+    """Delivers the requests in requests/inbox/ (UI, CLI, chat, file, admin MCP) to the Supervisor."""
 
-    def __init__(self, store: FactoryStore, correio: Correio) -> None:
+    def __init__(self, store: FactoryStore, mail: Mail) -> None:
         self.store = store
-        self.correio = correio
+        self.mail = mail
 
-    def entregar_pendentes(self) -> int:
-        supervisor = self.store.carregar_fabrica().supervisor
+    def deliver_pending(self) -> int:
+        supervisor = self.store.load_factory().supervisor
         if not supervisor:
             return 0
-        entregues = 0
-        pendentes = self.store.demandas_pendentes()
-        bootstrap = f"\n\n{AVISO_CEREBRO_VAZIO}" if pendentes and self._cerebro_vazio() else ""
-        for d in pendentes:
-            vinculo = (
-                f'\n\nEla veio da issue {d.issue}: passe issue="{d.issue}" ao criar_spec, para o PR fechá-la.'
+        delivered_items = 0
+        pending_ones = self.store.pending_requests()
+        bootstrap = f"\n\n{EMPTY_KNOWLEDGE_WARNING}" if pending_ones and self._empty_knowledge() else ""
+        for d in pending_ones:
+            issue_link = (
+                f'\n\nIt came from issue {d.issue}: pass issue="{d.issue}" to create_spec so the PR closes it.'
                 if d.issue
                 else ""
             )
-            texto = (
-                f"Demanda nova ({d.origem}, prioridade {d.prioridade}): {d.titulo}\n\n{d.texto}\n\n"
-                f"Transforme em spec (criar_spec), quebre em tarefas e delegue à equipe.{vinculo}{bootstrap}"
+            text = (
+                f"New request ({d.source}, priority {d.priority}): {d.title}\n\n{d.text}\n\n"
+                "Turn it into a spec (create_spec), break it into tasks and assign them to the team."
+                f"{issue_link}{bootstrap}"
             )
-            self.correio.entregar(
-                Mensagem(str(uuid.uuid4()), "usuario", supervisor, TipoMensagem.SISTEMA, texto, agora())
-            )
-            self.store.aceitar_demanda(d)
-            entregues += 1
-        if entregues:
-            self.store.commit(f"demandas: {entregues} aceita(s)")
-        return entregues
+            self.mail.deliver(Message(str(uuid.uuid4()), "owner", supervisor, MessageKind.SYSTEM, text, now()))
+            self.store.accept_request(d)
+            delivered_items += 1
+        if delivered_items:
+            self.store.commit(f"requests: {delivered_items} accepted")
+        return delivered_items
 
-    def _cerebro_vazio(self) -> bool:
-        fabrica = self.store.carregar_fabrica()
-        return cerebro_vazio(Cerebro(self.store.raiz, fabrica.kbs_externas, fabrica.branch_base).recarregar())
+    def _empty_knowledge(self) -> bool:
+        factory = self.store.load_factory()
+        return empty_knowledge(Knowledge(self.store.root, factory.external_knowledge, factory.base_branch).reload())

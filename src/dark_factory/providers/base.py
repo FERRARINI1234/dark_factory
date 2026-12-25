@@ -12,131 +12,131 @@ from typing import Any, Literal, Protocol
 
 import psutil
 
-from dark_factory.providers.isolamento import Fronteira
+from dark_factory.providers.isolation import Boundary
 
-TipoEvento = Literal["sessao", "texto", "ferramenta", "uso", "fim_turno", "erro", "encerrada"]
+EventType = Literal["session", "text", "tool", "usage", "turn_end", "error", "closed"]
 
 
 @dataclass(frozen=True, slots=True)
 class AdapterEvent:
-    tipo: TipoEvento
-    dados: dict[str, Any] = field(default_factory=dict)
+    kind: EventType
+    data: dict[str, Any] = field(default_factory=dict)
     tokens_in: int = 0
     tokens_out: int = 0
     tokens_cache: int = 0
-    contexto: int | None = None
-    custo_usd: float | None = None
+    context: int | None = None
+    cost_usd: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class SessaoSpec:
-    persona_uuid: str
+class SessionSpec:
+    agent_uuid: str
     cwd: Path
-    modelo: str
-    contexto_md: Path
+    model: str
+    context_md: Path
     dir_runtime: Path
     mcp_servers: dict[str, dict[str, Any]]
-    retomar_id: str | None = None
-    negar_comandos: tuple[str, ...] = ()
-    fronteira: Fronteira | None = None
-    """O que a sessão pode tocar; None = sem isolamento (só os comandos negados)."""
+    resume_id: str | None = None
+    deny_commands: tuple[str, ...] = ()
+    boundary: Boundary | None = None
+    """What the session may touch; None = no isolation (only the denied commands)."""
 
 
-VARIAVEL_PERSONA = "DARK_FACTORY_PERSONA"
+AGENT_VARIABLE = "DARK_FACTORY_AGENT"
 
 
-def ambiente_da_sessao(spec: SessaoSpec) -> dict[str, str]:
-    """Ambiente do processo do provedor: marca que é uma persona (a CLI recusa serve/init dentro dela)."""
-    return {**os.environ, VARIAVEL_PERSONA: spec.persona_uuid}
+def session_env(spec: SessionSpec) -> dict[str, str]:
+    """Environment of the provider process: marks it as an agent (the CLI refuses serve/init inside it)."""
+    return {**os.environ, AGENT_VARIABLE: spec.agent_uuid}
 
 
 class ProviderAdapter(Protocol):
-    nome: str
+    name: str
 
     @property
-    def sessao_id(self) -> str | None: ...
+    def session_id(self) -> str | None: ...
 
-    async def start(self, spec: SessaoSpec, primeira_mensagem: str) -> None: ...
-    async def send(self, mensagem: str) -> None: ...
-    async def interrupt(self, mensagem: str) -> None: ...
+    async def start(self, spec: SessionSpec, first_message: str) -> None: ...
+    async def send(self, message: str) -> None: ...
+    async def interrupt(self, message: str) -> None: ...
     async def stop(self) -> None: ...
-    def eventos(self) -> AsyncIterator[AdapterEvent]: ...
+    def events(self) -> AsyncIterator[AdapterEvent]: ...
 
 
-_FIM = object()
+_END = object()
 
 
-class FilaDeEventos:
-    """Fila compartilhada pelos adaptadores: leitores empurram, o supervisor consome."""
+class EventQueue:
+    """Queue shared by the adapters: readers push, the supervisor consumes."""
 
     def __init__(self) -> None:
-        self._fila: asyncio.Queue[object] = asyncio.Queue()
+        self._queue: asyncio.Queue[object] = asyncio.Queue()
 
-    def publicar(self, evento: AdapterEvent) -> None:
-        self._fila.put_nowait(evento)
+    def publish(self, event: AdapterEvent) -> None:
+        self._queue.put_nowait(event)
 
-    def encerrar(self) -> None:
-        self._fila.put_nowait(_FIM)
+    def close(self) -> None:
+        self._queue.put_nowait(_END)
 
-    async def consumir(self) -> AsyncIterator[AdapterEvent]:
+    async def consume(self) -> AsyncIterator[AdapterEvent]:
         while True:
-            item = await self._fila.get()
-            if item is _FIM:
+            item = await self._queue.get()
+            if item is _END:
                 return
             assert isinstance(item, AdapterEvent)
             yield item
 
 
-async def ler_ndjson(stream: asyncio.StreamReader) -> AsyncIterator[dict[str, Any]]:
-    while linha := await stream.readline():
-        texto = linha.decode(errors="replace").strip()
-        if not texto:
+async def read_ndjson(stream: asyncio.StreamReader) -> AsyncIterator[dict[str, Any]]:
+    while line := await stream.readline():
+        text = line.decode(errors="replace").strip()
+        if not text:
             continue
         try:
-            yield json.loads(texto)
+            yield json.loads(text)
         except json.JSONDecodeError:
-            yield {"type": "_nao_json", "texto": texto}
+            yield {"type": "_not_json", "text": text}
 
 
-async def iniciar_processo(
-    spec: SessaoSpec, *args: str, cwd: Path, ambiente: dict[str, str] | None = None, **kw: Any
+async def start_process(
+    spec: SessionSpec, *args: str, cwd: Path, env: dict[str, str] | None = None, **kw: Any
 ) -> asyncio.subprocess.Process:
-    """Processo do provedor num grupo próprio (para matar também os filhos) e com o pid registrado.
-    `ambiente` acrescenta variáveis às da sessão (ex.: o arquivo de configuração de uma CLI)."""
+    """Provider process in its own group (so its children die too), with its pid recorded.
+    `env` adds variables to the session's (e.g. a CLI's configuration file)."""
     proc = await asyncio.create_subprocess_exec(
         *args,
         cwd=cwd,
-        env={**ambiente_da_sessao(spec), **(ambiente or {})},
+        env={**session_env(spec), **(env or {})},
         start_new_session=True,
         limit=16 * 1024 * 1024,
         **kw,
     )
     spec.dir_runtime.mkdir(parents=True, exist_ok=True)
-    (spec.dir_runtime / "pid").write_text(identidade_do_processo(proc.pid), encoding="utf-8")
+    (spec.dir_runtime / "pid").write_text(process_identity(proc.pid), encoding="utf-8")
     return proc
 
 
-def identidade_do_processo(pid: int) -> str:
-    """`<pid> <criado_em>`: o instante de criação distingue o processo de outro que reaproveite o pid."""
+def process_identity(pid: int) -> str:
+    """`<pid> <created_at>`: the creation time tells the process apart from another one that reuses the pid."""
     with contextlib.suppress(psutil.Error):
         return f"{pid} {psutil.Process(pid).create_time()}"
     return str(pid)
 
 
-def _sinalizar_grupo(proc: asyncio.subprocess.Process, sinal: int) -> None:
+def _signal_group(proc: asyncio.subprocess.Process, sig: int) -> None:
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(proc.pid, sinal)
+        os.killpg(proc.pid, sig)
 
 
-async def encerrar_processo(proc: asyncio.subprocess.Process | None, espera: float = 5.0) -> None:
-    """Encerra o processo e todo o seu grupo: SIGTERM, prazo, SIGKILL. Filhos que sobram também morrem."""
+async def stop_process(proc: asyncio.subprocess.Process | None, wait: float = 5.0) -> None:
+    """Stops the process and its whole group: SIGTERM, grace period, SIGKILL. Leftover children die too."""
     if proc is None:
         return
     if proc.returncode is None:
-        _sinalizar_grupo(proc, signal.SIGTERM)
+        _signal_group(proc, signal.SIGTERM)
         try:
-            await asyncio.wait_for(proc.wait(), espera)
+            await asyncio.wait_for(proc.wait(), wait)
         except TimeoutError:
-            _sinalizar_grupo(proc, signal.SIGKILL)
+            _signal_group(proc, signal.SIGKILL)
             await proc.wait()
-    _sinalizar_grupo(proc, signal.SIGKILL)
+    _signal_group(proc, signal.SIGKILL)

@@ -6,21 +6,21 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from dark_factory.git_svc.worktrees import GitErro, Worktrees, git, git_ok
-from dark_factory.quality.gates import ResultadoGate
+from dark_factory.git_svc.worktrees import GitError, Worktrees, git, git_ok
+from dark_factory.quality.checks import ChecksResult
 
-Verificador = Callable[[Path], Awaitable["ResultadoGate | None"]]
+Checker = Callable[[Path], Awaitable["ChecksResult | None"]]
 
 
 @dataclass(frozen=True, slots=True)
-class ResultadoIntegracao:
+class IntegrationResult:
     commit: str | None
-    conflitos: tuple[str, ...] = ()
-    gate: ResultadoGate | None = None
+    conflicts: tuple[str, ...] = ()
+    checks: ChecksResult | None = None
 
     @property
-    def gate_falhou(self) -> bool:
-        return self.gate is not None and not self.gate.ok
+    def checks_failed(self) -> bool:
+        return self.checks is not None and not self.checks.ok
 
     @property
     def ok(self) -> bool:
@@ -28,250 +28,261 @@ class ResultadoIntegracao:
 
 
 @dataclass(frozen=True, slots=True)
-class ResultadoSincronizacao:
-    conflitos: tuple[str, ...] = ()
+class SyncResult:
+    conflicts: tuple[str, ...] = ()
     head: str | None = None
-    reescreveu: bool = False
-    """O rebase trocou os commits da spec (a base tinha andado): os SHAs antigos deixaram de existir."""
+    rewrote: bool = False
+    """The rebase replaced the spec's commits (the base had moved): the old SHAs no longer exist."""
 
     @property
     def ok(self) -> bool:
-        return not self.conflitos
+        return not self.conflicts
 
 
 @dataclass(frozen=True, slots=True)
 class CommitInfo:
-    """Um commit como o lineage guarda: o bastante para mostrá-lo depois que worktrees e branches sumirem."""
+    """A commit as the history keeps it: enough to show it after the worktrees and branches are gone."""
 
     sha: str
-    tarefa: str | None
-    mensagem: str
-    autor: str
-    adicionadas: int
-    removidas: int
-    arquivos: tuple[str, ...]
+    task: str | None
+    message: str
+    author: str
+    added: int
+    removed: int
+    files: tuple[str, ...]
 
-    def como_dict(self) -> dict[str, object]:
-        return {**asdict(self), "arquivos": list(self.arquivos)}
-
-
-SEPARADOR = "\x1e"
-CAMPO = "\x1f"
-FORMATO = f"{SEPARADOR}%H{CAMPO}%an{CAMPO}%s{CAMPO}%(trailers:key=Factory-Task,valueonly,separator=%x2C)"
-SEM_ASPAS = ("-c", "core.quotePath=false")
-"""Caminhos com acento saem como estão, não entre aspas com octal."""
+    def as_dict(self) -> dict[str, object]:
+        return {**asdict(self), "files": list(self.files)}
 
 
-def ler_log(saida: str) -> list[CommitInfo]:
-    """Lê `git log --numstat --format=FORMATO`: cabeçalho por commit e, abaixo, `+ - arquivo` por arquivo."""
+SEPARATOR = "\x1e"
+FIELD = "\x1f"
+FORMAT = f"{SEPARATOR}%H{FIELD}%an{FIELD}%s{FIELD}%(trailers:key=Factory-Task,valueonly,separator=%x2C)"
+UNQUOTED = ("-c", "core.quotePath=false")
+"""Paths with non-ASCII characters come out as they are, not quoted in octal."""
+
+
+def read_log(output: str) -> list[CommitInfo]:
+    """Parse `git log --numstat --format=FORMAT`: a header per commit and, below it, `+ - file` per file."""
     commits = []
-    for bloco in saida.split(SEPARADOR)[1:]:
-        cabecalho, _, numstat = bloco.partition("\n")
-        sha, autor, mensagem, tarefa = (cabecalho.split(CAMPO) + [""] * 4)[:4]
-        mais = menos = 0
-        arquivos = []
-        for linha in numstat.splitlines():
-            partes = linha.split("\t")
-            if len(partes) != 3:
+    for block in output.split(SEPARATOR)[1:]:
+        header, _, numstat = block.partition("\n")
+        sha, author, message, task = (header.split(FIELD) + [""] * 4)[:4]
+        added = removed = 0
+        files = []
+        for line in numstat.splitlines():
+            parts = line.split("\t")
+            if len(parts) != 3:
                 continue
-            mais += int(partes[0]) if partes[0].isdigit() else 0  # binário vem como "-"
-            menos += int(partes[1]) if partes[1].isdigit() else 0
-            arquivos.append(partes[2])
-        primeira = tarefa.split(",")[0].strip()  # commit com mais de um Factory-Task: vale o primeiro
-        commits.append(CommitInfo(sha, primeira or None, mensagem, autor, mais, menos, tuple(arquivos)))
+            added += int(parts[0]) if parts[0].isdigit() else 0  # binary files come as "-"
+            removed += int(parts[1]) if parts[1].isdigit() else 0
+            files.append(parts[2])
+        first = task.split(",")[0].strip()  # a commit with more than one Factory-Task: the first one wins
+        commits.append(CommitInfo(sha, first or None, message, author, added, removed, tuple(files)))
     return commits
 
 
 @dataclass(frozen=True, slots=True)
-class Autor:
-    nome: str
+class Author:
+    name: str
     email: str
 
 
-class Integracao:
-    """Aplica a regra 1 tarefa = 1 commit: squash da branch do executor na integração da spec."""
+class Integration:
+    """Applies the 1 task = 1 commit rule: squashes the executor's branch into the spec integration."""
 
     def __init__(self, worktrees: Worktrees) -> None:
         self.worktrees = worktrees
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._lock_base = asyncio.Lock()
 
-    async def atualizar_base(self, branch_base: str) -> None:
-        """Fetch da base no clone bare, um de cada vez (fetches simultâneos disputam o lock da ref)."""
+    async def update_base(self, base_branch: str) -> None:
+        """Fetch the base into the bare clone, one at a time (concurrent fetches fight over the ref lock)."""
         async with self._lock_base:
-            await self.worktrees.atualizar_base(branch_base)
+            await self.worktrees.update_base(base_branch)
 
-    async def preparar_executor(self, spec_id: str, branch_base: str, nome: str, manter: bool) -> Path:
-        """Integração da spec (nascendo da base atual) e worktree do executor, sob o lock da spec.
-        Com `manter`, um worktree que já existe fica como está (tarefa devolvida ou retomada)."""
+    async def prepare_executor(self, spec_id: str, base_branch: str, name: str, keep: bool) -> Path:
+        """The spec integration (branched from the current base) and the executor's worktree, under the spec lock.
+        With `keep`, an existing worktree stays as it is (returned or resumed task)."""
         async with self._locks[spec_id]:
-            if not self.worktrees.pasta(spec_id, "integracao").exists():
-                await self.atualizar_base(branch_base)
-            await self.worktrees.preparar_integracao(spec_id, branch_base)
-            pasta = self.worktrees.pasta(spec_id, nome)
-            if manter and pasta.exists():
-                return pasta
-            return await self.worktrees.preparar_executor(spec_id, nome)
+            if not self.worktrees.folder(spec_id, "integration").exists():
+                await self.update_base(base_branch)
+            await self.worktrees.prepare_integration(spec_id, base_branch)
+            folder = self.worktrees.folder(spec_id, name)
+            if keep and folder.exists():
+                return folder
+            return await self.worktrees.prepare_executor(spec_id, name)
 
-    async def integrar_tarefa(
+    async def integrate_task(
         self,
         spec_id: str,
-        tarefa_id: str,
-        titulo: str,
+        task_id: str,
+        title: str,
         executor: str,
-        autor: Autor,
-        verificar: Verificador | None = None,
-    ) -> ResultadoIntegracao:
+        author: Author,
+        check: Checker | None = None,
+    ) -> IntegrationResult:
         async with self._locks[spec_id]:
-            pasta = self.worktrees.pasta(spec_id, "integracao")
-            if await self.worktrees.rebase_em_andamento(spec_id):
-                raise GitErro("a spec está sincronizando com a base; aguarde a conclusão da sincronização")
-            if await self._conflitos(spec_id):
-                raise GitErro("há uma integração com conflito em aberto nesta spec; conclua-a antes")
-            await self._limpar(pasta)
+            folder = self.worktrees.folder(spec_id, "integration")
+            if await self.worktrees.rebase_in_progress(spec_id):
+                raise GitError("the spec is syncing with the base; wait for the sync to finish")
+            if await self._conflicts(spec_id):
+                raise GitError("this spec has an open integration with a conflict; finish it first")
+            await self._clean(folder)
             branch = self.worktrees.branch(spec_id, executor)
-            await git(pasta, *await self._identidade(pasta), "merge", "--squash", branch, checar=False)
-            conflitos = await self._conflitos(spec_id)
-            if conflitos:
-                await self.worktrees.marcar_integrado(spec_id, executor)
-                return ResultadoIntegracao(commit=None, conflitos=conflitos)
-            r = await self._verificar_commitar(spec_id, tarefa_id, titulo, autor, verificar)
+            await git(folder, *await self._identity(folder), "merge", "--squash", branch, check=False)
+            conflicts = await self._conflicts(spec_id)
+            if conflicts:
+                await self.worktrees.mark_integrated(spec_id, executor)
+                return IntegrationResult(commit=None, conflicts=conflicts)
+            r = await self._check_commit(spec_id, task_id, title, author, check)
             if r.commit:
-                await self.worktrees.marcar_integrado(spec_id, executor)
+                await self.worktrees.mark_integrated(spec_id, executor)
             return r
 
-    async def trabalho_pendente(self, spec_id: str, nome: str) -> list[str]:
+    async def pending_work(self, spec_id: str, name: str) -> list[str]:
         async with self._locks[spec_id]:
-            return await self.worktrees.trabalho_pendente(spec_id, nome)
+            return await self.worktrees.pending_work(spec_id, name)
 
-    async def concluir_integracao(
-        self, spec_id: str, tarefa_id: str, titulo: str, autor: Autor, verificar: Verificador | None = None
-    ) -> ResultadoIntegracao:
+    async def finish_integration(
+        self, spec_id: str, task_id: str, title: str, author: Author, check: Checker | None = None
+    ) -> IntegrationResult:
         async with self._locks[spec_id]:
-            pendentes = await self._conflitos(spec_id)
-            if pendentes:
-                return ResultadoIntegracao(commit=None, conflitos=pendentes)
-            return await self._verificar_commitar(spec_id, tarefa_id, titulo, autor, verificar)
+            pending_ones = await self._conflicts(spec_id)
+            if pending_ones:
+                return IntegrationResult(commit=None, conflicts=pending_ones)
+            return await self._check_commit(spec_id, task_id, title, author, check)
 
-    async def _verificar_commitar(
-        self, spec_id: str, tarefa_id: str, titulo: str, autor: Autor, verificar: Verificador | None
-    ) -> ResultadoIntegracao:
-        """Gate entre o squash e o commit: se falhar, desfaz o squash e nada entra na integração."""
-        pasta = self.worktrees.pasta(spec_id, "integracao")
-        await git(pasta, "add", "-A")
-        if not (await git(pasta, "diff", "--cached", "--name-only")).strip():
-            raise GitErro(f"{tarefa_id}: nenhuma mudança para integrar")
-        gate = await verificar(pasta) if verificar else None
-        if gate is not None and not gate.ok:
-            await self._limpar(pasta)
-            return ResultadoIntegracao(commit=None, gate=gate)
-        commit = await self._commitar(spec_id, tarefa_id, titulo, autor)
-        await git(pasta, "clean", "-qfd")  # artefatos do gate (cache de testes etc.) não ficam para a próxima
-        return ResultadoIntegracao(commit=commit, gate=gate)
+    async def _check_commit(
+        self, spec_id: str, task_id: str, title: str, author: Author, check: Checker | None
+    ) -> IntegrationResult:
+        """Checks between the squash and the commit: on failure, undo the squash and nothing enters the integration."""
+        folder = self.worktrees.folder(spec_id, "integration")
+        await git(folder, "add", "-A")
+        if not (await git(folder, "diff", "--cached", "--name-only")).strip():
+            raise GitError(f"{task_id}: no changes to integrate")
+        checks = await check(folder) if check else None
+        if checks is not None and not checks.ok:
+            await self._clean(folder)
+            return IntegrationResult(commit=None, checks=checks)
+        commit = await self._commit(spec_id, task_id, title, author)
+        await git(folder, "clean", "-qfd")  # checks artifacts (test caches etc.) do not carry over to the next one
+        return IntegrationResult(commit=commit, checks=checks)
 
     @staticmethod
-    async def _limpar(pasta: Path) -> None:
-        await git(pasta, "reset", "-q", "--hard", "HEAD")
-        await git(pasta, "clean", "-qfd")
+    async def _clean(folder: Path) -> None:
+        await git(folder, "reset", "-q", "--hard", "HEAD")
+        await git(folder, "clean", "-qfd")
 
-    async def sincronizar_com_base(self, spec_id: str, branch_base: str) -> ResultadoSincronizacao:
-        """Rebase da integração na base (já atualizada). Com conflito, o rebase fica parado para ser resolvido."""
+    async def sync_with_base(self, spec_id: str, base_branch: str) -> SyncResult:
+        """Rebase the integration onto the (already updated) base. On conflict, the rebase stops to be resolved."""
         async with self._locks[spec_id]:
-            pasta = self.worktrees.pasta(spec_id, "integracao")
-            if await self.worktrees.rebase_em_andamento(spec_id):
-                return replace(await self._estado_sincronizacao(spec_id), reescreveu=True)
-            antes = (await git(pasta, "rev-parse", "HEAD")).strip()
-            await self._limpar(pasta)
-            await git(pasta, *await self._identidade(pasta), "rebase", "-q", branch_base, checar=False)
-            r = await self._estado_sincronizacao(spec_id)
-            return replace(r, reescreveu=r.head != antes)
+            folder = self.worktrees.folder(spec_id, "integration")
+            if await self.worktrees.rebase_in_progress(spec_id):
+                return replace(await self._sync_state(spec_id), rewrote=True)
+            before = (await git(folder, "rev-parse", "HEAD")).strip()
+            await self._clean(folder)
+            await git(folder, *await self._identity(folder), "rebase", "-q", base_branch, check=False)
+            r = await self._sync_state(spec_id)
+            return replace(r, rewrote=r.head != before)
 
-    async def continuar_sincronizacao(self, spec_id: str) -> ResultadoSincronizacao:
-        """Depois que os conflitos foram resolvidos e adicionados (git add), segue o rebase."""
+    async def continue_sync(self, spec_id: str) -> SyncResult:
+        """After the conflicts are resolved and added (git add), continue the rebase."""
         async with self._locks[spec_id]:
-            pasta = self.worktrees.pasta(spec_id, "integracao")
-            pendentes = await self._conflitos(spec_id)
-            if pendentes or not await self.worktrees.rebase_em_andamento(spec_id):
-                return await self._estado_sincronizacao(spec_id)
-            identidade = await self._identidade(pasta)
-            await git(pasta, *identidade, "-c", "core.editor=true", "rebase", "--continue", checar=False)
-            return await self._estado_sincronizacao(spec_id)
+            folder = self.worktrees.folder(spec_id, "integration")
+            pending_ones = await self._conflicts(spec_id)
+            if pending_ones or not await self.worktrees.rebase_in_progress(spec_id):
+                return await self._sync_state(spec_id)
+            identity = await self._identity(folder)
+            await git(folder, *identity, "-c", "core.editor=true", "rebase", "--continue", check=False)
+            return await self._sync_state(spec_id)
 
-    async def _estado_sincronizacao(self, spec_id: str) -> ResultadoSincronizacao:
-        pasta = self.worktrees.pasta(spec_id, "integracao")
-        conflitos = await self._conflitos(spec_id)
-        if not conflitos and await self.worktrees.rebase_em_andamento(spec_id):
-            raise GitErro("o rebase parou sem conflito de arquivo; veja git status no worktree de integração")
-        head = None if conflitos else (await git(pasta, "rev-parse", "HEAD")).strip()
-        return ResultadoSincronizacao(conflitos, head)
+    async def _sync_state(self, spec_id: str) -> SyncResult:
+        folder = self.worktrees.folder(spec_id, "integration")
+        conflicts = await self._conflicts(spec_id)
+        if not conflicts and await self.worktrees.rebase_in_progress(spec_id):
+            raise GitError("the rebase stopped without a file conflict; see git status in the integration worktree")
+        head = None if conflicts else (await git(folder, "rev-parse", "HEAD")).strip()
+        return SyncResult(conflicts, head)
 
     @staticmethod
-    async def _identidade(pasta: Path) -> list[str]:
-        if (await git(pasta, "config", "user.name", checar=False)).strip():
+    async def _identity(folder: Path) -> list[str]:
+        if (await git(folder, "config", "user.name", check=False)).strip():
             return []
         return ["-c", "user.name=dark_factory", "-c", "user.email=dark_factory@localhost"]
 
-    async def descartar_integracao(self, spec_id: str) -> None:
+    async def discard_integration(self, spec_id: str) -> None:
         async with self._locks[spec_id]:
-            pasta = self.worktrees.pasta(spec_id, "integracao")
-            await git(pasta, "reset", "-q", "--hard", "HEAD")
-            await git(pasta, "clean", "-qfd")
+            folder = self.worktrees.folder(spec_id, "integration")
+            await git(folder, "reset", "-q", "--hard", "HEAD")
+            await git(folder, "clean", "-qfd")
 
-    async def commits_da_spec(self, spec_id: str, branch_base: str) -> list[str]:
-        pasta = self.worktrees.pasta(spec_id, "integracao")
-        saida = await git(pasta, "log", "--format=%s", f"{branch_base}..HEAD")
-        return saida.splitlines()
+    async def spec_commits(self, spec_id: str, base_branch: str) -> list[str]:
+        folder = self.worktrees.folder(spec_id, "integration")
+        output = await git(folder, "log", "--format=%s", f"{base_branch}..HEAD")
+        return output.splitlines()
 
-    async def _conflitos(self, spec_id: str) -> tuple[str, ...]:
-        pasta = self.worktrees.pasta(spec_id, "integracao")
-        saida = await git(pasta, "diff", "--name-only", "--diff-filter=U")
-        return tuple(saida.split())
+    async def _conflicts(self, spec_id: str) -> tuple[str, ...]:
+        folder = self.worktrees.folder(spec_id, "integration")
+        output = await git(folder, "diff", "--name-only", "--diff-filter=U")
+        return tuple(output.split())
 
-    async def _commitar(self, spec_id: str, tarefa_id: str, titulo: str, autor: Autor) -> str:
-        """Commita o que já está no índice (o gate pode ter criado arquivos que não devem entrar)."""
-        pasta = self.worktrees.pasta(spec_id, "integracao")
-        identidade = await self._identidade(pasta)
-        mensagem = f"{tarefa_id}: {titulo}\n\nFactory-Task: {tarefa_id}\nFactory-Spec: {spec_id.upper()}"
-        await git(pasta, *identidade, "commit", "-q", f"--author={autor.nome} <{autor.email}>", "-m", mensagem)
-        return (await git(pasta, "rev-parse", "HEAD")).strip()
+    async def _commit(self, spec_id: str, task_id: str, title: str, author: Author) -> str:
+        """Commit what is already in the index (the checks may have created files that must not go in)."""
+        folder = self.worktrees.folder(spec_id, "integration")
+        identity = await self._identity(folder)
+        message = f"{task_id}: {title}\n\nFactory-Task: {task_id}\nFactory-Spec: {spec_id.upper()}"
+        await git(folder, *identity, "commit", "-q", f"--author={author.name} <{author.email}>", "-m", message)
+        return (await git(folder, "rev-parse", "HEAD")).strip()
 
-    # ---------- lineage: o que gravar na linha do tempo enquanto o git ainda existe ----------
-    async def descrever(self, spec_id: str, sha: str) -> CommitInfo:
-        pasta = self.worktrees.pasta(spec_id, "integracao")
-        return ler_log(await git(pasta, *SEM_ASPAS, "show", "--no-renames", "--numstat", f"--format={FORMATO}", sha))[0]
+    # ---------- history: what to record on the timeline while git still has it ----------
+    async def describe(self, spec_id: str, sha: str) -> CommitInfo:
+        folder = self.worktrees.folder(spec_id, "integration")
+        return read_log(await git(folder, *UNQUOTED, "show", "--no-renames", "--numstat", f"--format={FORMAT}", sha))[0]
 
-    async def registrados(self, spec_id: str) -> list[CommitInfo]:
-        """Os commits da spec na integração, do mais antigo ao mais novo, achados pelo trailer `Factory-Spec`:
-        não depende de onde a base está (depois do merge, `base..HEAD` viria vazio)."""
-        pasta = self.worktrees.pasta(spec_id, "integracao")
-        filtro = f"^Factory-Spec: {spec_id.upper()}$"
-        saida = await git(
-            pasta, *SEM_ASPAS, "log", "--reverse", "--no-renames", "--numstat", f"--format={FORMATO}", "--grep", filtro
+    async def registered_items(self, spec_id: str) -> list[CommitInfo]:
+        """The spec's commits in the integration, oldest first, found by the `Factory-Spec` trailer: this does not
+        depend on where the base is (after the merge, `base..HEAD` would be empty)."""
+        folder = self.worktrees.folder(spec_id, "integration")
+        filter_by = f"^Factory-Spec: {spec_id.upper()}$"
+        output = await git(
+            folder,
+            *UNQUOTED,
+            "log",
+            "--reverse",
+            "--no-renames",
+            "--numstat",
+            f"--format={FORMAT}",
+            "--grep",
+            filter_by,
         )
-        return ler_log(saida)
+        return read_log(output)
 
-    async def merge_da_base(self, spec_id: str, branch_base: str) -> str | None:
-        """O commit da base que trouxe a spec: o primeiro merge commit que contém o HEAD da integração ou, sem
-        merge commit (fast-forward), o próprio HEAD. None se a base ainda não contém a spec."""
-        pasta = self.worktrees.pasta(spec_id, "integracao")
-        head = (await git(pasta, "rev-parse", "HEAD")).strip()
-        if not await git_ok(pasta, "merge-base", "--is-ancestor", head, branch_base):
+    async def base_merge(self, spec_id: str, base_branch: str) -> str | None:
+        """The base commit that brought in the spec: the first merge commit containing the integration HEAD or,
+        without a merge commit (fast-forward), the HEAD itself. None if the base does not contain the spec yet."""
+        folder = self.worktrees.folder(spec_id, "integration")
+        head = (await git(folder, "rev-parse", "HEAD")).strip()
+        if not await git_ok(folder, "merge-base", "--is-ancestor", head, base_branch):
             return None
         merges = (
-            await git(pasta, "rev-list", "--topo-order", "--merges", "--ancestry-path", f"{head}..{branch_base}")
+            await git(folder, "rev-list", "--topo-order", "--merges", "--ancestry-path", f"{head}..{base_branch}")
         ).split()
         return merges[-1] if merges else head
 
-    async def tentativa(self, spec_id: str, nome: str) -> CommitInfo | None:
-        """O que o executor entrega ao reportar a conclusão: o HEAD da branch dele e o diff contra a integração.
-        None se não há commit novo (o HEAD seria um commit já integrado) ou se o git falhar: é só registro."""
-        pasta = self.worktrees.pasta(spec_id, nome)
-        integracao = self.worktrees.branch(spec_id, "integracao")
+    async def attempt(self, spec_id: str, name: str) -> CommitInfo | None:
+        """What the executor delivers when reporting done: the HEAD of their branch and the diff against the
+        integration. None if there is no new commit (HEAD would be an already integrated commit) or if git fails:
+        it is only a record."""
+        folder = self.worktrees.folder(spec_id, name)
+        integration = self.worktrees.branch(spec_id, "integration")
         try:
-            if not pasta.exists() or not int((await git(pasta, "rev-list", "--count", f"{integracao}..HEAD")).strip()):
+            if not folder.exists() or not int(
+                (await git(folder, "rev-list", "--count", f"{integration}..HEAD")).strip()
+            ):
                 return None
-            cabecalho = await git(pasta, *SEM_ASPAS, "log", "-1", f"--format={FORMATO}", "HEAD")
-            numstat = await git(pasta, *SEM_ASPAS, "diff", "--no-renames", "--numstat", f"{integracao}...HEAD")
-        except (GitErro, OSError, ValueError):
+            header = await git(folder, *UNQUOTED, "log", "-1", f"--format={FORMAT}", "HEAD")
+            numstat = await git(folder, *UNQUOTED, "diff", "--no-renames", "--numstat", f"{integration}...HEAD")
+        except (GitError, OSError, ValueError):
             return None
-        return ler_log(cabecalho.rstrip("\n") + "\n" + numstat)[0]
+        return read_log(header.rstrip("\n") + "\n" + numstat)[0]

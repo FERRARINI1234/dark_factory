@@ -9,78 +9,78 @@ from typing import Any
 
 from dark_factory.providers.base import (
     AdapterEvent,
-    FilaDeEventos,
-    SessaoSpec,
-    encerrar_processo,
-    iniciar_processo,
-    ler_ndjson,
+    EventQueue,
+    SessionSpec,
+    read_ndjson,
+    start_process,
+    stop_process,
 )
-from dark_factory.providers.isolamento import Fronteira, Nivel
+from dark_factory.providers.isolation import Boundary, IsolationLevel
 
 
-def traduzir(evento: dict[str, Any], custo_acumulado: float) -> tuple[list[AdapterEvent], float]:
-    """Converte um evento stream-json do Claude Code em eventos normalizados.
-    `total_cost_usd` do result é acumulado no processo; devolvemos o delta do turno."""
-    tipo = evento.get("type")
-    if tipo == "system" and evento.get("subtype") == "init":
+def translate(event: dict[str, Any], accumulated_cost: float) -> tuple[list[AdapterEvent], float]:
+    """Converts a Claude Code stream-json event into normalized events.
+    The result's `total_cost_usd` accumulates over the process; we return the turn's delta."""
+    kind = event.get("type")
+    if kind == "system" and event.get("subtype") == "init":
         return [
-            AdapterEvent("sessao", {"sessao_id": evento.get("session_id"), "modelo": evento.get("model")})
-        ], custo_acumulado
-    if tipo == "assistant":
-        msg = evento.get("message") or {}
-        saida: list[AdapterEvent] = []
-        for bloco in msg.get("content") or []:
-            if bloco.get("type") == "text" and bloco.get("text"):
-                saida.append(AdapterEvent("texto", {"texto": bloco["text"]}))
-            elif bloco.get("type") == "tool_use":
-                saida.append(AdapterEvent("ferramenta", {"nome": bloco.get("name"), "entrada": bloco.get("input")}))
-        uso = msg.get("usage") or {}
-        if uso:
-            cache = int(uso.get("cache_read_input_tokens", 0)) + int(uso.get("cache_creation_input_tokens", 0))
-            entrada = int(uso.get("input_tokens", 0))
-            saida.append(
+            AdapterEvent("session", {"session_id": event.get("session_id"), "model": event.get("model")})
+        ], accumulated_cost
+    if kind == "assistant":
+        msg = event.get("message") or {}
+        output: list[AdapterEvent] = []
+        for block in msg.get("content") or []:
+            if block.get("type") == "text" and block.get("text"):
+                output.append(AdapterEvent("text", {"text": block["text"]}))
+            elif block.get("type") == "tool_use":
+                output.append(AdapterEvent("tool", {"name": block.get("name"), "input": block.get("input")}))
+        usage = msg.get("usage") or {}
+        if usage:
+            cache = int(usage.get("cache_read_input_tokens", 0)) + int(usage.get("cache_creation_input_tokens", 0))
+            tokens_in = int(usage.get("input_tokens", 0))
+            output.append(
                 AdapterEvent(
-                    "uso",
-                    tokens_in=entrada,
-                    tokens_out=int(uso.get("output_tokens", 0)),
+                    "usage",
+                    tokens_in=tokens_in,
+                    tokens_out=int(usage.get("output_tokens", 0)),
                     tokens_cache=cache,
-                    contexto=entrada + cache,
+                    context=tokens_in + cache,
                 )
             )
-        return saida, custo_acumulado
-    if tipo == "result":
-        total = float(evento.get("total_cost_usd") or 0.0)
-        delta = max(total - custo_acumulado, 0.0)
-        dados = {
-            "resultado": evento.get("result"),
-            "erro": bool(evento.get("is_error")),
-            "sessao_id": evento.get("session_id"),
+        return output, accumulated_cost
+    if kind == "result":
+        total = float(event.get("total_cost_usd") or 0.0)
+        delta = max(total - accumulated_cost, 0.0)
+        data = {
+            "result": event.get("result"),
+            "error": bool(event.get("is_error")),
+            "session_id": event.get("session_id"),
         }
-        return [AdapterEvent("fim_turno", dados, custo_usd=delta)], max(total, custo_acumulado)
-    return [], custo_acumulado
+        return [AdapterEvent("turn_end", data, cost_usd=delta)], max(total, accumulated_cost)
+    return [], accumulated_cost
 
 
 class ClaudeAdapter:
-    """Processo `claude -p` vivo, recebendo mensagens pelo stdin em stream-json."""
+    """A live `claude -p` process that receives messages on stdin as stream-json."""
 
-    nome = "claude"
+    name = "claude"
 
-    def __init__(self, binario: str = "claude") -> None:
-        self.binario = binario
+    def __init__(self, binary: str = "claude") -> None:
+        self.binary = binary
         self._proc: asyncio.subprocess.Process | None = None
-        self._spec: SessaoSpec | None = None
-        self._sessao_id: str | None = None
-        self._fila = FilaDeEventos()
-        self._leitor: asyncio.Task[None] | None = None
-        self._parando = False
+        self._spec: SessionSpec | None = None
+        self._session_id: str | None = None
+        self._queue = EventQueue()
+        self._reader: asyncio.Task[None] | None = None
+        self._stopping = False
 
     @property
-    def sessao_id(self) -> str | None:
-        return self._sessao_id
+    def session_id(self) -> str | None:
+        return self._session_id
 
-    def argumentos(self, spec: SessaoSpec, mcp_config: str) -> list[str]:
+    def arguments(self, spec: SessionSpec, mcp_config: str) -> list[str]:
         args = [
-            self.binario,
+            self.binary,
             "-p",
             "--input-format",
             "stream-json",
@@ -88,89 +88,89 @@ class ClaudeAdapter:
             "stream-json",
             "--verbose",
             "--model",
-            spec.modelo,
+            spec.model,
             "--append-system-prompt-file",
-            str(spec.contexto_md),
+            str(spec.context_md),
             "--mcp-config",
             mcp_config,
             "--strict-mcp-config",
             "--permission-mode",
             "bypassPermissions",
         ]
-        settings = (spec.fronteira or Fronteira(Nivel.NENHUM, spec.cwd, spec.dir_runtime, ())).settings_claude(
-            spec.negar_comandos
+        settings = (spec.boundary or Boundary(IsolationLevel.NONE, spec.cwd, spec.dir_runtime, ())).settings_claude(
+            spec.deny_commands
         )
         if settings != {"permissions": {"deny": []}}:
             args += ["--settings", json.dumps(settings)]
-        if spec.retomar_id:
-            args += ["--resume", spec.retomar_id]
+        if spec.resume_id:
+            args += ["--resume", spec.resume_id]
         else:
-            self._sessao_id = str(uuid.uuid4())
-            args += ["--session-id", self._sessao_id]
+            self._session_id = str(uuid.uuid4())
+            args += ["--session-id", self._session_id]
         return args
 
-    def _escrever_mcp(self, spec: SessaoSpec) -> str:
+    def _write_mcp(self, spec: SessionSpec) -> str:
         spec.dir_runtime.mkdir(parents=True, exist_ok=True)
-        caminho = spec.dir_runtime / "mcp.json"
-        caminho.write_text(json.dumps({"mcpServers": spec.mcp_servers}, indent=2), encoding="utf-8")
-        caminho.chmod(0o600)
-        return str(caminho)
+        path = spec.dir_runtime / "mcp.json"
+        path.write_text(json.dumps({"mcpServers": spec.mcp_servers}, indent=2), encoding="utf-8")
+        path.chmod(0o600)
+        return str(path)
 
-    async def start(self, spec: SessaoSpec, primeira_mensagem: str) -> None:
+    async def start(self, spec: SessionSpec, first_message: str) -> None:
         self._spec = spec
-        if spec.retomar_id:
-            self._sessao_id = spec.retomar_id
-        self._proc = await iniciar_processo(
+        if spec.resume_id:
+            self._session_id = spec.resume_id
+        self._proc = await start_process(
             spec,
-            *self.argumentos(spec, self._escrever_mcp(spec)),
+            *self.arguments(spec, self._write_mcp(spec)),
             cwd=spec.cwd,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        self._leitor = asyncio.create_task(self._ler(self._proc))
-        await self.send(primeira_mensagem)
+        self._reader = asyncio.create_task(self._read(self._proc))
+        await self.send(first_message)
 
-    async def _ler(self, proc: asyncio.subprocess.Process) -> None:
+    async def _read(self, proc: asyncio.subprocess.Process) -> None:
         assert proc.stdout is not None
-        custo = 0.0
-        async for bruto in ler_ndjson(proc.stdout):
-            eventos, custo = traduzir(bruto, custo)
-            for ev in eventos:
-                if ev.tipo == "sessao" and ev.dados.get("sessao_id"):
-                    self._sessao_id = ev.dados["sessao_id"]
-                self._fila.publicar(ev)
-        codigo = await proc.wait()
-        if not self._parando and codigo != 0:
-            erro = (await proc.stderr.read()).decode(errors="replace")[-2000:] if proc.stderr else ""
-            self._fila.publicar(AdapterEvent("erro", {"codigo": codigo, "stderr": erro}))
-        if not self._parando:
-            self._fila.publicar(AdapterEvent("encerrada", {"codigo": codigo, "inesperada": True}))
+        cost = 0.0
+        async for raw in read_ndjson(proc.stdout):
+            events, cost = translate(raw, cost)
+            for ev in events:
+                if ev.kind == "session" and ev.data.get("session_id"):
+                    self._session_id = ev.data["session_id"]
+                self._queue.publish(ev)
+        code = await proc.wait()
+        if not self._stopping and code != 0:
+            error = (await proc.stderr.read()).decode(errors="replace")[-2000:] if proc.stderr else ""
+            self._queue.publish(AdapterEvent("error", {"code": code, "stderr": error}))
+        if not self._stopping:
+            self._queue.publish(AdapterEvent("closed", {"code": code, "unexpected": True}))
 
-    async def send(self, mensagem: str) -> None:
+    async def send(self, message: str) -> None:
         if self._proc is None or self._proc.stdin is None or self._proc.returncode is not None:
-            raise RuntimeError("sessão Claude não está ativa")
-        linha = json.dumps({"type": "user", "message": {"role": "user", "content": mensagem}}, ensure_ascii=False)
-        self._proc.stdin.write((linha + "\n").encode())
+            raise RuntimeError("Claude session is not active")
+        line = json.dumps({"type": "user", "message": {"role": "user", "content": message}}, ensure_ascii=False)
+        self._proc.stdin.write((line + "\n").encode())
         await self._proc.stdin.drain()
 
-    async def interrupt(self, mensagem: str) -> None:
+    async def interrupt(self, message: str) -> None:
         assert self._spec is not None
-        self._parando = True
-        await encerrar_processo(self._proc)
-        if self._leitor:
-            await self._leitor
-        self._parando = False
-        await self.start(replace(self._spec, retomar_id=self._sessao_id), mensagem)
+        self._stopping = True
+        await stop_process(self._proc)
+        if self._reader:
+            await self._reader
+        self._stopping = False
+        await self.start(replace(self._spec, resume_id=self._session_id), message)
 
     async def stop(self) -> None:
-        self._parando = True
+        self._stopping = True
         if self._proc and self._proc.stdin and not self._proc.stdin.is_closing():
             self._proc.stdin.close()
-        await encerrar_processo(self._proc)
-        if self._leitor:
-            await self._leitor
-        self._fila.encerrar()
+        await stop_process(self._proc)
+        if self._reader:
+            await self._reader
+        self._queue.close()
 
-    def eventos(self) -> AsyncIterator[AdapterEvent]:
-        return self._fila.consumir()
+    def events(self) -> AsyncIterator[AdapterEvent]:
+        return self._queue.consume()

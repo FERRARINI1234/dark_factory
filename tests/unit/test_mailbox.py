@@ -1,4 +1,4 @@
-"""Caixa de mensagens por persona."""
+"""Per-agent mailbox."""
 
 from __future__ import annotations
 
@@ -7,18 +7,18 @@ from pathlib import Path
 
 import pytest
 
-from dark_factory.domain.models import Mensagem, TipoMensagem
-from dark_factory.orchestrator.mailbox import DestinatarioDesconhecido, Mailbox
+from dark_factory.domain.models import Message, MessageKind
+from dark_factory.orchestrator.mailbox import Mailbox, UnknownRecipient
 
 
-def _msg(para: str) -> Mensagem:
-    return Mensagem("m1", "usuario", para, TipoMensagem.MENSAGEM, "oi", datetime.now(UTC))
+def _msg(recipient: str) -> Message:
+    return Message("m1", "owner", recipient, MessageKind.MESSAGE, "hi", datetime.now(UTC))
 
 
-def test_mensagem_para_uuid_desconhecido_e_recusada_com_erro_claro(tmp_path: Path) -> None:
-    entregues: list[Mensagem] = []
-    caixa = Mailbox(tmp_path, entregues.append, existe=lambda uuid: uuid == "u1")
-    caixa.entregar(_msg("u1"))
-    with pytest.raises(DestinatarioDesconhecido, match="'u9'"):
-        caixa.entregar(_msg("u9"))
-    assert [m.para for m in entregues] == ["u1"] and caixa.pendentes("u9") == []
+def test_message_to_an_unknown_uuid_is_refused_with_a_clear_error(tmp_path: Path) -> None:
+    delivered: list[Message] = []
+    inbox = Mailbox(tmp_path, delivered.append, exists=lambda uuid: uuid == "u1")
+    inbox.deliver(_msg("u1"))
+    with pytest.raises(UnknownRecipient, match="'u9'"):
+        inbox.deliver(_msg("u9"))
+    assert [m.recipient for m in delivered] == ["u1"] and inbox.pending_ones("u9") == []

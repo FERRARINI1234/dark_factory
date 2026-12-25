@@ -9,748 +9,731 @@ from typing import Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from dark_factory.admin.service import AdminService, GestaoInvalida
-from dark_factory.brain.ferramentas import FerramentasCerebro
-from dark_factory.catalog.agents import AgenteNaoEncontrado
+from dark_factory.admin.service import AdminService, InvalidManagement
+from dark_factory.catalog.roles import RoleNotFound
 from dark_factory.domain.models import (
-    Mensagem,
-    Persona,
+    Agent,
+    Message,
+    MessageKind,
     Spec,
-    StatusSpec,
-    StatusTarefa,
-    Tarefa,
-    TipoMensagem,
-    nome_do_worktree,
+    SpecStatus,
+    Task,
+    TaskStatus,
+    worktree_name,
 )
-from dark_factory.domain.states import TransicaoInvalida
-from dark_factory.git_svc.integration import Autor, Integracao, ResultadoIntegracao, Verificador
-from dark_factory.git_svc.worktrees import GitErro, Worktrees
-from dark_factory.host_svc.base import IssueInvalida, numero_de_issue
+from dark_factory.domain.states import InvalidTransition
+from dark_factory.git_svc.integration import Author, Checker, Integration, IntegrationResult
+from dark_factory.git_svc.worktrees import GitError, Worktrees
+from dark_factory.host_svc.base import InvalidIssue, issue_number
+from dark_factory.knowledge.tools import KnowledgeTools
 from dark_factory.orchestrator.events import EventBus
-from dark_factory.orchestrator.ociosidade import protegidas, tem_tarefa_aberta
-from dark_factory.prompting.compose import habilidades_embutidas
-from dark_factory.quality.gates import Gates, ResultadoGate, isolamento_de
-from dark_factory.store.factory_store import SECOES_MEMORIA, FactoryStore, NaoEncontrado, agora
-from dark_factory.telemetry.linha_do_tempo import publicar_commits
+from dark_factory.orchestrator.idle import has_open_task, protected
+from dark_factory.prompting.compose import builtin_skills
+from dark_factory.quality.checks import ChecksResult, ChecksRunner, isolation_of
+from dark_factory.store.factory_store import MEMORY_SECTIONS, FactoryStore, NotFound, now
+from dark_factory.telemetry.timeline import publish_commits
 
-SINCRONIZACAO = "sincronizacao"
-GATE_MERGE = "gate_merge"
+SYNC = "sync"
+MERGE_CHECKS = "merge_checks"
 QA_SMOKE = "qa_smoke"
-SECAO_POR_NOME = dict(zip(("projeto", "preferencias", "aprendizados", "erros"), SECOES_MEMORIA, strict=True))
-"""Nome curto (usado pela ferramenta) → título da seção em MEMORIA.md."""
+SECTION_BY_NAME = dict(zip(("project", "preferences", "learnings", "errors"), MEMORY_SECTIONS, strict=True))
+"""Short name (used by the tool) → section title in MEMORY.md."""
 
 
-class Correio(Protocol):
-    def entregar(self, mensagem: Mensagem) -> None: ...
+class Mail(Protocol):
+    def deliver(self, message: Message) -> None: ...
 
 
-class FluxoSpec(Protocol):
-    async def apos_mudanca_de_tarefa(self, spec_id: str) -> None: ...
-    async def apos_revisao_de_pr(self, spec_id: str, aprovado: bool, comentarios: str) -> None: ...
-    async def apos_qa(self, spec_id: str, aprovado: bool, motivos: list[str], qa: str) -> list[str]: ...
-    async def apos_decisao_do_dono(self, spec_id: str, aprovado: bool, motivos: list[str]) -> list[str]: ...
-    async def verificar_host(self) -> None: ...
+class SpecFlowPort(Protocol):
+    async def after_task_change(self, spec_id: str) -> None: ...
+    async def after_pr_review(self, spec_id: str, approved: bool, comments: str) -> None: ...
+    async def after_qa(self, spec_id: str, approved: bool, reasons: list[str], qa: str) -> list[str]: ...
+    async def after_owner_decision(self, spec_id: str, approved: bool, reasons: list[str]) -> list[str]: ...
+    async def check_host(self) -> None: ...
 
 
-class Recusa(ToolError):
-    """Motivo devolvido ao LLM quando a ferramenta não pode ser executada."""
+class Refusal(ToolError):
+    """Reason returned to the LLM when a tool cannot run."""
 
 
-def _autor(p: Persona) -> Autor:
-    return Autor(f"{p.nome} (dark_factory)", f"{p.uuid}@dark-factory.local")
+def _author(p: Agent) -> Author:
+    return Author(f"{p.name} (dark_factory)", f"{p.uuid}@dark-factory.local")
 
 
-class FerramentasFabrica:
-    """Regras de negócio das ferramentas do MCP da fábrica. Cada método recebe a persona chamadora
-    (resolvida pelo token da sessão) e devolve um texto para o LLM."""
+class FactoryTools:
+    """Business rules of the factory MCP tools. Each method takes the calling agent (resolved from the session
+    token) and returns a text for the LLM."""
 
     def __init__(
         self,
         store: FactoryStore,
         worktrees: Worktrees,
-        integracao: Integracao,
-        correio: Correio,
-        fluxo: FluxoSpec,
-        eventos: EventBus,
-        gates: Gates | None = None,
-        encerrar_sessao: Callable[[str], Awaitable[None]] | None = None,
+        integration: Integration,
+        mail: Mail,
+        flow: SpecFlowPort,
+        events: EventBus,
+        checks: ChecksRunner | None = None,
+        close_session: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self.store = store
-        self.encerrar_sessao = encerrar_sessao
+        self.close_session = close_session
         self.worktrees = worktrees
-        self.integracao = integracao
-        self.correio = correio
-        self.fluxo = fluxo
-        self.eventos = eventos
-        self.gates = gates or Gates(store.runtime, eventos, isolamento_de(store))
+        self.integration = integration
+        self.mail = mail
+        self.flow = flow
+        self.events = events
+        self.checks = checks or ChecksRunner(store.runtime, events, isolation_of(store))
         self.admin = AdminService(store)
-        self.cerebro = FerramentasCerebro(store, eventos)
+        self.knowledge = KnowledgeTools(store, events)
 
-    # ---------- apoio ----------
-    def _persona(self, ref: str) -> Persona:
-        alvo = ref.strip().lower()
-        for p in self.store.listar_personas():
-            if alvo in (p.uuid.lower(), p.nome.lower()):
+    # ---------- helpers ----------
+    def _agent(self, ref: str) -> Agent:
+        target = ref.strip().lower()
+        for p in self.store.list_agents():
+            if target in (p.uuid.lower(), p.name.lower()):
                 return p
-        raise Recusa(f"Persona '{ref}' não existe.")
+        raise Refusal(f"Agent '{ref}' does not exist.")
 
-    def _subarvore(self, chefe: Persona) -> set[str]:
-        todas = self.store.listar_personas()
-        achados: set[str] = set()
-        fronteira = [chefe.uuid]
-        while fronteira:
-            atual = fronteira.pop()
-            for p in todas:
-                if p.superior == atual and p.uuid not in achados:
-                    achados.add(p.uuid)
-                    fronteira.append(p.uuid)
-        return achados
+    def _subtree(self, manager: Agent) -> set[str]:
+        all_items = self.store.list_agents()
+        findings: set[str] = set()
+        boundary = [manager.uuid]
+        while boundary:
+            current = boundary.pop()
+            for p in all_items:
+                if p.manager == current and p.uuid not in findings:
+                    findings.add(p.uuid)
+                    boundary.append(p.uuid)
+        return findings
 
     def _spec(self, spec_id: str) -> Spec:
         try:
-            return self.store.obter_spec(spec_id)
-        except NaoEncontrado as exc:
-            raise Recusa(f"Spec {spec_id} não existe.") from exc
+            return self.store.get_spec(spec_id)
+        except NotFound as exc:
+            raise Refusal(f"Spec {spec_id} does not exist.") from exc
 
-    def _tarefa(self, spec_id: str, tarefa_id: str) -> Tarefa:
+    def _task(self, spec_id: str, task_id: str) -> Task:
         try:
-            return self.store.obter_tarefa(spec_id, tarefa_id)
-        except NaoEncontrado as exc:
-            raise Recusa(f"Tarefa {tarefa_id} não existe na {spec_id}.") from exc
+            return self.store.get_task(spec_id, task_id)
+        except NotFound as exc:
+            raise Refusal(f"Task {task_id} does not exist in {spec_id}.") from exc
 
-    def _enviar(
+    def _send(
         self,
-        de: Persona,
-        para: Persona,
-        tipo: TipoMensagem,
-        texto: str,
+        sender: Agent,
+        recipient: Agent,
+        kind: MessageKind,
+        text: str,
         spec: str | None = None,
-        tarefa: str | None = None,
-        urgente: bool = False,
+        task: str | None = None,
+        urgent: bool = False,
     ) -> None:
-        msg = Mensagem(
+        msg = Message(
             id=str(uuid.uuid4()),
-            de=de.uuid,
-            para=para.uuid,
-            tipo=tipo,
-            texto=texto,
-            criada_em=agora(),
-            urgente=urgente,
+            sender=sender.uuid,
+            recipient=recipient.uuid,
+            kind=kind,
+            text=text,
+            created_at=now(),
+            urgent=urgent,
             spec=spec,
-            tarefa=tarefa,
+            task=task,
         )
-        self.correio.entregar(msg)
+        self.mail.deliver(msg)
 
-    def _salvar_tarefa(self, tarefa: Tarefa, mensagem_commit: str, acao: str | None = None, **detalhes: str) -> None:
-        """Grava, commita e publica. `acao` (criada, iniciada, concluida, devolvida, integrada...) alimenta a
-        linha do tempo da spec e as métricas."""
+    def _save_task(self, task: Task, commit_message: str, action: str | None = None, **details: str) -> None:
+        """Saves, commits and publishes. `action` (created, started, completed, returned, integrated...) feeds the
+        spec timeline and the metrics."""
         try:
-            self.store.salvar_tarefa(tarefa)
-        except TransicaoInvalida as exc:
-            raise Recusa(str(exc)) from exc
-        self.store.commit(mensagem_commit)
-        self.eventos.publicar(
-            "tarefa",
-            spec=tarefa.spec,
-            tarefa=tarefa.id,
-            status=tarefa.status.value,
-            acao=acao,
-            responsavel=tarefa.responsavel,
-            titulo=tarefa.titulo,
-            **detalhes,
+            self.store.save_task(task)
+        except InvalidTransition as exc:
+            raise Refusal(str(exc)) from exc
+        self.store.commit(commit_message)
+        self.events.publish(
+            "task",
+            spec=task.spec,
+            task=task.id,
+            status=task.status.value,
+            action=action,
+            assignee=task.assignee,
+            title=task.title,
+            **details,
         )
 
-    # ---------- equipe ----------
-    def ver_minha_equipe(self, ch: Persona) -> str:
-        chefe = self.store.obter_persona(ch.superior) if ch.superior else None
-        linhas = [
-            f"Você: {ch.nome} ({ch.funcao})",
-            f"Chefe: {chefe.nome} ({chefe.funcao})" if chefe else "Chefe: nenhum",
+    # ---------- team ----------
+    def get_my_team(self, ch: Agent) -> str:
+        manager = self.store.get_agent(ch.manager) if ch.manager else None
+        lines = [
+            f"You: {ch.name} ({ch.title})",
+            f"Manager: {manager.name} ({manager.title})" if manager else "Manager: none",
         ]
-        subs = self.admin.subordinados(ch.uuid)
-        linhas.append("Subordinados:" + ("" if subs else " nenhum"))
+        subs = self.admin.reports(ch.uuid)
+        lines.append("Reports:" + ("" if subs else " none"))
         for s in subs:
-            linhas.append(
-                f"- {s.nome} ({s.funcao}, {s.provedor.value}/{s.modelo}) · skills: {', '.join(s.skills) or '—'} "
+            lines.append(
+                f"- {s.name} ({s.title}, {s.provider.value}/{s.model}) · skills: {', '.join(s.skills) or '—'} "
                 f"· MCPs: {', '.join(s.mcps) or '—'}"
             )
-        pares = [
-            p for p in self.store.listar_personas() if p.superior == ch.superior and p.uuid != ch.uuid and ch.superior
-        ]
-        if pares:
-            linhas.append("Colegas: " + ", ".join(f"{p.nome} ({p.funcao})" for p in pares))
+        pairs = [p for p in self.store.list_agents() if p.manager == ch.manager and p.uuid != ch.uuid and ch.manager]
+        if pairs:
+            lines.append("Peers: " + ", ".join(f"{p.name} ({p.title})" for p in pairs))
         if subs:
-            fabrica = self.store.carregar_fabrica()
-            linhas.append(
-                "Catálogo da fábrica para designar_habilidades · MCPs: "
-                f"{', '.join(sorted(fabrica.mcps_disponiveis)) or '— (nenhum configurado)'} · skills: "
-                f"{', '.join(fabrica.skills_disponiveis) or 'livres'}"
+            factory = self.store.load_factory()
+            lines.append(
+                "Factory catalog for assign_skills · MCPs: "
+                f"{', '.join(sorted(factory.available_mcps)) or '— (none configured)'} · skills: "
+                f"{', '.join(factory.available_skills) or 'any'}"
             )
-        return "\n".join(linhas)
+        return "\n".join(lines)
 
-    def ver_spec(self, ch: Persona, spec_id: str) -> str:
+    def get_spec(self, ch: Agent, spec_id: str) -> str:
         spec = self._spec(spec_id)
-        tarefas = self.store.listar_tarefas(spec.id)
-        linhas = [f"{spec.id} — {spec.titulo} [{spec.status.value}]", spec.corpo.strip(), "", "Tarefas:"]
-        for t in tarefas:
-            resp = self.store.obter_persona(t.responsavel).nome if t.responsavel else "sem responsável"
-            extra = " (aguardando revisão)" if t.aguardando_revisao else ""
-            linhas.append(f"- {t.id} [{t.status.value}{extra}] {t.titulo} — {resp}")
-        return "\n".join(linhas)
+        tasks = self.store.list_tasks(spec.id)
+        lines = [f"{spec.id} — {spec.title} [{spec.status.value}]", spec.body.strip(), "", "Tasks:"]
+        for t in tasks:
+            resp = self.store.get_agent(t.assignee).name if t.assignee else "unassigned"
+            extra = " (awaiting review)" if t.awaiting_review else ""
+            lines.append(f"- {t.id} [{t.status.value}{extra}] {t.title} — {resp}")
+        return "\n".join(lines)
 
-    def ver_tarefa(self, ch: Persona, spec_id: str, tarefa_id: str) -> str:
-        t = self._tarefa(spec_id, tarefa_id)
-        return f"{t.id} [{t.status.value}] {t.titulo}\nResponsável: {t.responsavel}\nRevisor: {t.revisor}\n\n{t.corpo}"
+    def get_task(self, ch: Agent, spec_id: str, task_id: str) -> str:
+        t = self._task(spec_id, task_id)
+        return f"{t.id} [{t.status.value}] {t.title}\nAssignee: {t.assignee}\nReviewer: {t.reviewer}\n\n{t.body}"
 
-    # ---------- specs e tarefas ----------
-    def criar_spec(
+    # ---------- specs and tasks ----------
+    def create_spec(
         self,
-        ch: Persona,
-        titulo: str,
-        demanda: str,
-        objetivo: str,
-        definicao_de_pronto: str,
+        ch: Agent,
+        title: str,
+        request: str,
+        goal: str,
+        definition_of_done: str,
         issue: str | None = None,
     ) -> str:
-        if ch.superior and not self.admin.subordinados(ch.uuid):
-            raise Recusa("Só o Supervisor ou quem tem subordinados cria specs.")
+        if ch.manager and not self.admin.reports(ch.uuid):
+            raise Refusal("Only the Supervisor or an agent with reports can create specs.")
         try:
-            numero = numero_de_issue(issue)
-        except IssueInvalida as exc:
-            raise Recusa(str(exc)) from exc
-        spec_id = self.store.proximo_id_spec()
-        corpo = f"## Demanda\n{demanda}\n\n## Objetivo\n{objetivo}\n\n## Definição de pronto\n{definicao_de_pronto}\n"
-        fabrica = self.store.carregar_fabrica()
+            number = issue_number(issue)
+        except InvalidIssue as exc:
+            raise Refusal(str(exc)) from exc
+        spec_id = self.store.next_spec_id()
+        body = f"## Request\n{request}\n\n## Goal\n{goal}\n\n## Definition of done\n{definition_of_done}\n"
+        factory = self.store.load_factory()
         spec = Spec(
             id=spec_id,
-            titulo=titulo,
-            status=StatusSpec.EM_ANDAMENTO,
-            supervisor=fabrica.supervisor,
-            dono=ch.uuid,
-            criada_em=agora(),
-            pasta=FactoryStore.pasta_para_spec(spec_id, titulo),
-            corpo=corpo,
-            issue=numero,
+            title=title,
+            status=SpecStatus.IN_PROGRESS,
+            supervisor=factory.supervisor,
+            owner=ch.uuid,
+            created_at=now(),
+            folder=FactoryStore.folder_for_spec(spec_id, title),
+            body=body,
+            issue=number,
         )
-        self.store.salvar_spec(spec)
-        self.store.commit(f"{spec_id}: cria spec '{titulo}'")
-        self.eventos.publicar("spec", spec=spec_id, status=spec.status.value)
-        return f"Spec {spec_id} criada. Agora crie as tarefas com criar_tarefa."
+        self.store.save_spec(spec)
+        self.store.commit(f"{spec_id}: create spec '{title}'")
+        self.events.publish("spec", spec=spec_id, status=spec.status.value)
+        return f"Spec {spec_id} created. Now create its tasks with create_task."
 
-    def criar_tarefa(
+    def create_task(
         self,
-        ch: Persona,
+        ch: Agent,
         spec_id: str,
-        titulo: str,
-        descricao: str,
-        definicao_de_pronto: str,
-        responsavel: str | None = None,
-        depende_de: list[str] | None = None,
+        title: str,
+        description: str,
+        definition_of_done: str,
+        assignee: str | None = None,
+        depends_on: list[str] | None = None,
     ) -> str:
         spec = self._spec(spec_id)
-        if not self.admin.subordinados(ch.uuid):
-            raise Recusa("Só quem tem subordinados cria tarefas.")
-        resp = self._persona(responsavel) if responsavel else None
-        if resp and resp.uuid not in self._subarvore(ch):
-            raise Recusa(f"{resp.nome} não está abaixo de você na hierarquia.")
-        tarefa = Tarefa(
-            id=self.store.proximo_id_tarefa(spec.id),
+        if not self.admin.reports(ch.uuid):
+            raise Refusal("Only an agent with reports can create tasks.")
+        resp = self._agent(assignee) if assignee else None
+        if resp and resp.uuid not in self._subtree(ch):
+            raise Refusal(f"{resp.name} is not below you in the hierarchy.")
+        task = Task(
+            id=self.store.next_task_id(spec.id),
             spec=spec.id,
-            titulo=titulo,
-            status=StatusTarefa.TODO,
-            responsavel=resp.uuid if resp else None,
-            revisor=resp.superior if resp else None,
-            criada_por=ch.uuid,
-            depende_de=tuple(depende_de or ()),
-            corpo=f"## Descrição\n{descricao}\n\n## Critério de pronto\n{definicao_de_pronto}\n\n## Histórico\n",
+            title=title,
+            status=TaskStatus.TODO,
+            assignee=resp.uuid if resp else None,
+            reviewer=resp.manager if resp else None,
+            created_by=ch.uuid,
+            depends_on=tuple(depends_on or ()),
+            body=f"## Description\n{description}\n\n## Definition of done\n{definition_of_done}\n\n## History\n",
         )
-        self._salvar_tarefa(tarefa, f"{spec.id}/{tarefa.id}: cria tarefa '{titulo}'", "criada")
-        return f"Tarefa {tarefa.id} criada em todo/."
+        self._save_task(task, f"{spec.id}/{task.id}: create task '{title}'", "created")
+        return f"Task {task.id} created in todo/."
 
-    def delegar_tarefa(
-        self, ch: Persona, para: str, texto: str, spec_id: str | None = None, tarefa_id: str | None = None
+    def assign_task(
+        self, ch: Agent, recipient: str, text: str, spec_id: str | None = None, task_id: str | None = None
     ) -> str:
-        destino = self._persona(para)
-        if destino.superior != ch.uuid:
-            raise Recusa(f"{destino.nome} não é seu subordinado direto.")
-        if tarefa_id:
+        destination = self._agent(recipient)
+        if destination.manager != ch.uuid:
+            raise Refusal(f"{destination.name} is not your direct report.")
+        if task_id:
             if not spec_id:
-                raise Recusa("Informe spec_id junto com tarefa_id.")
-            t = self._tarefa(spec_id, tarefa_id)
-            self._salvar_tarefa(
-                replace(t, responsavel=destino.uuid, revisor=ch.uuid),
-                f"{spec_id}/{tarefa_id}: responsável {destino.nome}",
+                raise Refusal("Pass spec_id together with task_id.")
+            t = self._task(spec_id, task_id)
+            self._save_task(
+                replace(t, assignee=destination.uuid, reviewer=ch.uuid),
+                f"{spec_id}/{task_id}: assigned to {destination.name}",
             )
-        self._enviar(ch, destino, TipoMensagem.DELEGACAO, texto, spec=spec_id, tarefa=tarefa_id)
-        return f"Delegado a {destino.nome}."
+        self._send(ch, destination, MessageKind.ASSIGNMENT, text, spec=spec_id, task=task_id)
+        return f"Assigned to {destination.name}."
 
-    def mandar_mensagem(self, ch: Persona, para: str, texto: str, urgente: bool = False) -> str:
-        destino = self._persona(para)
-        permitido = (
-            destino.superior == ch.uuid
-            or ch.superior == destino.uuid
-            or (ch.superior and destino.superior == ch.superior)
+    def send_message(self, ch: Agent, recipient: str, text: str, urgent: bool = False) -> str:
+        destination = self._agent(recipient)
+        allowed = (
+            destination.manager == ch.uuid
+            or ch.manager == destination.uuid
+            or (ch.manager and destination.manager == ch.manager)
         )
-        if not permitido:
-            raise Recusa(
-                "Você só fala com seu chefe, seus subordinados diretos e colegas do mesmo chefe; "
-                f"{destino.nome} não é nenhum deles."
+        if not allowed:
+            raise Refusal(
+                "You can only message your manager, your direct reports and peers with the same manager; "
+                f"{destination.name} is none of them."
             )
-        self._enviar(ch, destino, TipoMensagem.MENSAGEM, texto, urgente=urgente)
-        return f"Mensagem enviada a {destino.nome}."
+        self._send(ch, destination, MessageKind.MESSAGE, text, urgent=urgent)
+        return f"Message sent to {destination.name}."
 
-    async def iniciar_tarefa(
-        self, ch: Persona, spec_id: str, tarefa_id: str, trabalho_existente: str | None = None
-    ) -> str:
-        if trabalho_existente not in (None, "manter", "descartar"):
-            raise Recusa("trabalho_existente deve ser 'manter' ou 'descartar'.")
-        t = self._tarefa(spec_id, tarefa_id)
-        if t.responsavel != ch.uuid:
-            raise Recusa(f"{tarefa_id} não é sua.")
-        if t.sistema == SINCRONIZACAO:
-            raise Recusa(
-                f"{tarefa_id} é a sincronização com a base: resolva os conflitos e chame concluir_sincronizacao."
-            )
-        if await self.worktrees.rebase_em_andamento(spec_id):
-            raise Recusa(f"A {spec_id} está sincronizando com a base; aguarde o Supervisor concluir.")
-        retomando = t.status is StatusTarefa.DOING
-        if t.status is StatusTarefa.TODO and trabalho_existente is None:
-            pendente = await self.integracao.trabalho_pendente(spec_id, _nome_wt(ch))
-            if pendente:
-                pasta = self.worktrees.pasta(spec_id, _nome_wt(ch))
-                lista = "\n".join(f"- {x}" for x in pendente[:20])
-                raise Recusa(
-                    f"Seu worktree {pasta} tem trabalho que ainda não foi integrado:\n{lista}\n\n"
-                    f"Nada foi apagado. Chame iniciar_tarefa de novo com trabalho_existente='manter' para usar esse "
-                    "trabalho nesta tarefa, ou 'descartar' para recomeçar da integração atual. Da próxima vez, chame "
-                    "iniciar_tarefa antes de editar arquivos."
+    async def start_task(self, ch: Agent, spec_id: str, task_id: str, existing_work: str | None = None) -> str:
+        if existing_work not in (None, "keep", "discard"):
+            raise Refusal("existing_work must be 'keep' or 'discard'.")
+        t = self._task(spec_id, task_id)
+        if t.assignee != ch.uuid:
+            raise Refusal(f"{task_id} is not yours.")
+        if t.system == SYNC:
+            raise Refusal(f"{task_id} is the sync with the base branch: resolve the conflicts and call finish_sync.")
+        if await self.worktrees.rebase_in_progress(spec_id):
+            raise Refusal(f"{spec_id} is syncing with the base branch; wait for the Supervisor to finish.")
+        resuming = t.status is TaskStatus.DOING
+        if t.status is TaskStatus.TODO and existing_work is None:
+            pending = await self.integration.pending_work(spec_id, _worktree_name(ch))
+            if pending:
+                folder = self.worktrees.folder(spec_id, _worktree_name(ch))
+                items_list = "\n".join(f"- {x}" for x in pending[:20])
+                raise Refusal(
+                    f"Your worktree {folder} has work that was not integrated yet:\n{items_list}\n\n"
+                    "Nothing was deleted. Call start_task again with existing_work='keep' to use that work in this "
+                    "task, or 'discard' to start over from the current integration. Next time, call start_task "
+                    "before editing files."
                 )
-        if t.status is StatusTarefa.TODO:
-            self._salvar_tarefa(
-                replace(t, status=StatusTarefa.DOING), f"{spec_id}/{tarefa_id}: iniciada por {ch.nome}", "iniciada"
+        if t.status is TaskStatus.TODO:
+            self._save_task(
+                replace(t, status=TaskStatus.DOING), f"{spec_id}/{task_id}: started by {ch.name}", "started"
             )
-        elif not retomando:
-            raise Recusa(f"{tarefa_id} está em {t.status.value}.")
-        base = self.store.carregar_fabrica().branch_base
-        # tarefa devolvida ou retomada: o trabalho já feito no worktree fica
-        manter = retomando or trabalho_existente == "manter"
-        pasta = await self.integracao.preparar_executor(spec_id, base, _nome_wt(ch), manter=manter)
-        await self.fluxo.apos_mudanca_de_tarefa(spec_id)
-        branch = self.worktrees.branch(spec_id, _nome_wt(ch))
-        return f"Tarefa {tarefa_id} em andamento. Trabalhe em: {pasta} (branch {branch})."
+        elif not resuming:
+            raise Refusal(f"{task_id} is {t.status.value}.")
+        base = self.store.load_factory().base_branch
+        # returned or resumed task: the work already in the worktree stays
+        keep = resuming or existing_work == "keep"
+        folder = await self.integration.prepare_executor(spec_id, base, _worktree_name(ch), keep=keep)
+        await self.flow.after_task_change(spec_id)
+        branch = self.worktrees.branch(spec_id, _worktree_name(ch))
+        return f"Task {task_id} in progress. Work in: {folder} (branch {branch})."
 
-    async def reportar_conclusao(self, ch: Persona, spec_id: str, tarefa_id: str, resumo: str) -> str:
-        t = self._tarefa(spec_id, tarefa_id)
-        if t.responsavel != ch.uuid or t.status is not StatusTarefa.DOING:
-            raise Recusa(f"{tarefa_id} não está em andamento com você.")
-        if t.sistema == SINCRONIZACAO:
-            raise Recusa(f"{tarefa_id} termina com concluir_sincronizacao, não com reportar_conclusao.")
-        if not t.revisor:
-            raise Recusa(f"{tarefa_id} não tem revisor (você não tem chefe).")
-        corpo = t.corpo.rstrip() + f"\n- {agora():%Y-%m-%d %H:%M} {ch.nome} concluiu: {resumo}\n"
-        self._salvar_tarefa(
-            replace(t, aguardando_revisao=True, corpo=corpo),
-            f"{spec_id}/{tarefa_id}: concluída por {ch.nome}, aguardando revisão",
-            "concluida",
+    async def report_done(self, ch: Agent, spec_id: str, task_id: str, summary: str) -> str:
+        t = self._task(spec_id, task_id)
+        if t.assignee != ch.uuid or t.status is not TaskStatus.DOING:
+            raise Refusal(f"{task_id} is not in progress with you.")
+        if t.system == SYNC:
+            raise Refusal(f"{task_id} ends with finish_sync, not report_done.")
+        if not t.reviewer:
+            raise Refusal(f"{task_id} has no reviewer (you have no manager).")
+        body = t.body.rstrip() + f"\n- {now():%Y-%m-%d %H:%M} {ch.name} finished: {summary}\n"
+        self._save_task(
+            replace(t, awaiting_review=True, body=body),
+            f"{spec_id}/{task_id}: finished by {ch.name}, awaiting review",
+            "completed",
         )
-        revisor = self.store.obter_persona(t.revisor)
-        branch = self.worktrees.branch(spec_id, _nome_wt(ch))
-        texto = (
-            f"{ch.nome} concluiu {tarefa_id} ({t.titulo}): {resumo}\n"
-            f"Revise o diff da branch {branch} e chame integrar_tarefa ou devolver_tarefa."
+        reviewer = self.store.get_agent(t.reviewer)
+        branch = self.worktrees.branch(spec_id, _worktree_name(ch))
+        text = (
+            f"{ch.name} finished {task_id} ({t.title}): {summary}\n"
+            f"Review the diff of branch {branch} and call integrate_task or return_task."
         )
-        self._enviar(ch, revisor, TipoMensagem.CONCLUSAO, texto, spec=spec_id, tarefa=tarefa_id)
-        # depois do aviso ao revisor: um problema ao ler o git não pode deixar a tarefa esperando quem não soube dela
-        if tentativa := await self.integracao.tentativa(spec_id, _nome_wt(ch)):
-            publicar_commits(
-                self.eventos, spec_id, "tentativa", [replace(tentativa, tarefa=tarefa_id)], tarefa=tarefa_id
-            )
-        return f"Conclusão reportada a {revisor.nome}."
+        self._send(ch, reviewer, MessageKind.COMPLETION, text, spec=spec_id, task=task_id)
+        # after notifying the reviewer: a git read problem must not leave the task waiting on someone unaware of it
+        if attempt := await self.integration.attempt(spec_id, _worktree_name(ch)):
+            publish_commits(self.events, spec_id, "attempt", [replace(attempt, task=task_id)], task=task_id)
+        return f"Completion reported to {reviewer.name}."
 
-    def devolver_tarefa(self, ch: Persona, spec_id: str, tarefa_id: str, motivo: str) -> str:
-        t = self._tarefa(spec_id, tarefa_id)
-        if t.revisor != ch.uuid or not t.aguardando_revisao:
-            raise Recusa(f"{tarefa_id} não está aguardando a sua revisão.")
-        self._salvar_tarefa(
-            replace(t, aguardando_revisao=False),
-            f"{spec_id}/{tarefa_id}: devolvida por {ch.nome}",
-            "devolvida",
-            por=ch.uuid,
-            motivo=motivo,
+    def return_task(self, ch: Agent, spec_id: str, task_id: str, reason: str) -> str:
+        t = self._task(spec_id, task_id)
+        if t.reviewer != ch.uuid or not t.awaiting_review:
+            raise Refusal(f"{task_id} is not awaiting your review.")
+        self._save_task(
+            replace(t, awaiting_review=False),
+            f"{spec_id}/{task_id}: returned by {ch.name}",
+            "returned",
+            by=ch.uuid,
+            reason=reason,
         )
-        assert t.responsavel
-        self._enviar(
+        assert t.assignee
+        self._send(
             ch,
-            self.store.obter_persona(t.responsavel),
-            TipoMensagem.MENSAGEM,
-            f"{tarefa_id} devolvida: {motivo}",
+            self.store.get_agent(t.assignee),
+            MessageKind.MESSAGE,
+            f"{task_id} returned: {reason}",
             spec=spec_id,
-            tarefa=tarefa_id,
+            task=task_id,
         )
-        return "Tarefa devolvida."
+        return "Task returned."
 
-    async def bloquear_tarefa(self, ch: Persona, spec_id: str, tarefa_id: str, motivo: str) -> str:
-        t = self._tarefa(spec_id, tarefa_id)
-        if t.responsavel != ch.uuid:
-            raise Recusa(f"{tarefa_id} não é sua.")
-        self._salvar_tarefa(
-            replace(t, status=StatusTarefa.BLOCK, bloqueio=motivo),
-            f"{spec_id}/{tarefa_id}: bloqueada ({motivo})",
-            "bloqueada",
-            motivo=motivo,
+    async def block_task(self, ch: Agent, spec_id: str, task_id: str, reason: str) -> str:
+        t = self._task(spec_id, task_id)
+        if t.assignee != ch.uuid:
+            raise Refusal(f"{task_id} is not yours.")
+        self._save_task(
+            replace(t, status=TaskStatus.BLOCKED, blocker=reason),
+            f"{spec_id}/{task_id}: blocked ({reason})",
+            "blocked",
+            reason=reason,
         )
-        if ch.superior:
-            self._enviar(
+        if ch.manager:
+            self._send(
                 ch,
-                self.store.obter_persona(ch.superior),
-                TipoMensagem.MENSAGEM,
-                f"{tarefa_id} bloqueada: {motivo}",
+                self.store.get_agent(ch.manager),
+                MessageKind.MESSAGE,
+                f"{task_id} blocked: {reason}",
                 spec=spec_id,
-                tarefa=tarefa_id,
+                task=task_id,
             )
-        await self.fluxo.apos_mudanca_de_tarefa(spec_id)
-        return "Tarefa bloqueada; seu chefe foi avisado."
+        await self.flow.after_task_change(spec_id)
+        return "Task blocked; your manager was notified."
 
-    async def desbloquear_tarefa(self, ch: Persona, spec_id: str, tarefa_id: str) -> str:
-        t = self._tarefa(spec_id, tarefa_id)
-        if t.revisor != ch.uuid:
-            raise Recusa(f"Só o chefe de quem executa {tarefa_id} desbloqueia.")
-        self._salvar_tarefa(
-            replace(t, status=StatusTarefa.DOING, bloqueio=None), f"{spec_id}/{tarefa_id}: desbloqueada"
-        )
-        if t.responsavel:
-            self._enviar(
+    async def unblock_task(self, ch: Agent, spec_id: str, task_id: str) -> str:
+        t = self._task(spec_id, task_id)
+        if t.reviewer != ch.uuid:
+            raise Refusal(f"Only the manager of {task_id}'s assignee can unblock it.")
+        self._save_task(replace(t, status=TaskStatus.DOING, blocker=None), f"{spec_id}/{task_id}: unblocked")
+        if t.assignee:
+            self._send(
                 ch,
-                self.store.obter_persona(t.responsavel),
-                TipoMensagem.MENSAGEM,
-                f"{tarefa_id} desbloqueada; pode seguir.",
+                self.store.get_agent(t.assignee),
+                MessageKind.MESSAGE,
+                f"{task_id} unblocked; you can go on.",
                 spec=spec_id,
-                tarefa=tarefa_id,
+                task=task_id,
             )
-        await self.fluxo.apos_mudanca_de_tarefa(spec_id)
-        return "Tarefa desbloqueada."
+        await self.flow.after_task_change(spec_id)
+        return "Task unblocked."
 
-    async def integrar_tarefa(self, ch: Persona, spec_id: str, tarefa_id: str) -> str:
-        t = self._tarefa(spec_id, tarefa_id)
-        if t.sistema == SINCRONIZACAO:
-            raise Recusa(f"{tarefa_id} termina com concluir_sincronizacao.")
-        if t.revisor != ch.uuid or not t.aguardando_revisao or not t.responsavel:
-            raise Recusa(f"{tarefa_id} não está aguardando a sua revisão.")
-        executor = self.store.obter_persona(t.responsavel)
+    async def integrate_task(self, ch: Agent, spec_id: str, task_id: str) -> str:
+        t = self._task(spec_id, task_id)
+        if t.system == SYNC:
+            raise Refusal(f"{task_id} ends with finish_sync.")
+        if t.reviewer != ch.uuid or not t.awaiting_review or not t.assignee:
+            raise Refusal(f"{task_id} is not awaiting your review.")
+        executor = self.store.get_agent(t.assignee)
         try:
-            r = await self.integracao.integrar_tarefa(
-                spec_id, t.id, t.titulo, _nome_wt(executor), _autor(ch), self._verificador(spec_id, t.id)
+            r = await self.integration.integrate_task(
+                spec_id, t.id, t.title, _worktree_name(executor), _author(ch), self._checker(spec_id, t.id)
             )
-        except GitErro as exc:
-            raise Recusa(str(exc)) from exc
-        return await self._apos_integracao(ch, t, executor, r)
+        except GitError as exc:
+            raise Refusal(str(exc)) from exc
+        return await self._after_integration(ch, t, executor, r)
 
-    async def concluir_integracao(self, ch: Persona, spec_id: str, tarefa_id: str) -> str:
-        t = self._tarefa(spec_id, tarefa_id)
-        if t.revisor != ch.uuid or not t.responsavel:
-            raise Recusa(f"{tarefa_id} não é revisada por você.")
+    async def finish_integration(self, ch: Agent, spec_id: str, task_id: str) -> str:
+        t = self._task(spec_id, task_id)
+        if t.reviewer != ch.uuid or not t.assignee:
+            raise Refusal(f"{task_id} is not reviewed by you.")
         try:
-            r = await self.integracao.concluir_integracao(
-                spec_id, t.id, t.titulo, _autor(ch), self._verificador(spec_id, t.id)
+            r = await self.integration.finish_integration(
+                spec_id, t.id, t.title, _author(ch), self._checker(spec_id, t.id)
             )
-        except GitErro as exc:
-            raise Recusa(str(exc)) from exc
-        return await self._apos_integracao(ch, t, self.store.obter_persona(t.responsavel), r)
+        except GitError as exc:
+            raise Refusal(str(exc)) from exc
+        return await self._after_integration(ch, t, self.store.get_agent(t.assignee), r)
 
-    def _verificador(self, spec_id: str, tarefa_id: str) -> Verificador | None:
-        gate = self.store.carregar_fabrica_commitada().gates
-        if gate is None or not gate.integracao:
+    def _checker(self, spec_id: str, task_id: str) -> Checker | None:
+        checks = self.store.load_committed_factory().checks
+        if checks is None or not checks.integration:
             return None
 
-        async def verificar(pasta: Path) -> ResultadoGate:
-            return await self.gates.rodar(gate, pasta, spec_id, f"integracao-{tarefa_id}", tarefa_id)
+        async def check(folder: Path) -> ChecksResult:
+            return await self.checks.run(checks, folder, spec_id, f"integration-{task_id}", task_id)
 
-        return verificar
+        return check
 
-    def _devolver_por_gate(self, ch: Persona, t: Tarefa, executor: Persona, gate: ResultadoGate) -> str:
-        corpo = t.corpo.rstrip() + f"\n- {agora():%Y-%m-%d %H:%M} gate de integração falhou ({gate.log.name})\n"
-        self._salvar_tarefa(
-            replace(t, aguardando_revisao=False, corpo=corpo),
-            f"{t.spec}/{t.id}: devolvida pelo gate de integração",
-            "devolvida",
-            por="gate",
-            motivo="gate de integração falhou",
+    def _return_for_checks(self, ch: Agent, t: Task, executor: Agent, checks: ChecksResult) -> str:
+        body = t.body.rstrip() + f"\n- {now():%Y-%m-%d %H:%M} integration checks failed ({checks.log.name})\n"
+        self._save_task(
+            replace(t, awaiting_review=False, body=body),
+            f"{t.spec}/{t.id}: returned by the integration checks",
+            "returned",
+            by="checks",
+            reason="integration checks failed",
         )
-        self._enviar(
+        self._send(
             ch,
             executor,
-            TipoMensagem.SISTEMA,
-            f"{t.id} voltou para você: o gate de integração falhou com a sua mudança combinada à branch da spec. "
-            f"Corrija no seu worktree {self.worktrees.pasta(t.spec, _nome_wt(executor))}, rode o gate e reporte "
-            f"de novo com reportar_conclusao.\n\n"
-            f"{gate.resumo()}",
+            MessageKind.SYSTEM,
+            f"{t.id} came back to you: the integration checks failed with your change merged into the spec branch. "
+            f"Fix it in your worktree {self.worktrees.folder(t.spec, _worktree_name(executor))}, run the checks and "
+            f"report again with report_done.\n\n"
+            f"{checks.summary()}",
             spec=t.spec,
-            tarefa=t.id,
+            task=t.id,
         )
-        return f"Gate de integração falhou; {t.id} devolvida a {executor.nome} com a saída do gate. Nada foi integrado."
+        return f"Integration checks failed; {t.id} returned to {executor.name} with the output. Nothing was integrated."
 
-    async def _apos_integracao(self, ch: Persona, t: Tarefa, executor: Persona, r: ResultadoIntegracao) -> str:
-        if r.gate is not None and not r.gate.ok:
-            return self._devolver_por_gate(ch, t, executor, r.gate)
+    async def _after_integration(self, ch: Agent, t: Task, executor: Agent, r: IntegrationResult) -> str:
+        if r.checks is not None and not r.checks.ok:
+            return self._return_for_checks(ch, t, executor, r.checks)
         if not r.ok:
-            pasta = self.worktrees.pasta(t.spec, "integracao")
+            folder = self.worktrees.folder(t.spec, "integration")
             return (
-                f"Conflito ao integrar {t.id}: {', '.join(r.conflitos)}. Resolva em {pasta}, rode os testes, "
-                "faça git add dos arquivos e chame concluir_integracao. Registre o aprendizado."
+                f"Conflict integrating {t.id}: {', '.join(r.conflicts)}. Resolve it in {folder}, run the tests, "
+                "git add the files and call finish_integration. Save what you learned."
             )
-        concluida = replace(t, status=StatusTarefa.DONE, commit=r.commit, aguardando_revisao=False)
-        self._salvar_tarefa(concluida, f"{t.spec}/{t.id}: integrada ({(r.commit or '')[:8]})", "integrada", por=ch.uuid)
+        completed = replace(t, status=TaskStatus.DONE, commit=r.commit, awaiting_review=False)
+        self._save_task(completed, f"{t.spec}/{t.id}: integrated ({(r.commit or '')[:8]})", "integrated", by=ch.uuid)
         if r.commit:
             with contextlib.suppress(Exception):
-                publicar_commits(
-                    self.eventos, t.spec, "integrado", [await self.integracao.descrever(t.spec, r.commit)], tarefa=t.id
+                publish_commits(
+                    self.events, t.spec, "integrated", [await self.integration.describe(t.spec, r.commit)], task=t.id
                 )
-        self.store.acrescentar_historico(
-            executor.uuid, f"{agora():%Y-%m-%d} · {t.spec} {t.id} {t.titulo} · ✓ · commit {(r.commit or '')[:8]}"
+        self.store.append_history(
+            executor.uuid, f"{now():%Y-%m-%d} · {t.spec} {t.id} {t.title} · ✓ · commit {(r.commit or '')[:8]}"
         )
-        self.store.commit(f"{executor.nome}: histórico {t.id}")
-        self._enviar(
+        self.store.commit(f"{executor.name}: history {t.id}")
+        self._send(
             ch,
             executor,
-            TipoMensagem.SISTEMA,
-            f"{t.id} integrada no commit {(r.commit or '')[:8]}. Obrigado!",
+            MessageKind.SYSTEM,
+            f"{t.id} integrated in commit {(r.commit or '')[:8]}. Thanks!",
             spec=t.spec,
-            tarefa=t.id,
+            task=t.id,
         )
-        await self.fluxo.apos_mudanca_de_tarefa(t.spec)
-        return f"{t.id} integrada: commit {r.commit}."
+        await self.flow.after_task_change(t.spec)
+        return f"{t.id} integrated: commit {r.commit}."
 
-    async def concluir_sincronizacao(self, ch: Persona, spec_id: str) -> str:
-        """Segue o rebase da integração na base depois que o chefe resolveu os conflitos (git add)."""
-        abertas = [
-            t
-            for t in self.store.listar_tarefas(spec_id)
-            if t.sistema == SINCRONIZACAO and t.status is StatusTarefa.DOING
-        ]
-        if not abertas:
-            raise Recusa(f"A {spec_id} não tem sincronização com a base em aberto.")
-        t = abertas[0]
-        if t.responsavel != ch.uuid:
-            raise Recusa(f"A sincronização da {spec_id} é responsabilidade de outra persona.")
+    async def finish_sync(self, ch: Agent, spec_id: str) -> str:
+        """Continues rebasing the integration onto the base branch once the manager resolved the conflicts (git add)."""
+        open_items = [t for t in self.store.list_tasks(spec_id) if t.system == SYNC and t.status is TaskStatus.DOING]
+        if not open_items:
+            raise Refusal(f"{spec_id} has no open sync with the base branch.")
+        t = open_items[0]
+        if t.assignee != ch.uuid:
+            raise Refusal(f"The sync of {spec_id} belongs to another agent.")
         try:
-            r = await self.integracao.continuar_sincronizacao(spec_id)
-        except GitErro as exc:
-            raise Recusa(str(exc)) from exc
-        pasta = self.worktrees.pasta(spec_id, "integracao")
+            r = await self.integration.continue_sync(spec_id)
+        except GitError as exc:
+            raise Refusal(str(exc)) from exc
+        folder = self.worktrees.folder(spec_id, "integration")
         if not r.ok:
             return (
-                f"Ainda há conflitos em {pasta}: {', '.join(r.conflitos)}. Resolva, rode os testes, faça git add "
-                "dos arquivos e chame concluir_sincronizacao de novo."
+                f"There are still conflicts in {folder}: {', '.join(r.conflicts)}. Resolve them, run the tests, "
+                "git add the files and call finish_sync again."
             )
-        concluida = replace(t, status=StatusTarefa.DONE, commit=r.head)
-        self._salvar_tarefa(concluida, f"{spec_id}/{t.id}: sincronizada com a base ({(r.head or '')[:8]})")
-        with contextlib.suppress(Exception):  # registro do lineage: não pode quebrar a conclusão
-            publicar_commits(self.eventos, spec_id, "sincronizado", await self.integracao.registrados(spec_id))
-        await self.fluxo.apos_mudanca_de_tarefa(spec_id)
-        return f"{spec_id} sincronizada com a base (HEAD {(r.head or '')[:8]}). O PR segue automaticamente."
+        completed = replace(t, status=TaskStatus.DONE, commit=r.head)
+        self._save_task(completed, f"{spec_id}/{t.id}: synced with the base branch ({(r.head or '')[:8]})")
+        with contextlib.suppress(Exception):  # history record: must not break the completion
+            publish_commits(self.events, spec_id, "synced", await self.integration.registered_items(spec_id))
+        await self.flow.after_task_change(spec_id)
+        return f"{spec_id} synced with the base branch (HEAD {(r.head or '')[:8]}). The PR goes on automatically."
 
-    # ---------- personas ----------
-    def criar_persona(
+    # ---------- agents ----------
+    def hire_agent(
         self,
-        ch: Persona,
-        nome: str,
-        funcao: str,
-        provedor: str,
-        modelo: str,
-        agente_base: str,
+        ch: Agent,
+        name: str,
+        title: str,
+        provider: str,
+        model: str,
+        role: str,
         skills: list[str] | None = None,
         mcps: list[str] | None = None,
-        janela_contexto_max: int = 120_000,
-        quem_sou: str = "",
+        context_window_max: int = 120_000,
+        about: str = "",
     ) -> str:
-        if not ch.pode_criar_personas:
-            raise Recusa("Você não tem permissão para contratar personas.")
-        if len(self.admin.subordinados(ch.uuid)) >= ch.max_subordinados:
-            raise Recusa(f"Você já tem o máximo de {ch.max_subordinados} subordinados.")
+        if not ch.can_hire:
+            raise Refusal("You do not have permission to hire agents.")
+        if len(self.admin.reports(ch.uuid)) >= ch.max_reports:
+            raise Refusal(f"You already have the maximum of {ch.max_reports} reports.")
         try:
-            nova = self.admin.criar_persona(
-                criado_por=ch.uuid,
-                nome=nome,
-                funcao=funcao,
-                provedor=provedor,
-                modelo=modelo,
-                agente_base=agente_base,
-                superior=ch.uuid,
+            new = self.admin.hire_agent(
+                created_by=ch.uuid,
+                name=name,
+                title=title,
+                provider=provider,
+                model=model,
+                role=role,
+                manager=ch.uuid,
                 skills=skills or [],
                 mcps=mcps or [],
-                janela_contexto_max=janela_contexto_max,
-                quem_sou=quem_sou,
+                context_window_max=context_window_max,
+                about=about,
             )
-        except (GestaoInvalida, AgenteNaoEncontrado, ValueError) as exc:
-            raise Recusa(f"Não foi possível criar: {exc}") from exc
-        self.eventos.publicar("persona", persona=nova.uuid, acao="criada", por=ch.uuid)
-        return f"{nova.nome} contratada ({nova.uuid}), subordinada a você."
+        except (InvalidManagement, RoleNotFound, ValueError) as exc:
+            raise Refusal(f"Could not hire: {exc}") from exc
+        self.events.publish("agent", agent=new.uuid, action="created", by=ch.uuid)
+        return f"{new.name} hired ({new.uuid}), reporting to you."
 
-    def designar_habilidades(
+    def assign_skills(
         self,
-        ch: Persona,
-        para: str,
+        ch: Agent,
+        recipient: str,
         skills: list[str] | None = None,
         mcps: list[str] | None = None,
-        modo: str = "adicionar",
+        mode: str = "add",
     ) -> str:
-        """Chefe ajusta skills e MCPs de alguém abaixo dele na hierarquia."""
-        destino = self._persona(para)
-        if destino.uuid not in self._subarvore(ch):
-            raise Recusa(f"{destino.nome} não está abaixo de você na hierarquia.")
-        if modo not in ("adicionar", "remover", "substituir"):
-            raise Recusa("modo deve ser 'adicionar', 'remover' ou 'substituir'.")
-        fabrica = self.store.carregar_fabrica()
-        pedidos_mcp, pedidas_skill = list(mcps or []), list(skills or [])
-        if fabrica.mcps_disponiveis and modo != "remover":
-            desconhecidos = [m for m in pedidos_mcp if m not in fabrica.mcps_disponiveis]
-            if desconhecidos:
-                raise Recusa(
-                    f"MCPs fora do catálogo da fábrica: {', '.join(desconhecidos)}. "
-                    f"Disponíveis: {', '.join(sorted(fabrica.mcps_disponiveis))}."
+        """Manager adjusts the skills and MCPs of someone below them in the hierarchy."""
+        destination = self._agent(recipient)
+        if destination.uuid not in self._subtree(ch):
+            raise Refusal(f"{destination.name} is not below you in the hierarchy.")
+        if mode not in ("add", "remove", "replace"):
+            raise Refusal("mode must be 'add', 'remove' or 'replace'.")
+        factory = self.store.load_factory()
+        requested_mcps, requested_skills = list(mcps or []), list(skills or [])
+        if factory.available_mcps and mode != "remove":
+            unknown = [m for m in requested_mcps if m not in factory.available_mcps]
+            if unknown:
+                raise Refusal(
+                    f"MCPs not in the factory catalog: {', '.join(unknown)}. "
+                    f"Available: {', '.join(sorted(factory.available_mcps))}."
                 )
-        if fabrica.skills_disponiveis and modo != "remover":
-            embutidas = habilidades_embutidas()
-            desconhecidas = [k for k in pedidas_skill if k not in fabrica.skills_disponiveis and k not in embutidas]
-            if desconhecidas:
-                raise Recusa(
-                    f"Skills fora do catálogo da fábrica: {', '.join(desconhecidas)}. "
-                    f"Disponíveis: {', '.join(fabrica.skills_disponiveis)}."
+        if factory.available_skills and mode != "remove":
+            builtin = builtin_skills()
+            unknown_items = [k for k in requested_skills if k not in factory.available_skills and k not in builtin]
+            if unknown_items:
+                raise Refusal(
+                    f"Skills not in the factory catalog: {', '.join(unknown_items)}. "
+                    f"Available: {', '.join(factory.available_skills)}."
                 )
 
-        def aplicar(atual: tuple[str, ...], pedido: list[str], informado: bool) -> list[str]:
-            if not informado:
-                return list(atual)
-            if modo == "substituir":
-                return list(dict.fromkeys(pedido))
-            if modo == "remover":
-                return [x for x in atual if x not in pedido]
-            return list(dict.fromkeys([*atual, *pedido]))
+        def apply(current: tuple[str, ...], requested: list[str], given: bool) -> list[str]:
+            if not given:
+                return list(current)
+            if mode == "replace":
+                return list(dict.fromkeys(requested))
+            if mode == "remove":
+                return [x for x in current if x not in requested]
+            return list(dict.fromkeys([*current, *requested]))
 
-        novas_skills = aplicar(destino.skills, pedidas_skill, skills is not None)
-        novos_mcps = aplicar(destino.mcps, pedidos_mcp, mcps is not None)
-        atualizado = self.admin.editar_persona(destino.uuid, skills=novas_skills, mcps=novos_mcps)
-        self.eventos.publicar("persona", persona=destino.uuid, acao="habilidades", por=ch.uuid)
-        resumo = f"skills: {', '.join(atualizado.skills) or '—'} · MCPs: {', '.join(atualizado.mcps) or '—'}"
-        self._enviar(
+        new_skills = apply(destination.skills, requested_skills, skills is not None)
+        new_mcps = apply(destination.mcps, requested_mcps, mcps is not None)
+        updated = self.admin.edit_agent(destination.uuid, skills=new_skills, mcps=new_mcps)
+        self.events.publish("agent", agent=destination.uuid, action="skills", by=ch.uuid)
+        summary = f"skills: {', '.join(updated.skills) or '—'} · MCPs: {', '.join(updated.mcps) or '—'}"
+        self._send(
             ch,
-            destino,
-            TipoMensagem.MENSAGEM,
-            f"{ch.nome} ajustou suas habilidades ({resumo}). "
-            "MCPs novos ficam disponíveis a partir da sua próxima sessão.",
+            destination,
+            MessageKind.MESSAGE,
+            f"{ch.name} adjusted your skills ({summary}). New MCPs are available from your next session on.",
         )
-        return f"{atualizado.nome} agora tem {resumo}."
+        return f"{updated.name} now has {summary}."
 
-    # ---------- conhecimento ----------
-    def registrar_aprendizado(self, ch: Persona, texto: str, geral: bool = False, secao: str = "aprendizados") -> str:
-        if secao not in SECAO_POR_NOME:
-            raise Recusa(f"secao deve ser uma de: {', '.join(SECAO_POR_NOME)}.")
-        self.store.acrescentar_memoria(ch.uuid, texto, SECAO_POR_NOME[secao])
-        if geral:
-            self.store.promover_conhecimento(texto.split(".")[0][:60], texto, ch.nome)
-        self.store.commit(f"{ch.nome}: aprendizado")
-        return "Aprendizado registrado" + (" e promovido ao cérebro (cerebro/notas)." if geral else ".")
+    # ---------- knowledge ----------
+    def save_learning(self, ch: Agent, text: str, general: bool = False, section: str = "learnings") -> str:
+        if section not in SECTION_BY_NAME:
+            raise Refusal(f"section must be one of: {', '.join(SECTION_BY_NAME)}.")
+        self.store.append_memory(ch.uuid, text, SECTION_BY_NAME[section])
+        if general:
+            self.store.promote_knowledge(text.split(".")[0][:60], text, ch.name)
+        self.store.commit(f"{ch.name}: learning")
+        return "Learning saved" + (" and promoted to the knowledge base (knowledge/notes)." if general else ".")
 
-    def escrever_nota(self, ch: Persona, titulo: str, texto: str, spec_id: str | None = None) -> str:
-        caminho = self.store.escrever_nota(titulo, f"{texto}\n\n— {ch.nome}", spec=spec_id)
-        self.store.commit(f"nota: {titulo}")
-        return f"Nota criada: {caminho.name}"
+    def write_note(self, ch: Agent, title: str, text: str, spec_id: str | None = None) -> str:
+        path = self.store.write_note(title, f"{text}\n\n— {ch.name}", spec=spec_id)
+        self.store.commit(f"note: {title}")
+        return f"Note created: {path.name}"
 
-    def escrever_adr(self, ch: Persona, titulo: str, contexto: str, decisao: str, consequencias: str) -> str:
-        caminho = self.store.escrever_adr(titulo, contexto, decisao, consequencias)
-        self.store.commit(f"adr: {titulo}")
-        return f"ADR criada: {caminho.name}"
+    def write_adr(self, ch: Agent, title: str, context: str, decision: str, consequences: str) -> str:
+        path = self.store.write_adr(title, context, decision, consequences)
+        self.store.commit(f"adr: {title}")
+        return f"ADR created: {path.name}"
 
-    def reescrever_memoria(self, ch: Persona, texto: str) -> str:
-        """A persona troca a própria memória pela versão consolidada (as quatro seções são mantidas)."""
-        if len(texto.strip()) < 20:
-            raise Recusa("A memória consolidada veio vazia: mande o texto inteiro, com as quatro seções.")
-        linhas = self.store.reescrever_memoria(ch.uuid, texto)
-        self.store.commit(f"{ch.nome}: memória consolidada ({linhas} linhas)")
-        return f"Memória consolidada: {linhas} linhas."
+    def rewrite_memory(self, ch: Agent, text: str) -> str:
+        """The agent replaces their own memory with the consolidated version (the four sections are kept)."""
+        if len(text.strip()) < 20:
+            raise Refusal("The consolidated memory is empty: send the whole text, with the four sections.")
+        lines = self.store.rewrite_memory(ch.uuid, text)
+        self.store.commit(f"{ch.name}: memory consolidated ({lines} lines)")
+        return f"Memory consolidated: {lines} lines."
 
-    async def dispensar_persona(self, ch: Persona, persona: str, motivo: str) -> str:
-        """Chefe dispensa alguém abaixo dele que não tem tarefa aberta: desativa (memória e arquivos ficam)."""
-        destino = self._persona(persona)
-        if destino.uuid not in self._subarvore(ch):
-            raise Recusa(f"{destino.nome} não está abaixo de você na hierarquia.")
-        if destino.uuid in protegidas(self.store.carregar_fabrica()):
-            raise Recusa(
-                f"{destino.nome} é o Supervisor, o revisor de PR ou o QA da fábrica e não pode ser dispensada."
-            )
-        if tem_tarefa_aberta(self.store, destino.uuid):
-            raise Recusa(f"{destino.nome} tem tarefa aberta: reatribua ou conclua antes de dispensar.")
-        if not motivo.strip():
-            raise Recusa("Diga o motivo da dispensa.")
-        self.store.salvar_persona(replace(destino, ativo=False))
-        if self.encerrar_sessao:
-            await self.encerrar_sessao(destino.uuid)
-        self.store.commit(f"{ch.nome}: dispensa {destino.nome} ({motivo.strip()})")
-        self.eventos.publicar("persona", persona=destino.uuid, acao="dispensada", por=ch.uuid, motivo=motivo.strip())
-        return f"{destino.nome} dispensada. A memória e os arquivos ficam; o dono pode reativá-la."
+    async def dismiss_agent(self, ch: Agent, agent: str, reason: str) -> str:
+        """Manager dismisses someone below them with no open task: disables them (memory and files stay)."""
+        destination = self._agent(agent)
+        if destination.uuid not in self._subtree(ch):
+            raise Refusal(f"{destination.name} is not below you in the hierarchy.")
+        if destination.uuid in protected(self.store.load_factory()):
+            raise Refusal(f"{destination.name} is the factory's Supervisor, reviewer or QA and cannot be dismissed.")
+        if has_open_task(self.store, destination.uuid):
+            raise Refusal(f"{destination.name} has an open task: reassign or finish it before dismissing.")
+        if not reason.strip():
+            raise Refusal("Give the reason for the dismissal.")
+        self.store.save_agent(replace(destination, active=False))
+        if self.close_session:
+            await self.close_session(destination.uuid)
+        self.store.commit(f"{ch.name}: dismiss {destination.name} ({reason.strip()})")
+        self.events.publish("agent", agent=destination.uuid, action="dismissed", by=ch.uuid, reason=reason.strip())
+        return f"{destination.name} dismissed. Their memory and files stay; the owner can re-enable them."
 
-    def ajustar_personalidade(self, ch: Persona, para: str, personalidade: str) -> str:
-        """Chefe ajusta tom, valores, estilo e colaboração de alguém abaixo dele. Vale na próxima sessão."""
-        destino = self._persona(para)
-        if destino.uuid not in self._subarvore(ch):
-            raise Recusa(f"{destino.nome} não está abaixo de você na hierarquia.")
-        self.admin.editar_persona(destino.uuid, personalidade=personalidade)
-        self.eventos.publicar("persona", persona=destino.uuid, acao="personalidade")
-        return f"Personalidade de {destino.nome} ajustada; vale a partir da próxima sessão dela."
+    def set_personality(self, ch: Agent, recipient: str, personality: str) -> str:
+        """Manager sets the tone, values, style and collaboration of someone below them, from their next session."""
+        destination = self._agent(recipient)
+        if destination.uuid not in self._subtree(ch):
+            raise Refusal(f"{destination.name} is not below you in the hierarchy.")
+        self.admin.edit_agent(destination.uuid, personality=personality)
+        self.events.publish("agent", agent=destination.uuid, action="personality")
+        return f"{destination.name}'s personality updated; it applies from their next session."
 
-    def registrar_handoff(self, ch: Persona, texto: str) -> str:
-        destino = self.store.runtime / "sessoes" / ch.uuid / "handoff.md"
-        destino.parent.mkdir(parents=True, exist_ok=True)
-        destino.write_text(texto, encoding="utf-8")
-        self.eventos.publicar("handoff", persona=ch.uuid)
-        return "Handoff registrado."
+    def save_handoff(self, ch: Agent, text: str) -> str:
+        destination = self.store.runtime / "sessions" / ch.uuid / "handoff.md"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(text, encoding="utf-8")
+        self.events.publish("handoff", agent=ch.uuid)
+        return "Handoff saved."
 
     # ---------- PR ----------
-    async def revisar_pr(self, ch: Persona, spec_id: str, decisao: str, comentarios: str) -> str:
-        fabrica = self.store.carregar_fabrica()
-        if ch.uuid != fabrica.revisor_pr:
-            raise Recusa("Só o revisor de PR da fábrica revisa PRs.")
+    async def review_pr(self, ch: Agent, spec_id: str, decision: str, comments: str) -> str:
+        factory = self.store.load_factory()
+        if ch.uuid != factory.reviewer:
+            raise Refusal("Only the factory's reviewer reviews PRs.")
         spec = self._spec(spec_id)
-        if spec.status is not StatusSpec.EM_REVISAO:
-            raise Recusa(f"{spec_id} não está em revisão (status {spec.status.value}).")
-        if decisao not in ("aprovar", "pedir_mudancas"):
-            raise Recusa("decisao deve ser 'aprovar' ou 'pedir_mudancas'.")
-        self.eventos.publicar("revisao", spec=spec_id, decisao=decisao, revisor=ch.uuid, comentarios=comentarios)
+        if spec.status is not SpecStatus.IN_REVIEW:
+            raise Refusal(f"{spec_id} is not in review (status {spec.status.value}).")
+        if decision not in ("approve", "request_changes"):
+            raise Refusal("decision must be 'approve' or 'request_changes'.")
+        self.events.publish("review", spec=spec_id, decision=decision, reviewer=ch.uuid, comments=comments)
         try:
-            await self.fluxo.apos_revisao_de_pr(spec_id, decisao == "aprovar", comentarios)
-        except TransicaoInvalida as exc:
-            raise Recusa(str(exc)) from exc
-        return "Revisão registrada."
+            await self.flow.after_pr_review(spec_id, decision == "approve", comments)
+        except InvalidTransition as exc:
+            raise Refusal(str(exc)) from exc
+        return "Review recorded."
 
     # ---------- QA ----------
-    def _spec_em_qa(self, ch: Persona, spec_id: str) -> None:
-        if ch.uuid != self.store.carregar_fabrica().qa:
-            raise Recusa("Só a persona de QA da fábrica decide o QA.")
+    def _spec_in_qa(self, ch: Agent, spec_id: str) -> None:
+        if ch.uuid != self.store.load_factory().qa:
+            raise Refusal("Only the factory's QA agent decides QA.")
         spec = self._spec(spec_id)
-        if spec.status is not StatusSpec.EM_QA:
-            raise Recusa(f"{spec_id} não está em QA (status {spec.status.value}).")
+        if spec.status is not SpecStatus.IN_QA:
+            raise Refusal(f"{spec_id} is not in QA (status {spec.status.value}).")
 
-    async def qa_aprovar(self, ch: Persona, spec_id: str, observacao: str = "") -> str:
-        self._spec_em_qa(ch, spec_id)
-        self.eventos.publicar("qa", spec=spec_id, decisao="aprovar", qa=ch.uuid, observacao=observacao)
+    async def qa_approve(self, ch: Agent, spec_id: str, remark: str = "") -> str:
+        self._spec_in_qa(ch, spec_id)
+        self.events.publish("qa", spec=spec_id, decision="approve", qa=ch.uuid, remark=remark)
         try:
-            await self.fluxo.apos_qa(spec_id, True, [], ch.uuid)
-        except TransicaoInvalida as exc:
-            raise Recusa(str(exc)) from exc
-        return "QA aprovado; o PR segue."
+            await self.flow.after_qa(spec_id, True, [], ch.uuid)
+        except InvalidTransition as exc:
+            raise Refusal(str(exc)) from exc
+        return "QA approved; the PR goes on."
 
-    async def qa_reprovar(self, ch: Persona, spec_id: str, motivos: list[str]) -> str:
-        self._spec_em_qa(ch, spec_id)
-        motivos = [m.strip() for m in motivos if m.strip()]
-        if not motivos:
-            raise Recusa("Reprovar exige ao menos um motivo (um por problema).")
-        self.eventos.publicar("qa", spec=spec_id, decisao="reprovar", qa=ch.uuid, motivos=motivos)
+    async def qa_reject(self, ch: Agent, spec_id: str, reasons: list[str]) -> str:
+        self._spec_in_qa(ch, spec_id)
+        reasons = [m.strip() for m in reasons if m.strip()]
+        if not reasons:
+            raise Refusal("Rejecting needs at least one reason (one per problem).")
+        self.events.publish("qa", spec=spec_id, decision="reject", qa=ch.uuid, reasons=reasons)
         try:
-            criadas = await self.fluxo.apos_qa(spec_id, False, motivos, ch.uuid)
-        except TransicaoInvalida as exc:
-            raise Recusa(str(exc)) from exc
-        return f"QA reprovado; tarefas de correção: {', '.join(criadas) or '—'}."
+            created_items = await self.flow.after_qa(spec_id, False, reasons, ch.uuid)
+        except InvalidTransition as exc:
+            raise Refusal(str(exc)) from exc
+        return f"QA rejected; fix tasks: {', '.join(created_items) or '—'}."
 
 
-def _nome_wt(p: Persona) -> str:
-    return nome_do_worktree(p)
+def _worktree_name(p: Agent) -> str:
+    return worktree_name(p)

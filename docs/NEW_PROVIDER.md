@@ -1,7 +1,7 @@
 # Adding a provider
 
-A provider is an agent CLI that runs one persona's session: Claude Code (`claude`) and Cursor (`agent`) today.
-Adding one means writing an adapter, recording its stream, and passing the contract check.
+A provider is an agent CLI that runs one agent's session: Claude Code (`claude`), Cursor (`agent`) and OpenCode
+(`opencode`) today. Adding one means writing an adapter, recording its stream, and passing the contract check.
 
 ## 1. Start with a spike
 
@@ -10,7 +10,7 @@ Before writing code, run the CLI by hand in headless mode and save its machine-r
 - How do you start a session with a prompt and get a stream of JSON events?
 - How do you resume a session (an id you can pass back)?
 - Where are the text, the tool calls, the token usage, the cost and the end of the turn?
-- Can it deny shell commands or file paths? If not, its personas only run at the `sandbox` isolation level
+- Can it deny shell commands or file paths? If not, its agents only run at the `sandbox` isolation level
   (see [`ISOLATION.md`](ISOLATION.md)) and `doctor` must say so.
 
 Save one simple turn and one multi-turn conversation to `tests/fixtures/streams/<provider>_*.jsonl`.
@@ -22,37 +22,39 @@ Create `src/dark_factory/providers/<provider>.py` implementing the `ProviderAdap
 
 ```python
 class ProviderAdapter(Protocol):
-    nome: str
+    name: str
 
     @property
-    def sessao_id(self) -> str | None: ...                    # id used to resume the session
-    async def start(self, spec: SessaoSpec, primeira_mensagem: str) -> None: ...
-    async def send(self, mensagem: str) -> None: ...           # a new turn
-    async def interrupt(self, mensagem: str) -> None: ...      # urgent message during a turn
+    def session_id(self) -> str | None: ...                   # id used to resume the session
+    async def start(self, spec: SessionSpec, first_message: str) -> None: ...
+    async def send(self, message: str) -> None: ...            # a new turn
+    async def interrupt(self, message: str) -> None: ...       # urgent message during a turn
     async def stop(self) -> None: ...
-    def eventos(self) -> AsyncIterator[AdapterEvent]: ...      # text, tool use, usage, end of turn
+    def events(self) -> AsyncIterator[AdapterEvent]: ...       # text, tool use, usage, end of turn
 ```
 
-Keep the translation of one raw event into `AdapterEvent`s in a pure function (`traduzir`, as in `claude.py`
+Keep the translation of one raw event into `AdapterEvent`s in a pure function (`translate`, as in `claude.py`
 and `cursor.py`) so it can be tested from the fixtures without a process. Use the helpers in `base.py`:
-`iniciar_processo` (process group, environment), `ler_ndjson`, `FilaDeEventos` and `encerrar_processo`.
+`start_process` (process group, environment), `read_ndjson`, `EventQueue` and `stop_process`. A CLI that runs one
+process per turn can build on `per_turn.py`, as Cursor and OpenCode do.
 
-`SessaoSpec` carries what the session must respect: the working directory (the persona's worktree), the model,
-the composed context file, the MCP servers, the denied commands and the isolation boundary (`fronteira`).
+`SessionSpec` carries what the session must respect: the working directory (the agent's worktree), the model,
+the composed context file, the MCP servers, the denied commands and the isolation boundary (`boundary`).
 Translate them into the CLI's own flags or settings files.
 
 ## 3. Register it
 
-- Add the value to `Provedor` in `domain/models.py` and the class to the map in `providers/__init__.py`.
-- Add its default binary and test model to `providers/contrato.py`, and its CLI to `doctor` in `cli.py`.
+- Add the value to `Provider` in `domain/models.py` and the class to `FACTORIES` in `providers/__init__.py`.
+- Add its default binary and test model to `providers/contract.py`, and its CLI to `doctor` in `cli.py`.
 - Add suggested models to `telemetry/pricing.py` (with prices, if the CLI does not report cost).
-- If it cannot enforce the `regras` level, make `nivel_efetivo` in `providers/isolamento.py` demote it.
+- If it has no sandbox of its own that restricts reads, add it to `RULES_ONLY_PROVIDERS` in
+  `providers/isolation.py`: `effective_level` then keeps it at `rules` when the factory asks for `sandbox`.
 
 ## 4. Test it
 
-- **Translation:** unit tests that feed the recorded fixtures to `traduzir` and check text, usage, session id and
+- **Translation:** unit tests that feed the recorded fixtures to `translate` and check text, usage, session id and
   end of turn (see `tests/unit/test_providers_claude.py`).
-- **Contract:** `dark-factory verificar-provedores --provedor <provider>` runs two real turns (new and resumed)
+- **Contract:** `dark-factory check-providers --provider <provider>` runs two real turns (new and resumed)
   and checks text, usage, the session id, that the resume kept the session and that the cost stayed under
   US$ 0.05. The validated version is saved and `doctor` warns when the installed CLI changes.
-- **Smoke:** one real spec with a persona of the new provider, from demand to merge.
+- **Smoke:** one real spec with an agent of the new provider, from request to merge.

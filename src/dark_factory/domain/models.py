@@ -9,150 +9,152 @@ from pathlib import Path
 from typing import Any
 
 
-class Provedor(StrEnum):
+class Provider(StrEnum):
     CLAUDE = "claude"
     CURSOR = "cursor"
     OPENCODE = "opencode"
 
 
-class StatusTarefa(StrEnum):
+class TaskStatus(StrEnum):
     TODO = "todo"
     DOING = "doing"
-    BLOCK = "block"
+    BLOCKED = "blocked"
     DONE = "done"
 
 
-class StatusSpec(StrEnum):
-    RASCUNHO = "rascunho"
-    EM_ANDAMENTO = "em_andamento"
-    TRAVADA = "travada"
-    CONCLUIDA = "concluida"
-    EM_QA = "em_qa"
-    PR_ABERTO = "pr_aberto"
-    EM_REVISAO = "em_revisao"
-    MUDANCAS_PEDIDAS = "mudancas_pedidas"
-    APROVADA = "aprovada"
-    AGUARDANDO_DONO = "aguardando_dono"
-    AGUARDANDO_POLITICA = "aguardando_politica"
-    MERGEADA = "mergeada"
-    ARQUIVADA = "arquivada"
+class SpecStatus(StrEnum):
+    DRAFT = "draft"
+    IN_PROGRESS = "in_progress"
+    STUCK = "stuck"
+    TASKS_DONE = "tasks_done"
+    IN_QA = "in_qa"
+    PR_OPEN = "pr_open"
+    IN_REVIEW = "in_review"
+    CHANGES_REQUESTED = "changes_requested"
+    APPROVED = "approved"
+    AWAITING_OWNER = "awaiting_owner"
+    AWAITING_POLICY = "awaiting_policy"
+    MERGED = "merged"
+    ARCHIVED = "archived"
 
 
-class TipoMensagem(StrEnum):
-    DELEGACAO = "delegacao"
-    MENSAGEM = "mensagem"
-    CONCLUSAO = "conclusao"
-    SISTEMA = "sistema"
+class MessageKind(StrEnum):
+    ASSIGNMENT = "assignment"
+    MESSAGE = "message"
+    COMPLETION = "completion"
+    SYSTEM = "system"
 
 
 @dataclass(frozen=True, slots=True)
-class Persona:
+class Agent:
     uuid: str
-    nome: str
-    funcao: str
-    provedor: Provedor
-    modelo: str
-    agente_base: str
-    superior: str | None = None
+    name: str
+    title: str
+    provider: Provider
+    model: str
+    role: str
+    manager: str | None = None
     skills: tuple[str, ...] = ()
     mcps: tuple[str, ...] = ()
-    janela_contexto_max: int = 120_000
-    pode_criar_personas: bool = False
-    max_subordinados: int = 5
-    criado_por: str | None = None
-    ativo: bool = True
-    quem_sou: str = ""
-    personalidade: str = ""
-    """Tom, valores, estilo de trabalho e colaboração. Vai no prompt; o chefe pode ajustar."""
+    context_window_max: int = 120_000
+    can_hire: bool = False
+    max_reports: int = 5
+    created_by: str | None = None
+    active: bool = True
+    about: str = ""
+    personality: str = ""
+    """Tone, values, work style and collaboration. Goes into the prompt; the manager can change it."""
 
     @property
     def slug(self) -> str:
-        return f"{self.uuid}-{slugify(self.nome)}"
+        return f"{self.uuid}-{slugify(self.name)}"
 
 
-def nome_do_worktree(p: Persona) -> str:
-    """Nome da pasta de worktrees e das branches da persona: primeiro nome + prefixo do UUID (único e legível)."""
-    return f"{slugify(p.nome).split('-')[0]}-{p.uuid[:8]}"
-
-
-@dataclass(frozen=True, slots=True)
-class CatalogoAgentes:
-    provedor: Provedor
-    caminho: str
+def worktree_name(p: Agent) -> str:
+    """Name of the agent's worktree folder and branches: first name + UUID prefix (unique and readable)."""
+    return f"{slugify(p.name).split('-')[0]}-{p.uuid[:8]}"
 
 
 @dataclass(frozen=True, slots=True)
-class Gate:
-    """Verificação determinística rodada pelo orquestrador (ex.: a suíte de testes do alvo)."""
+class RoleCatalog:
+    provider: Provider
+    path: str
 
-    comando: str
+
+@dataclass(frozen=True, slots=True)
+class Checks:
+    """Deterministic check run by the orchestrator (e.g. the target's test suite)."""
+
+    command: str
     timeout_s: int = 600
-    integracao: bool = True
+    integration: bool = True
     merge: bool = True
-    ambiente: tuple[str, ...] = ()
-    """Variáveis de ambiente a mais que o gate recebe (o resto do ambiente da fábrica, com tokens, fica de fora)."""
+    env: tuple[str, ...] = ()
+    """Extra environment variables the checks receive (the rest of the factory environment, tokens included, is
+    left out)."""
 
 
-NEGAR_PADRAO = ("dark-factory", "sudo", "git push", "git rebase", "git worktree")
+DEFAULT_DENY = ("dark-factory", "sudo", "git push", "git rebase", "git worktree")
 
 
 @dataclass(frozen=True, slots=True)
 class Sandbox:
-    """Comandos de shell negados às personas e caminhos extras que elas não leem (além dos de sempre)."""
+    """Shell commands denied to agents and extra paths they cannot read (on top of the default ones)."""
 
-    negar: tuple[str, ...] = NEGAR_PADRAO
-    leitura_negada: tuple[str, ...] = ()
+    deny: tuple[str, ...] = DEFAULT_DENY
+    deny_read: tuple[str, ...] = ()
 
 
-TIPOS_DE_DESTINO = ("slack", "discord", "teams", "ntfy", "webhook")
-MODOS_DE_APROVACAO = ("automatica", "dono", "host")
+DESTINATION_KINDS = ("slack", "discord", "teams", "ntfy", "webhook")
+APPROVAL_MODES = ("auto", "owner", "host")
 
 
 @dataclass(frozen=True, slots=True)
-class Destino:
-    """Para onde vão as notificações. A URL fica numa variável de ambiente (`url_env`), nunca no arquivo.
-    `eventos` vazio recebe todos."""
+class Destination:
+    """Where notifications go. The URL lives in an environment variable (`url_env`), never in the file.
+    Empty `events` receives all of them."""
 
-    tipo: str
+    kind: str
     url_env: str
-    eventos: tuple[str, ...] = ()
+    events: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
-class Fabrica:
-    raiz: Path
-    nome: str
-    repo_alvo: str
-    branch_base: str = "main"
+class Factory:
+    root: Path
+    name: str
+    target_repo: str
+    base_branch: str = "main"
     host: str = "auto"
     supervisor: str | None = None
-    revisor_pr: str | None = None
-    aprovacao: str = "automatica"
-    """automatica: a fábrica mergeia o que o revisor aprova. dono: espera o dono aprovar (card, CLI ou MCP).
-    host: o PR fica aberto e o merge é do dono no GitHub ou no Azure DevOps; a fábrica detecta e segue."""
+    reviewer: str | None = None
+    approval: str = "auto"
+    """auto: the factory merges what the reviewer approves. owner: waits for the owner's approval (card, CLI or MCP).
+    host: the PR stays open and the owner merges it on GitHub or Azure DevOps; the factory detects it and moves on."""
     qa: str | None = None
-    """Persona de QA: aprova ou reprova a spec antes do PR. Sem ela, só o `comando_qa` (se houver) roda."""
-    comando_qa: str | None = None
-    """Smoke do alvo rodado na integração antes do PR (ex.: `uv run python -m app --smoke`)."""
-    catalogos_agentes: tuple[CatalogoAgentes, ...] = ()
-    kbs_externas: tuple[str, ...] = ()
-    compactacao_pct: int = 80
-    paralelismo_max: int = 6
-    teto_gasto_usd: float | None = None
-    teto_por_spec_usd: float | None = None
-    precos_usd_por_mtok: dict[str, dict[str, float]] = field(default_factory=dict)
-    mcps_disponiveis: dict[str, dict[str, Any]] = field(default_factory=dict)
-    skills_disponiveis: tuple[str, ...] = ()
-    gates: Gate | None = None
+    """QA agent: approves or rejects the spec before the PR. Without one, only `qa_command` (if any) runs."""
+    qa_command: str | None = None
+    """Smoke test of the target run on the integration branch before the PR (e.g. `uv run python -m app --smoke`)."""
+    role_catalogs: tuple[RoleCatalog, ...] = ()
+    external_knowledge: tuple[str, ...] = ()
+    compaction_pct: int = 80
+    max_parallel: int = 6
+    budget_usd: float | None = None
+    budget_per_spec_usd: float | None = None
+    prices_usd_per_mtok: dict[str, dict[str, float]] = field(default_factory=dict)
+    available_mcps: dict[str, dict[str, Any]] = field(default_factory=dict)
+    available_skills: tuple[str, ...] = ()
+    checks: Checks | None = None
     sandbox: Sandbox = Sandbox()
-    notificacoes: tuple[Destino, ...] = ()
-    isolamento: str = "regras"
-    """nenhum | regras | sandbox (ver docs/ISOLATION.md)."""
-    timeout_turno_s: int = 1800
-    retries_provedor: tuple[float, ...] = (10, 60, 300)
-    limite_memoria_linhas: int = 200
-    ociosidade_max_h: float | None = 4
-    descricao: str = ""
+    notifications: tuple[Destination, ...] = ()
+    isolation: str = "rules"
+    """none | rules | sandbox (see docs/ISOLATION.md)."""
+    turn_timeout_s: int = 1800
+    provider_retries: tuple[float, ...] = (10, 60, 300)
+    memory_max_lines: int = 200
+    idle_max_hours: float | None = 4
+    language: str = "en"
+    description: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,91 +166,91 @@ class PullRequest:
 @dataclass(frozen=True, slots=True)
 class Spec:
     id: str
-    titulo: str
-    status: StatusSpec
+    title: str
+    status: SpecStatus
     supervisor: str | None
-    dono: str | None
-    criada_em: datetime
-    pasta: str
+    owner: str | None
+    created_at: datetime
+    folder: str
     pr: PullRequest = PullRequest()
-    custo_usd: float = 0.0
+    cost_usd: float = 0.0
     tokens: int = 0
-    corpo: str = ""
-    teto_extra_usd: float = 0.0
-    """Soma das liberações do dono acima do `teto_por_spec_usd` da fábrica."""
-    bloqueada_orcamento: bool = False
-    """Atingiu o teto: nenhuma persona é acordada por mensagem desta spec até o dono liberar."""
+    body: str = ""
+    extra_budget_usd: float = 0.0
+    """Sum of the owner's budget raises above the factory's `budget_per_spec_usd`."""
+    budget_blocked: bool = False
+    """Budget reached: no agent is woken by a message about this spec until the owner raises it."""
     issue: str | None = None
-    """Issue ou work item que o PR da spec fecha (vem da demanda)."""
+    """Issue or work item that the spec's PR closes (comes from the request)."""
 
     @property
     def branch(self) -> str:
-        return f"factory/{self.id.lower()}/integracao"
+        return f"factory/{self.id.lower()}/integration"
 
 
 @dataclass(frozen=True, slots=True)
-class Tarefa:
+class Task:
     id: str
     spec: str
-    titulo: str
-    status: StatusTarefa
-    responsavel: str | None = None
-    revisor: str | None = None
-    criada_por: str | None = None
-    depende_de: tuple[str, ...] = ()
-    aguardando_revisao: bool = False
-    bloqueio: str | None = None
+    title: str
+    status: TaskStatus
+    assignee: str | None = None
+    reviewer: str | None = None
+    created_by: str | None = None
+    depends_on: tuple[str, ...] = ()
+    awaiting_review: bool = False
+    blocker: str | None = None
     commit: str | None = None
-    corpo: str = ""
-    sistema: str | None = None  # tarefa criada pela fábrica: "sincronizacao" ou "gate_merge"
+    body: str = ""
+    system: str | None = None  # task created by the factory: "sync" or "merge_checks"
 
 
 @dataclass(frozen=True, slots=True)
-class Mensagem:
+class Message:
     id: str
-    de: str
-    para: str
-    tipo: TipoMensagem
-    texto: str
-    criada_em: datetime
-    urgente: bool = False
+    sender: str
+    recipient: str
+    kind: MessageKind
+    text: str
+    created_at: datetime
+    urgent: bool = False
     spec: str | None = None
-    tarefa: str | None = None
+    task: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Span:
     span_id: str
     exec_id: str
-    persona: str
-    tipo: str
-    nome: str
-    inicio: datetime
-    fim: datetime | None = None
-    pai: str | None = None
+    agent: str
+    kind: str
+    name: str
+    start: datetime
+    end: datetime | None = None
+    parent: str | None = None
     spec: str | None = None
     tokens_in: int = 0
     tokens_out: int = 0
     tokens_cache: int = 0
-    custo_usd: float = 0.0
-    estimado: bool = False
-    erro: str | None = None
-    dados: dict[str, Any] = field(default_factory=dict)
+    cost_usd: float = 0.0
+    estimated: bool = False
+    error: str | None = None
+    data: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
-class Demanda:
-    arquivo: str
-    titulo: str
-    texto: str
-    origem: str
-    criada_em: datetime
-    prioridade: str = "normal"
+class Request:
+    file: str
+    title: str
+    text: str
+    source: str
+    created_at: datetime
+    priority: str = "normal"
     spec: str | None = None
     issue: str | None = None
-    """Número da issue (GitHub) ou do work item (Azure DevOps) de onde a demanda veio."""
+    """Number of the issue (GitHub) or work item (Azure DevOps) the request came from."""
 
 
-def slugify(texto: str) -> str:
-    base = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-") or "sem-nome"
+def slugify(text: str) -> str:
+    base = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-") or "unnamed"

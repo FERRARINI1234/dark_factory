@@ -6,481 +6,479 @@ import uuid
 from collections import defaultdict
 from dataclasses import replace
 
-from dark_factory.brain.grafo import Cerebro
-from dark_factory.brain.historico import Entrega, objetivo_da_spec, registrar_entrega
-from dark_factory.brain.lint import verificar
-from dark_factory.domain.models import Gate, Mensagem, Spec, StatusSpec, StatusTarefa, Tarefa, TipoMensagem
-from dark_factory.domain.states import TransicaoInvalida, status_derivado_da_spec, validar_transicao_spec
-from dark_factory.git_svc.integration import Integracao
-from dark_factory.git_svc.worktrees import GitErro, Worktrees, git
-from dark_factory.host_svc.base import HostErro, HostPR, PedidoPR
-from dark_factory.mcp_server.tools import GATE_MERGE, QA_SMOKE, SINCRONIZACAO, Correio
+from dark_factory.domain.models import Checks, Message, MessageKind, Spec, SpecStatus, Task, TaskStatus
+from dark_factory.domain.states import InvalidTransition, status_from_spec, validate_spec_transition
+from dark_factory.git_svc.integration import Integration
+from dark_factory.git_svc.worktrees import GitError, Worktrees, git
+from dark_factory.host_svc.base import HostError, HostPR, PullRequestDraft
+from dark_factory.knowledge.graph import Knowledge
+from dark_factory.knowledge.history import Delivery, record_delivery, spec_goal
+from dark_factory.knowledge.lint import check
+from dark_factory.mcp_server.tools import MERGE_CHECKS, QA_SMOKE, SYNC, Mail
 from dark_factory.orchestrator.events import EventBus
-from dark_factory.quality.gates import Gates, isolamento_de
-from dark_factory.store.factory_store import FactoryStore, agora
-from dark_factory.telemetry.linha_do_tempo import marcos_da_spec, publicar_commits
+from dark_factory.quality.checks import ChecksRunner, isolation_of
+from dark_factory.store.factory_store import FactoryStore, now
+from dark_factory.telemetry.timeline import publish_commits, spec_milestones
 
 log = logging.getLogger(__name__)
 
-REMETENTE = "dark_factory"
+SENDER = "dark_factory"
 
 
-class DecisaoInvalida(ValueError):
-    """A decisão do dono não cabe agora (modo de aprovação, status da spec ou motivo faltando)."""
+class InvalidDecision(ValueError):
+    """The owner's decision does not apply now (approval mode, spec status or missing reason)."""
 
 
-class FluxoDeSpec:
-    """Transições automáticas da spec: tarefas → concluída → PR → revisão do agente → merge → limpeza."""
+class SpecFlow:
+    """Automatic spec transitions: tasks → tasks done → PR → agent review → merge → cleanup."""
 
     def __init__(
         self,
         store: FactoryStore,
         worktrees: Worktrees,
         host: HostPR,
-        correio: Correio,
-        eventos: EventBus,
-        integracao: Integracao | None = None,
-        gates: Gates | None = None,
+        mail: Mail,
+        events: EventBus,
+        integration: Integration | None = None,
+        checks: ChecksRunner | None = None,
     ):
         self.store = store
         self.worktrees = worktrees
-        self.integracao = integracao or Integracao(worktrees)
-        self.gates = gates or Gates(store.runtime, eventos, isolamento_de(store))
+        self.integration = integration or Integration(worktrees)
+        self.checks = checks or ChecksRunner(store.runtime, events, isolation_of(store))
         self.host = host
-        self.correio = correio
-        self.eventos = eventos
+        self.mail = mail
+        self.events = events
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     def _lock(self, spec_id: str) -> asyncio.Lock:
-        """Um lock por spec, qualquer que seja a caixa do id (o host e os eventos podem trazer minúsculas)."""
+        """One lock per spec, whatever the case of the id (the host and events may bring lowercase)."""
         return self._locks[spec_id.upper()]
 
-    async def apos_mudanca_de_tarefa(self, spec_id: str) -> None:
+    async def after_task_change(self, spec_id: str) -> None:
         async with self._lock(spec_id):
-            spec = self.store.obter_spec(spec_id)
-            novo = status_derivado_da_spec(spec.status, self.store.listar_tarefas(spec_id))
-            if novo is not spec.status:
-                spec = self._mudar(spec, novo)
-            if spec.status is StatusSpec.CONCLUIDA:
-                await self._preparar_pr(spec)
+            spec = self.store.get_spec(spec_id)
+            new_one = status_from_spec(spec.status, self.store.list_tasks(spec_id))
+            if new_one is not spec.status:
+                spec = self._change(spec, new_one)
+            if spec.status is SpecStatus.TASKS_DONE:
+                await self._prepare_pr(spec)
 
-    async def apos_revisao_de_pr(self, spec_id: str, aprovado: bool, comentarios: str) -> None:
+    async def after_pr_review(self, spec_id: str, approved: bool, comments: str) -> None:
         async with self._lock(spec_id):
-            spec = self._no_status(spec_id, StatusSpec.EM_REVISAO)
-            await self.host.registrar_revisao(spec.pr, aprovado, comentarios)
-            if aprovado:
-                spec = self._mudar(spec, StatusSpec.APROVADA)
-                modo = self.store.carregar_fabrica_commitada().aprovacao
-                if modo == "automatica":
-                    await self._mergear(spec)
+            spec = self._no_status(spec_id, SpecStatus.IN_REVIEW)
+            await self.host.record_review(spec.pr, approved, comments)
+            if approved:
+                spec = self._change(spec, SpecStatus.APPROVED)
+                mode = self.store.load_committed_factory().approval
+                if mode == "auto":
+                    await self._merge(spec)
                     return
-                self._mudar(spec, StatusSpec.AGUARDANDO_DONO)
-                onde = (
-                    "o merge é dele no host; a fábrica segue quando detectar"
-                    if modo == "host"
-                    else "ele aprova ou reprova pela UI, pela CLI ou pelo MCP"
+                self._change(spec, SpecStatus.AWAITING_OWNER)
+                where = (
+                    "they merge it on the host; the factory moves on when it notices"
+                    if mode == "host"
+                    else "they approve or reject it in the UI, the CLI or over MCP"
                 )
-                self._avisar(spec.supervisor, spec, f"O revisor aprovou o PR da {spec.id}; aguardando o dono ({onde}).")
+                self._notify(
+                    spec.supervisor,
+                    spec,
+                    f"The reviewer approved the PR of {spec.id}; waiting for the owner ({where}).",
+                )
                 return
-            spec = self._mudar(self._mudar(spec, StatusSpec.MUDANCAS_PEDIDAS), StatusSpec.EM_ANDAMENTO)
-            self._avisar(
-                spec.dono or spec.supervisor,
+            spec = self._change(self._change(spec, SpecStatus.CHANGES_REQUESTED), SpecStatus.IN_PROGRESS)
+            self._notify(
+                spec.owner or spec.supervisor,
                 spec,
-                f"O revisor pediu mudanças no PR da {spec.id}:\n\n{comentarios}\n\n"
-                "Crie as tarefas de correção (criar_tarefa) e delegue. Quando todas terminarem, o PR é atualizado.",
+                f"The reviewer requested changes on the PR of {spec.id}:\n\n{comments}\n\n"
+                "Create the fix tasks (create_task) and assign them. When they are all done, the PR is updated.",
             )
 
-    async def apos_decisao_do_dono(self, spec_id: str, aprovado: bool, motivos: list[str]) -> list[str]:
-        """Modo `dono`: aprovado, mergeia; reprovado, cada motivo vira uma tarefa e a spec volta a em_andamento."""
-        motivos = [m.strip() for m in motivos if m.strip()]
+    async def after_owner_decision(self, spec_id: str, approved: bool, reasons: list[str]) -> list[str]:
+        """`owner` mode: approved, merge; rejected, each reason becomes a task and the spec goes back to in_progress."""
+        reasons = [m.strip() for m in reasons if m.strip()]
         async with self._lock(spec_id):
-            spec = self.store.obter_spec(spec_id)
-            if self.store.carregar_fabrica_commitada().aprovacao != "dono":
-                raise DecisaoInvalida("a fábrica não está no modo de aprovação 'dono'")
-            if spec.status is not StatusSpec.AGUARDANDO_DONO:
-                raise DecisaoInvalida(f"{spec_id} não aguarda o dono (status {spec.status.value})")
-            if not aprovado and not motivos:
-                raise DecisaoInvalida("reprovar exige ao menos um motivo")
-            self.eventos.publicar(
-                "aprovacao", spec=spec_id, decisao="aprovar" if aprovado else "reprovar", motivos=motivos
-            )
-            if aprovado:
-                await self._mergear(spec)
+            spec = self.store.get_spec(spec_id)
+            if self.store.load_committed_factory().approval != "owner":
+                raise InvalidDecision("the factory is not in 'owner' approval mode")
+            if spec.status is not SpecStatus.AWAITING_OWNER:
+                raise InvalidDecision(f"{spec_id} is not awaiting the owner (status {spec.status.value})")
+            if not approved and not reasons:
+                raise InvalidDecision("rejecting requires at least one reason")
+            self.events.publish("approval", spec=spec_id, decision="approve" if approved else "reject", reasons=reasons)
+            if approved:
+                await self._merge(spec)
                 return []
-            criadas = [self._tarefa_de_correcao(spec, m, "dono", "Dono") for m in motivos]
-            spec = self._mudar(self._mudar(spec, StatusSpec.MUDANCAS_PEDIDAS), StatusSpec.EM_ANDAMENTO)
-            lista = "\n".join(f"- {t}: {m}" for t, m in zip(criadas, motivos, strict=True))
-            self._avisar(
-                spec.dono or spec.supervisor,
+            created_items = [self._fix_task(spec, m, "owner", "Owner") for m in reasons]
+            spec = self._change(self._change(spec, SpecStatus.CHANGES_REQUESTED), SpecStatus.IN_PROGRESS)
+            items_list = "\n".join(f"- {t}: {m}" for t, m in zip(created_items, reasons, strict=True))
+            self._notify(
+                spec.owner or spec.supervisor,
                 spec,
-                f"O dono reprovou a {spec.id}. Tarefas de correção criadas, sem responsável:\n{lista}\n\n"
-                "Delegue cada uma. Quando todas forem integradas, o PR é atualizado e volta à revisão.",
+                f"The owner rejected {spec.id}. Fix tasks created, unassigned:\n{items_list}\n\n"
+                "Assign each one. When they are all integrated, the PR is updated and goes back to review.",
             )
-            return criadas
+            return created_items
 
-    async def verificar_host(self) -> None:
-        """Rodado pelo watchdog. Segue com a spec que ficou esperando algo fora da fábrica: o PR que o dono mergeou ou
-        fechou no host (modo `host`), o merge que uma política do host segurou e o merge automático que falhou por
-        erro do git ou do host (tenta de novo enquanto não houver tarefa de sistema aberta)."""
-        modo = self.store.carregar_fabrica_commitada().aprovacao
-        for resumo in self.store.listar_specs():
-            async with self._lock(resumo.id):
-                spec = self.store.obter_spec(resumo.id)  # relido dentro do lock
-                if spec.status is StatusSpec.APROVADA and modo == "automatica" and not self._sistema_aberto(spec):
-                    await self._mergear(spec)
-                elif spec.status is StatusSpec.AGUARDANDO_POLITICA or (
-                    spec.status is StatusSpec.AGUARDANDO_DONO and modo == "host"
+    async def check_host(self) -> None:
+        """Run by the watchdog. Moves on the specs waiting for something outside the factory: the PR the owner merged
+        or closed on the host (`host` mode), the merge a host policy held back and the automatic merge that failed on
+        a git or host error (retried while there is no open system task)."""
+        mode = self.store.load_committed_factory().approval
+        for summary in self.store.list_specs():
+            async with self._lock(summary.id):
+                spec = self.store.get_spec(summary.id)  # re-read inside the lock
+                if spec.status is SpecStatus.APPROVED and mode == "auto" and not self._open_system_task(spec):
+                    await self._merge(spec)
+                elif spec.status is SpecStatus.AWAITING_POLICY or (
+                    spec.status is SpecStatus.AWAITING_OWNER and mode == "host"
                 ):
-                    await self._seguir_o_host(spec)
+                    await self._follow_host(spec)
 
-    def _no_status(self, spec_id: str, esperado: StatusSpec) -> Spec:
-        """A spec relida dentro do lock: uma decisão repetida ou concorrente chega aqui depois da primeira."""
-        spec = self.store.obter_spec(spec_id)
-        if spec.status is not esperado:
-            raise TransicaoInvalida(f"{spec_id} já não está em {esperado.value} (status {spec.status.value})")
+    def _no_status(self, spec_id: str, expected: SpecStatus) -> Spec:
+        """The spec re-read inside the lock: a repeated or concurrent decision gets here after the first one."""
+        spec = self.store.get_spec(spec_id)
+        if spec.status is not expected:
+            raise InvalidTransition(f"{spec_id} is no longer {expected.value} (status {spec.status.value})")
         return spec
 
-    def _sistema_aberto(self, spec: Spec) -> bool:
-        return any(t.sistema and t.status is not StatusTarefa.DONE for t in self.store.listar_tarefas(spec.id))
+    def _open_system_task(self, spec: Spec) -> bool:
+        return any(t.system and t.status is not TaskStatus.DONE for t in self.store.list_tasks(spec.id))
 
-    async def _seguir_o_host(self, spec: Spec) -> None:
-        """O PR já está nas mãos do host: mergeado lá, conclui; fechado sem merge, arquiva."""
+    async def _follow_host(self, spec: Spec) -> None:
+        """The PR is in the host's hands: merged there, finish; closed without merge, archive."""
         try:
-            estado = await self.host.estado(spec.pr)
-        except HostErro as exc:
-            self._avisar(spec.supervisor, spec, f"Não consegui consultar o PR da {spec.id}: {exc}")
+            state = await self.host.state(spec.pr)
+        except HostError as exc:
+            self._notify(spec.supervisor, spec, f"Could not check the PR of {spec.id}: {exc}")
             return
-        if estado == "mergeado":
-            await self._concluir_merge(spec, await self._entrega(spec, self.store.carregar_fabrica().branch_base))
-        elif estado == "fechado":
-            spec = self._mudar(replace(spec, pr=replace(spec.pr, status="fechado")), StatusSpec.ARQUIVADA)
-            await self.worktrees.remover_spec(spec.id)
-            self._avisar(spec.supervisor, spec, f"O PR da {spec.id} foi fechado sem merge no host; spec arquivada.")
+        if state == "merged":
+            await self._finish_merge(spec, await self._delivery(spec, self.store.load_factory().base_branch))
+        elif state == "closed":
+            spec = self._change(replace(spec, pr=replace(spec.pr, status="closed")), SpecStatus.ARCHIVED)
+            await self.worktrees.remove_spec(spec.id)
+            self._notify(
+                spec.supervisor, spec, f"The PR of {spec.id} was closed without merging on the host; spec archived."
+            )
 
-    def _mudar(self, spec: Spec, novo: StatusSpec) -> Spec:
-        validar_transicao_spec(spec.status, novo)
-        spec = replace(spec, status=novo)
-        self.store.salvar_spec(spec)
-        self.store.commit(f"{spec.id}: {novo.value}")
-        self.eventos.publicar("spec", spec=spec.id, status=novo.value, pr=spec.pr.url)
+    def _change(self, spec: Spec, new_one: SpecStatus) -> Spec:
+        validate_spec_transition(spec.status, new_one)
+        spec = replace(spec, status=new_one)
+        self.store.save_spec(spec)
+        self.store.commit(f"{spec.id}: {new_one.value}")
+        self.events.publish("spec", spec=spec.id, status=new_one.value, pr=spec.pr.url)
         return spec
 
-    def _avisar(self, para: str | None, spec: Spec, texto: str) -> None:
-        if not para:
+    def _notify(self, recipient: str | None, spec: Spec, text: str) -> None:
+        if not recipient:
             return
-        self.correio.entregar(
-            Mensagem(
+        self.mail.deliver(
+            Message(
                 id=str(uuid.uuid4()),
-                de=REMETENTE,
-                para=para,
-                tipo=TipoMensagem.SISTEMA,
-                texto=texto,
-                criada_em=agora(),
+                sender=SENDER,
+                recipient=recipient,
+                kind=MessageKind.SYSTEM,
+                text=text,
+                created_at=now(),
                 spec=spec.id,
             )
         )
 
     async def _commits(self, spec: Spec, base: str) -> list[str]:
-        pasta = self.worktrees.pasta(spec.id, "integracao")
-        saida = await git(pasta, "log", "--reverse", "--format=%s", f"{base}..HEAD")
-        return saida.splitlines()
+        folder = self.worktrees.folder(spec.id, "integration")
+        output = await git(folder, "log", "--reverse", "--format=%s", f"{base}..HEAD")
+        return output.splitlines()
 
-    async def _sincronizar(self, spec: Spec) -> bool:
-        """Atualiza a base e rebaseia a integração. Com conflito, abre a tarefa de sincronização e devolve False."""
-        base = self.store.carregar_fabrica().branch_base
-        await self.integracao.atualizar_base(base)
-        r = await self.integracao.sincronizar_com_base(spec.id, base)
+    async def _sync(self, spec: Spec) -> bool:
+        """Update the base and rebase the integration. On conflict, open the sync task and return False."""
+        base = self.store.load_factory().base_branch
+        await self.integration.update_base(base)
+        r = await self.integration.sync_with_base(spec.id, base)
         if r.ok:
-            if r.reescreveu:
-                await self._publicar_retrato(spec.id, "sincronizado")
+            if r.rewrote:
+                await self._publish_snapshot(spec.id, "synced")
             return True
-        pasta = self.worktrees.pasta(spec.id, "integracao")
-        lista = "\n".join(f"- {c}" for c in r.conflitos)
-        self._tarefa_de_sistema(
+        folder = self.worktrees.folder(spec.id, "integration")
+        items_list = "\n".join(f"- {c}" for c in r.conflicts)
+        self._system_task(
             spec,
-            SINCRONIZACAO,
-            "Sincronizar com a base",
-            StatusTarefa.DOING,
-            f"A base ({base}) andou e conflita com a spec. O rebase está parado em {pasta}.\n\n"
-            f"Arquivos em conflito:\n{lista}\n\nResolva cada arquivo mantendo as duas intenções, rode os testes, "
-            "faça git add e chame concluir_sincronizacao. Não use git rebase --abort.",
+            SYNC,
+            "Sync with the base",
+            TaskStatus.DOING,
+            f"The base ({base}) moved and conflicts with the spec. The rebase is stopped in {folder}.\n\n"
+            f"Conflicting files:\n{items_list}\n\nResolve each file keeping both intents, run the tests, "
+            "git add them and call finish_sync. Do not use git rebase --abort.",
         )
         return False
 
-    def _tarefa_de_sistema(self, spec: Spec, tipo: str, titulo: str, status: StatusTarefa, texto: str) -> None:
-        supervisor = spec.supervisor or spec.dono
-        tarefa = Tarefa(
-            id=self.store.proximo_id_tarefa(spec.id),
+    def _system_task(self, spec: Spec, kind: str, title: str, status: TaskStatus, text: str) -> None:
+        supervisor = spec.supervisor or spec.owner
+        task = Task(
+            id=self.store.next_task_id(spec.id),
             spec=spec.id,
-            titulo=titulo,
+            title=title,
             status=status,
-            responsavel=supervisor if status is StatusTarefa.DOING else None,
-            revisor=supervisor,
-            criada_por=REMETENTE,
-            sistema=tipo,
-            corpo=f"## Descrição\n{texto}\n\n## Histórico\n",
+            assignee=supervisor if status is TaskStatus.DOING else None,
+            reviewer=supervisor,
+            created_by=SENDER,
+            system=kind,
+            body=f"## Description\n{text}\n\n## History\n",
         )
-        self.store.salvar_tarefa(tarefa)
-        self.store.commit(f"{spec.id}/{tarefa.id}: tarefa de sistema '{titulo}'")
-        self.eventos.publicar("tarefa", spec=spec.id, tarefa=tarefa.id, status=status.value)
-        self._mudar(spec, StatusSpec.EM_ANDAMENTO)
-        self._avisar(supervisor, spec, f"[{spec.id} · {tarefa.id}] {titulo}\n\n{texto}")
+        self.store.save_task(task)
+        self.store.commit(f"{spec.id}/{task.id}: system task '{title}'")
+        self.events.publish("task", spec=spec.id, task=task.id, status=status.value)
+        self._change(spec, SpecStatus.IN_PROGRESS)
+        self._notify(supervisor, spec, f"[{spec.id} · {task.id}] {title}\n\n{text}")
 
-    async def _gate_de_merge(self, spec: Spec) -> bool:
-        """Roda o gate de merge na integração sincronizada. Falhou: abre a tarefa de correção e devolve False."""
-        gate = self.store.carregar_fabrica_commitada().gates
-        if gate is None or not gate.merge:
+    async def _merge_checks(self, spec: Spec) -> bool:
+        """Run the merge checks on the synced integration. On failure, open the fix task and return False."""
+        checks = self.store.load_committed_factory().checks
+        if checks is None or not checks.merge:
             return True
-        r = await self.gates.rodar(gate, self.worktrees.pasta(spec.id, "integracao"), spec.id, "merge")
+        r = await self.checks.run(checks, self.worktrees.folder(spec.id, "integration"), spec.id, "merge")
         if r.ok:
             return True
-        self._tarefa_de_sistema(
+        self._system_task(
             spec,
-            GATE_MERGE,
-            "Corrigir falha do gate de merge",
-            StatusTarefa.TODO,
-            "A branch da spec, sincronizada com a base, não passa no gate de merge. Delegue a correção "
-            f"(delegar_tarefa com esta tarefa) ou corrija. Quando ela for integrada, o PR segue.\n\n{r.resumo()}",
+            MERGE_CHECKS,
+            "Fix the merge checks failure",
+            TaskStatus.TODO,
+            "The spec branch, synced with the base, does not pass the merge checks. Assign the fix "
+            "(assign_task with this task) or fix it yourself. Once it is integrated, the PR moves on.\n\n"
+            + r.summary(),
         )
         return False
 
-    async def _preparar_pr(self, spec: Spec) -> None:
+    async def _prepare_pr(self, spec: Spec) -> None:
         try:
-            if not await self._sincronizar(spec) or not await self._gate_de_merge(spec):
+            if not await self._sync(spec) or not await self._merge_checks(spec):
                 return
-        except GitErro as exc:
-            self._avisar(spec.supervisor, spec, f"Não consegui sincronizar a {spec.id} com a base: {exc}")
+        except GitError as exc:
+            self._notify(spec.supervisor, spec, f"Could not sync {spec.id} with the base: {exc}")
             return
-        if await self._qa_liberou(spec):
-            await self._abrir_pr(spec)
+        if await self._qa_released(spec):
+            await self._open_pr(spec)
 
-    async def _qa_liberou(self, spec: Spec) -> bool:
-        """Sem QA configurado, libera. Só com `comando_qa`, ele é um gate antes do PR. Com a persona de QA, a spec
-        vai para em_qa e ela decide (com a saída do comando, se houver); o PR espera a decisão."""
-        fabrica = self.store.carregar_fabrica_commitada()
-        if not fabrica.qa and not fabrica.comando_qa:
+    async def _qa_released(self, spec: Spec) -> bool:
+        """Without QA configured, let it through. With only `qa_command`, the command is a check before the PR. With a
+        QA agent, the spec goes to in_qa and the agent decides (with the command output, if any); the PR waits."""
+        factory = self.store.load_committed_factory()
+        if not factory.qa and not factory.qa_command:
             return True
-        integracao = self.worktrees.pasta(spec.id, "integracao")
-        saida = ""
-        if fabrica.comando_qa:
-            timeout = fabrica.gates.timeout_s if fabrica.gates else Gate(fabrica.comando_qa).timeout_s
-            r = await self.gates.rodar(Gate(fabrica.comando_qa, timeout), integracao, spec.id, "qa")
-            if not fabrica.qa:
+        integration = self.worktrees.folder(spec.id, "integration")
+        output = ""
+        if factory.qa_command:
+            timeout = factory.checks.timeout_s if factory.checks else Checks(factory.qa_command).timeout_s
+            r = await self.checks.run(Checks(factory.qa_command, timeout), integration, spec.id, "qa")
+            if not factory.qa:
                 if not r.ok:
-                    self._tarefa_de_sistema(
+                    self._system_task(
                         spec,
                         QA_SMOKE,
-                        "Corrigir falha do comando de QA",
-                        StatusTarefa.TODO,
-                        f"O comando de QA (`{fabrica.comando_qa}`) falhou na integração da spec. Delegue a correção "
-                        f"ou corrija. Quando ela for integrada, o PR segue.\n\n{r.resumo()}",
+                        "Fix the QA command failure",
+                        TaskStatus.TODO,
+                        f"The QA command (`{factory.qa_command}`) failed on the spec integration. Assign the fix "
+                        f"or fix it yourself. Once it is integrated, the PR moves on.\n\n{r.summary()}",
                     )
                 return r.ok
-            saida = (
-                f"\n\nSaída do comando de QA (`{fabrica.comando_qa}`): {'passou' if r.ok else 'FALHOU'}.\n{r.resumo()}"
-            )
-        self._mudar(spec, StatusSpec.EM_QA)
-        self._avisar(
-            fabrica.qa,
+            output = f"\n\nQA command output (`{factory.qa_command}`): {'passed' if r.ok else 'FAILED'}.\n{r.summary()}"
+        self._change(spec, SpecStatus.IN_QA)
+        self._notify(
+            factory.qa,
             spec,
-            f"A {spec.id} ({spec.titulo}) está pronta para QA. O código integrado está em {integracao}. Leia a spec "
-            "com ver_spec, confira cada critério de pronto exercitando o sistema (não só lendo o diff) e decida: "
-            "qa_aprovar, ou qa_reprovar com um motivo por problema (cada motivo vira uma tarefa de correção)." + saida,
+            f"{spec.id} ({spec.title}) is ready for QA. The integrated code is in {integration}. Read the spec "
+            "with get_spec, check each definition-of-done item by exercising the system (not just reading the diff) "
+            "and decide: qa_approve, or qa_reject with one reason per problem (each reason becomes a fix task)."
+            + output,
         )
         return False
 
-    async def apos_qa(self, spec_id: str, aprovado: bool, motivos: list[str], qa: str) -> list[str]:
-        """Aprovado: abre o PR. Reprovado: cada motivo vira uma tarefa e a spec volta a em_andamento. Devolve os ids
-        das tarefas criadas."""
+    async def after_qa(self, spec_id: str, approved: bool, reasons: list[str], qa: str) -> list[str]:
+        """Approved: open the PR. Rejected: each reason becomes a task and the spec goes back to in_progress. Return
+        the ids of the tasks created."""
         async with self._lock(spec_id):
-            spec = self._no_status(spec_id, StatusSpec.EM_QA)
-            if aprovado:
-                await self._abrir_pr(spec)
+            spec = self._no_status(spec_id, SpecStatus.IN_QA)
+            if approved:
+                await self._open_pr(spec)
                 return []
-            criadas = [self._tarefa_de_correcao(spec, motivo, qa, "QA") for motivo in motivos]
-            spec = self._mudar(spec, StatusSpec.EM_ANDAMENTO)
-            lista = "\n".join(f"- {t}: {m}" for t, m in zip(criadas, motivos, strict=True))
-            self._avisar(
-                spec.dono or spec.supervisor,
+            created_items = [self._fix_task(spec, reason, qa, "QA") for reason in reasons]
+            spec = self._change(spec, SpecStatus.IN_PROGRESS)
+            items_list = "\n".join(f"- {t}: {m}" for t, m in zip(created_items, reasons, strict=True))
+            self._notify(
+                spec.owner or spec.supervisor,
                 spec,
-                f"O QA reprovou a {spec.id}. Tarefas de correção criadas, sem responsável:\n{lista}\n\n"
-                "Delegue cada uma (delegar_tarefa). Quando todas forem integradas, a spec volta ao QA.",
+                f"QA rejected {spec.id}. Fix tasks created, unassigned:\n{items_list}\n\n"
+                "Assign each one (assign_task). When they are all integrated, the spec goes back to QA.",
             )
-            return criadas
+            return created_items
 
-    def _tarefa_de_correcao(self, spec: Spec, motivo: str, autor: str, origem: str) -> str:
-        supervisor = spec.dono or spec.supervisor
-        tarefa = Tarefa(
-            id=self.store.proximo_id_tarefa(spec.id),
+    def _fix_task(self, spec: Spec, reason: str, author: str, source: str) -> str:
+        supervisor = spec.owner or spec.supervisor
+        task = Task(
+            id=self.store.next_task_id(spec.id),
             spec=spec.id,
-            titulo=f"{origem}: {motivo.strip().splitlines()[0][:70]}",
-            status=StatusTarefa.TODO,
-            responsavel=None,
-            revisor=supervisor,
-            criada_por=autor,
-            corpo=f"## Descrição\nReprovado por {origem}: {motivo.strip()}\n\n"
-            f"## Critério de pronto\n{origem} aprova este ponto.\n\n## Histórico\n",
+            title=f"{source}: {reason.strip().splitlines()[0][:70]}",
+            status=TaskStatus.TODO,
+            assignee=None,
+            reviewer=supervisor,
+            created_by=author,
+            body=f"## Description\nRejected by {source}: {reason.strip()}\n\n"
+            f"## Definition of done\n{source} approves this point.\n\n## History\n",
         )
-        self.store.salvar_tarefa(tarefa)
-        self.store.commit(f"{spec.id}/{tarefa.id}: correção pedida por {origem}")
-        self.eventos.publicar(
-            "tarefa", spec=spec.id, tarefa=tarefa.id, status=tarefa.status.value, acao="criada", titulo=tarefa.titulo
+        self.store.save_task(task)
+        self.store.commit(f"{spec.id}/{task.id}: fix requested by {source}")
+        self.events.publish(
+            "task", spec=spec.id, task=task.id, status=task.status.value, action="created", title=task.title
         )
-        return tarefa.id
+        return task.id
 
-    async def _abrir_pr(self, spec: Spec) -> None:
-        fabrica = self.store.carregar_fabrica()
+    async def _open_pr(self, spec: Spec) -> None:
+        factory = self.store.load_factory()
         try:
-            branch = await self.worktrees.publicar(spec.id)
+            branch = await self.worktrees.publish(spec.id)
             pr = spec.pr
             if not pr.url:
-                commits = "\n".join(f"- {c}" for c in await self._commits(spec, fabrica.branch_base))
-                corpo = f"{spec.corpo.strip()}\n\n## Tarefas (1 commit cada)\n{commits}\n\n🏭 Aberto pelo dark_factory"
-                pedido = PedidoPR(branch, fabrica.branch_base, f"{spec.id}: {spec.titulo}", corpo, spec.issue)
-                pr = await self.host.abrir_pr(pedido)
-                await self._comentar_issue(
-                    spec, f"O dark_factory abriu o PR {pr.url} para a {spec.id} ({spec.titulo})."
-                )
-        except (GitErro, HostErro) as exc:
-            self._avisar(spec.supervisor, spec, f"Não consegui abrir o PR da {spec.id}: {exc}")
+                commits = "\n".join(f"- {c}" for c in await self._commits(spec, factory.base_branch))
+                body = f"{spec.body.strip()}\n\n## Tasks (1 commit each)\n{commits}\n\n🏭 Opened by dark_factory"
+                draft = PullRequestDraft(branch, factory.base_branch, f"{spec.id}: {spec.title}", body, spec.issue)
+                pr = await self.host.open_pr(draft)
+                await self._comment_issue(spec, f"dark_factory opened PR {pr.url} for {spec.id} ({spec.title}).")
+        except (GitError, HostError) as exc:
+            self._notify(spec.supervisor, spec, f"Could not open the PR of {spec.id}: {exc}")
             return
-        spec = self._mudar(replace(spec, pr=replace(pr, status="aberto")), StatusSpec.PR_ABERTO)
-        spec = self._mudar(spec, StatusSpec.EM_REVISAO)
-        integracao = self.worktrees.pasta(spec.id, "integracao")
-        self._avisar(
-            fabrica.revisor_pr,
+        spec = self._change(replace(spec, pr=replace(pr, status="open")), SpecStatus.PR_OPEN)
+        spec = self._change(spec, SpecStatus.IN_REVIEW)
+        integration = self.worktrees.folder(spec.id, "integration")
+        self._notify(
+            factory.reviewer,
             spec,
-            f"Revise o PR {pr.url} da {spec.id} ({spec.titulo}). O código está em {integracao} "
-            f"(compare com `git diff {fabrica.branch_base}...HEAD`). Leia a spec com ver_spec e decida com revisar_pr "
-            "(decisao = 'aprovar' ou 'pedir_mudancas', com comentários objetivos). Confira também que regra de "
-            "negócio, decisão ou padrão novo ou alterado pela spec virou nota no cérebro (cerebro_buscar); se não "
-            "virou, peça a mudança.",
+            f"Review PR {pr.url} of {spec.id} ({spec.title}). The code is in {integration} "
+            f"(compare with `git diff {factory.base_branch}...HEAD`). Read the spec with get_spec and decide with "
+            "review_pr (decision = 'approve' or 'request_changes', with objective comments). Also check that every "
+            "business rule, decision or pattern the spec added or changed became a knowledge note (knowledge_search); "
+            "if it did not, request the change.",
         )
 
-    async def _comentar_issue(self, spec: Spec, texto: str) -> None:
-        """Avisa a issue de origem; uma falha aqui não impede o PR (o vínculo já vai no corpo do PR)."""
+    async def _comment_issue(self, spec: Spec, text: str) -> None:
+        """Notify the source issue; a failure here does not block the PR (the link is already in the PR body)."""
         if not spec.issue:
             return
         try:
-            await self.host.comentar_issue(spec.issue, texto)
-        except HostErro as exc:
-            self._avisar(spec.supervisor, spec, f"Não consegui comentar na issue {spec.issue}: {exc}")
+            await self.host.comment_issue(spec.issue, text)
+        except HostError as exc:
+            self._notify(spec.supervisor, spec, f"Could not comment on issue {spec.issue}: {exc}")
 
-    async def _mergear(self, spec: Spec) -> None:
-        """Atualiza, sincroniza se a base andou e mergeia. Erro do git ou do host deixa a spec como estava e avisa;
-        o watchdog tenta de novo (`verificar_host`)."""
-        base = self.store.carregar_fabrica().branch_base
+    async def _merge(self, spec: Spec) -> None:
+        """Update, sync if the base moved, and merge. A git or host error leaves the spec as it was and notifies;
+        the watchdog retries (`check_host`)."""
+        base = self.store.load_factory().base_branch
         try:
-            await self.integracao.atualizar_base(base)
-            if await self.worktrees.base_avancou(spec.id, base):
-                if not await self._sincronizar(spec) or not await self._gate_de_merge(spec):
+            await self.integration.update_base(base)
+            if await self.worktrees.base_moved(spec.id, base):
+                if not await self._sync(spec) or not await self._merge_checks(spec):
                     return
-                await self.worktrees.publicar(spec.id)
-            entrega = await self._entrega(spec, base)
-            mergeado = await self.host.merge(spec.pr)
-        except (GitErro, HostErro, OSError) as exc:
-            self._avisar(
-                spec.supervisor, spec, f"O merge da {spec.id} falhou ({exc}); tento de novo em alguns minutos."
-            )
+                await self.worktrees.publish(spec.id)
+            delivery = await self._delivery(spec, base)
+            merged = await self.host.merge(spec.pr)
+        except (GitError, HostError, OSError) as exc:
+            self._notify(spec.supervisor, spec, f"The merge of {spec.id} failed ({exc}); retrying in a few minutes.")
             return
-        if not mergeado:
-            spec = self._mudar(spec, StatusSpec.AGUARDANDO_POLITICA)
-            self._avisar(
+        if not merged:
+            spec = self._change(spec, SpecStatus.AWAITING_POLICY)
+            self._notify(
                 spec.supervisor,
                 spec,
-                f"PR da {spec.id} aprovado, mas uma política do host impediu o merge. Quando ele for mergeado no "
-                "host, a fábrica conclui a spec.",
+                f"The PR of {spec.id} was approved, but a host policy blocked the merge. Once it is merged on the "
+                "host, the factory finishes the spec.",
             )
             return
-        await self._concluir_merge(spec, entrega)
+        await self._finish_merge(spec, delivery)
 
-    async def _concluir_merge(self, spec: Spec, entrega: Entrega) -> None:
-        entrega = replace(entrega, merge_sha=await self._registrar_commits_do_merge(spec))
-        spec = self._mudar(replace(spec, pr=replace(spec.pr, status="mergeado")), StatusSpec.MERGEADA)
-        await self.worktrees.remover_spec(spec.id)
-        spec = self._mudar(spec, StatusSpec.ARQUIVADA)
-        sobre_cerebro = self._registrar_no_cerebro(spec, entrega)
-        self._avisar(
-            spec.supervisor, spec, f"{spec.id} mergeada e arquivada. Worktrees e branches removidos.{sobre_cerebro}"
+    async def _finish_merge(self, spec: Spec, delivery: Delivery) -> None:
+        delivery = replace(delivery, merge_sha=await self._record_merge_commits(spec))
+        spec = self._change(replace(spec, pr=replace(spec.pr, status="merged")), SpecStatus.MERGED)
+        await self.worktrees.remove_spec(spec.id)
+        spec = self._change(spec, SpecStatus.ARCHIVED)
+        about_knowledge = self._save_to_knowledge(spec, delivery)
+        self._notify(
+            spec.supervisor, spec, f"{spec.id} merged and archived. Worktrees and branches removed.{about_knowledge}"
         )
 
-    async def _registrar_commits_do_merge(self, spec: Spec) -> str | None:
-        """Retrato final dos commits, gravado antes de os worktrees sumirem, com o commit de merge da base quando dá
-        para achá-lo (e o devolve). Nada aqui impede o merge: é registro."""
-        base = self.store.carregar_fabrica().branch_base
+    async def _record_merge_commits(self, spec: Spec) -> str | None:
+        """Final snapshot of the commits, saved before the worktrees go away, with the base merge commit when it can
+        be found (and returns it). Nothing here blocks the merge: it is only a record."""
+        base = self.store.load_factory().base_branch
         merge_sha = None
         try:
-            await self.integracao.atualizar_base(base)
-            merge_sha = await self.integracao.merge_da_base(spec.id, base)
+            await self.integration.update_base(base)
+            merge_sha = await self.integration.base_merge(spec.id, base)
         except Exception:
-            log.warning("lineage: não achei o commit de merge da %s", spec.id, exc_info=True)
-        await self._publicar_retrato(spec.id, "mergeado", merge_sha=merge_sha)
+            log.warning("history: could not find the merge commit of %s", spec.id, exc_info=True)
+        await self._publish_snapshot(spec.id, "merged", merge_sha=merge_sha)
         return merge_sha
 
-    async def _publicar_retrato(self, spec_id: str, acao: str, **extras: object) -> None:
-        """Os commits da spec na integração, na linha do tempo. Falha não interrompe o fluxo: é registro."""
+    async def _publish_snapshot(self, spec_id: str, action: str, **extras: object) -> None:
+        """The spec's commits in the integration, on the timeline. A failure does not stop the flow: it is a record."""
         try:
-            commits = await self.integracao.registrados(spec_id)
+            commits = await self.integration.registered_items(spec_id)
         except Exception:
-            log.warning("lineage: não li os commits da %s", spec_id, exc_info=True)
+            log.warning("history: could not read the commits of %s", spec_id, exc_info=True)
             return
-        publicar_commits(self.eventos, spec_id, acao, commits, **extras)
+        publish_commits(self.events, spec_id, action, commits, **extras)
 
-    async def _entrega(self, spec: Spec, base: str) -> Entrega:
-        pasta = self.worktrees.pasta(spec.id, "integracao")
-        arquivos = (await git(pasta, "diff", "--name-only", f"{base}...HEAD")).split()
-        tarefas = [f"{t.id} {t.titulo}" for t in self.store.listar_tarefas(spec.id) if not t.sistema]
-        nomes = {p.uuid: p.nome for p in self.store.listar_personas()}
-        marcos = marcos_da_spec(self.store.runtime, spec.id, nomes)
-        return Entrega(
+    async def _delivery(self, spec: Spec, base: str) -> Delivery:
+        folder = self.worktrees.folder(spec.id, "integration")
+        files = (await git(folder, "diff", "--name-only", f"{base}...HEAD")).split()
+        tasks = [f"{t.id} {t.title}" for t in self.store.list_tasks(spec.id) if not t.system]
+        names = {p.uuid: p.name for p in self.store.list_agents()}
+        milestones = spec_milestones(self.store.runtime, spec.id, names)
+        return Delivery(
             spec.id,
-            spec.titulo,
-            objetivo_da_spec(spec.corpo),
-            tarefas,
-            arquivos,
+            spec.title,
+            spec_goal(spec.body),
+            tasks,
+            files,
             spec.pr.url,
-            marcos,
-            await self._commits_por_tarefa(spec.id),
+            milestones,
+            await self._commits_by_task(spec.id),
         )
 
-    async def _commits_por_tarefa(self, spec_id: str) -> dict[str, list[str]]:
-        """O rastro para a nota do cérebro: tarefa → shas na integração. Falha não impede o merge: é registro."""
+    async def _commits_by_task(self, spec_id: str) -> dict[str, list[str]]:
+        """The trace for the knowledge note: task → shas in the integration. A failure does not block the merge."""
         try:
-            commits = await self.integracao.registrados(spec_id)
+            commits = await self.integration.registered_items(spec_id)
         except Exception:
-            log.warning("cérebro: não li os commits da %s", spec_id, exc_info=True)
+            log.warning("knowledge: could not read the commits of %s", spec_id, exc_info=True)
             return {}
-        por_tarefa: dict[str, list[str]] = {}
+        by_task: dict[str, list[str]] = {}
         for c in commits:
-            if c.tarefa:
-                por_tarefa.setdefault(c.tarefa, []).append(c.sha)
-        return por_tarefa
+            if c.task:
+                by_task.setdefault(c.task, []).append(c.sha)
+        return by_task
 
-    def _registrar_no_cerebro(self, spec: Spec, entrega: Entrega) -> str:
-        """Nota de histórico da spec e pedido de curadoria. Devolve o que dizer ao Supervisor."""
-        fabrica = self.store.carregar_fabrica()
-        cerebro = Cerebro(self.store.raiz, fabrica.kbs_externas, fabrica.branch_base)
+    def _save_to_knowledge(self, spec: Spec, delivery: Delivery) -> str:
+        """History note for the spec and curation request. Return what to tell the Supervisor."""
+        factory = self.store.load_factory()
+        knowledge = Knowledge(self.store.root, factory.external_knowledge, factory.base_branch)
         try:
-            nota, tocados = registrar_entrega(self.store.raiz, cerebro.recarregar(), entrega)
+            note, touched = record_delivery(self.store.root, knowledge.reload(), delivery)
         except (OSError, ValueError) as exc:
-            return f"\n\nNão consegui registrar a {spec.id} no cérebro: {exc}"
-        self.store.commit(f"cerebro: histórico da {spec.id} ({len(tocados)} nó(s) tocado(s))")
-        self.eventos.publicar("cerebro", acao="historico", no=nota, spec=spec.id)
-        relatorio = verificar(cerebro.recarregar(), self.store.raiz / "repo", fabrica.branch_base)
-        bibliotecaria = next(
-            (p for p in self.store.listar_personas() if p.ativo and p.agente_base == "bibliotecaria"), None
-        )
-        if bibliotecaria:
-            self._avisar(
-                bibliotecaria.uuid,
+            return f"\n\nCould not record {spec.id} in knowledge: {exc}"
+        self.store.commit(f"knowledge: history of {spec.id} ({len(touched)} node(s) touched)")
+        self.events.publish("knowledge", action="history", no=note, spec=spec.id)
+        report = check(knowledge.reload(), self.store.root / "repo", factory.base_branch)
+        librarian = next((p for p in self.store.list_agents() if p.active and p.role == "librarian"), None)
+        if librarian:
+            self._notify(
+                librarian.uuid,
                 spec,
-                f"A {spec.id} foi mergeada; o histórico está em `{nota}`. Rode cerebro_lacunas e cuide do que "
-                "puder (habilidade cerebro-curar); o que só o dono sabe, pergunte a quem lhe chefia.",
+                f"{spec.id} was merged; its history is in `{note}`. Run knowledge_gaps and handle what you "
+                "can (knowledge-curate skill); for what only the owner knows, ask your manager.",
             )
-            return f"\n\nHistórico no cérebro: `{nota}`. A Bibliotecária vai fazer a curadoria."
-        if relatorio.erros or relatorio.lacunas:
+            return f"\n\nHistory in knowledge: `{note}`. The Librarian will curate it."
+        if report.errors or report.gaps:
             return (
-                f"\n\nHistórico no cérebro: `{nota}`. O cérebro tem {len(relatorio.erros)} erro(s) e "
-                f"{relatorio.lacunas} lacuna(s): rode cerebro_lacunas quando puder."
+                f"\n\nHistory in knowledge: `{note}`. Knowledge has {len(report.errors)} error(s) and "
+                f"{report.gaps} gap(s): run knowledge_gaps when you can."
             )
-        return f"\n\nHistórico no cérebro: `{nota}`."
+        return f"\n\nHistory in knowledge: `{note}`."

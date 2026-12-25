@@ -1,0 +1,36 @@
+description: Lean bug fix - Supervisor, one dev, QA that reproduces the bug and a PR reviewer.
+factory:
+  max_parallel: 3
+agents:
+  - key: supervisor
+    slot: supervisor
+    name: Supervisor
+    title: Factory supervisor
+    model: claude-sonnet-5-6
+    role: supervisor
+    can_hire: true
+    max_reports: 4
+    about: I turn each bug into a spec with the steps to reproduce it and the expected behavior.
+  - key: reviewer
+    slot: reviewer
+    manager: supervisor
+    name: Reviewer
+    title: PR reviewer
+    model: claude-sonnet-5-6
+    role: reviewer
+    about: I check that the fix addresses the root cause and that there is a regression test.
+  - key: dev
+    manager: supervisor
+    name: Ana
+    title: Developer
+    model: claude-sonnet-5-6
+    role: dev
+    about: I start with a test that reproduces the bug; then I fix the cause.
+  - key: qa
+    slot: qa
+    manager: supervisor
+    name: Carla
+    title: QA
+    model: claude-haiku-5-5
+    role: qa
+    about: I reproduce the bug before and confirm it is gone after, with no regression around it.

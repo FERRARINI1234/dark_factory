@@ -3,79 +3,79 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 
-from dark_factory.providers.base import AdapterEvent, FilaDeEventos, SessaoSpec
+from dark_factory.providers.base import AdapterEvent, EventQueue, SessionSpec
 
-Roteiro = Callable[[SessaoSpec, str], Awaitable[list[AdapterEvent]]]
+Script = Callable[[SessionSpec, str], Awaitable[list[AdapterEvent]]]
 
-_MARCA = "_fake"
-
-
-def travar() -> AdapterEvent:
-    """No roteiro: o turno nunca termina (simula um provedor pendurado)."""
-    return AdapterEvent("erro", {_MARCA: "travar"})
+_MARKER = "_fake"
 
 
-def cair(codigo: int = 1) -> AdapterEvent:
-    """No roteiro: o processo do provedor morre sem terminar o turno."""
-    return AdapterEvent("encerrada", {_MARCA: "cair", "codigo": codigo, "inesperada": True})
+def get_stuck() -> AdapterEvent:
+    """In a script: the turn never ends (simulates a hung provider)."""
+    return AdapterEvent("error", {_MARKER: "get_stuck"})
+
+
+def crash(code: int = 1) -> AdapterEvent:
+    """In a script: the provider process dies without finishing the turn."""
+    return AdapterEvent("closed", {_MARKER: "crash", "code": code, "unexpected": True})
 
 
 class FakeAdapter:
-    """Adaptador roteirizado para testes: cada mensagem recebida roda o roteiro, que pode chamar
-    as ferramentas da fábrica e devolve os eventos do turno."""
+    """Scripted adapter for tests: each message received runs the script, which may call the factory tools
+    and returns the turn's events."""
 
-    nome = "fake"
+    name = "fake"
 
-    def __init__(self, roteiro: Roteiro) -> None:
-        self.roteiro = roteiro
-        self._spec: SessaoSpec | None = None
-        self._fila = FilaDeEventos()
-        self._sessao_id: str | None = None
-        self._turnos: asyncio.Queue[str] = asyncio.Queue()
+    def __init__(self, script: Script) -> None:
+        self.script = script
+        self._spec: SessionSpec | None = None
+        self._queue = EventQueue()
+        self._session_id: str | None = None
+        self._turns: asyncio.Queue[str] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
-        self.recebidas: list[str] = []
-        self.retomou_de: str | None = None
+        self.received: list[str] = []
+        self.resumed_from: str | None = None
 
     @property
-    def sessao_id(self) -> str | None:
-        return self._sessao_id
+    def session_id(self) -> str | None:
+        return self._session_id
 
-    async def start(self, spec: SessaoSpec, primeira_mensagem: str) -> None:
+    async def start(self, spec: SessionSpec, first_message: str) -> None:
         self._spec = spec
-        self.retomou_de = spec.retomar_id
-        self._sessao_id = spec.retomar_id or f"fake-{spec.persona_uuid}"
-        self._fila.publicar(AdapterEvent("sessao", {"sessao_id": self._sessao_id, "modelo": spec.modelo}))
-        self._worker = asyncio.create_task(self._processar())
-        await self.send(primeira_mensagem)
+        self.resumed_from = spec.resume_id
+        self._session_id = spec.resume_id or f"fake-{spec.agent_uuid}"
+        self._queue.publish(AdapterEvent("session", {"session_id": self._session_id, "model": spec.model}))
+        self._worker = asyncio.create_task(self._process())
+        await self.send(first_message)
 
-    async def _processar(self) -> None:
+    async def _process(self) -> None:
         assert self._spec is not None
         while True:
-            mensagem = await self._turnos.get()
-            self.recebidas.append(mensagem)
+            message = await self._turns.get()
+            self.received.append(message)
             try:
-                eventos = await self.roteiro(self._spec, mensagem)
+                events = await self.script(self._spec, message)
             except Exception as exc:
-                eventos = [AdapterEvent("erro", {"stderr": repr(exc)})]
-            for ev in eventos:
-                marca = ev.dados.pop(_MARCA, None)
-                if marca == "travar":
+                events = [AdapterEvent("error", {"stderr": repr(exc)})]
+            for ev in events:
+                marker = ev.data.pop(_MARKER, None)
+                if marker == "get_stuck":
                     await asyncio.Event().wait()
-                self._fila.publicar(ev)
-                if marca == "cair":
+                self._queue.publish(ev)
+                if marker == "crash":
                     return
-            self._fila.publicar(AdapterEvent("fim_turno", {"resultado": "ok"}, custo_usd=0.001))
+            self._queue.publish(AdapterEvent("turn_end", {"result": "ok"}, cost_usd=0.001))
 
-    async def send(self, mensagem: str) -> None:
-        await self._turnos.put(mensagem)
+    async def send(self, message: str) -> None:
+        await self._turns.put(message)
 
-    async def interrupt(self, mensagem: str) -> None:
-        await self.send(mensagem)
+    async def interrupt(self, message: str) -> None:
+        await self.send(message)
 
     async def stop(self) -> None:
         if self._worker:
             self._worker.cancel()
-        self._fila.encerrar()
+        self._queue.close()
 
-    def eventos(self) -> AsyncIterator[AdapterEvent]:
-        return self._fila.consumir()
+    def events(self) -> AsyncIterator[AdapterEvent]:
+        return self._queue.consume()

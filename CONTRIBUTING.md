@@ -14,10 +14,10 @@ uv sync
 uv run dark-factory --help
 ```
 
-The test suite needs no LLM, no network and no API key: personas are scripted by the `FakeAdapter`, and git,
-worktrees, gates, the HTTP server and the MCP servers are the real ones, in temporary folders.
+The test suite needs no LLM, no network and no API key: agents are scripted by the `FakeAdapter`, and git,
+worktrees, checks, the HTTP server and the MCP servers are the real ones, in temporary folders.
 
-## The gates
+## CI checks
 
 Every change must pass the same four checks the CI runs (Linux on every PR, macOS weekly):
 
@@ -33,16 +33,18 @@ uv run pytest -q       # about 40 s
 ## Conventions
 
 - **One change per pull request.** A feature or a fix becomes one PR; inside it, one commit per slice, each
-  slice passing the gates. Open the PR when the change is complete, not one PR per slice.
+  slice passing the CI checks. Open the PR when the change is complete, not one PR per slice.
 - **Semantic commit messages:** `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`, `ci:`.
 - **Tests come with the change.** A bug fix brings the test that failed before it; a feature brings tests
   of its behavior, not of its internals.
 - **Simplicity and SOLID.** Prefer small functions with one responsibility; a method name with "and" in it
   usually means it does two things. Cut scope that is not needed now.
-- **State lives in files.** Personas, specs, tasks and the factory itself are Markdown with YAML front matter,
+- **State lives in files.** Agents, specs, tasks and the factory itself are Markdown with YAML front matter,
   versioned in the factory's own git. Do not add a database.
-- **Language.** The code, the CLI and the UI are in Portuguese today; English translation is planned as its
-  own spec. Keep new identifiers consistent with the module you are changing.
+- **English, with simple business names.** Code, CLI, UI, prompts, skills and docs are in English and use the
+  glossary: factory, agent, role, manager, request, spec, task, checks, Reviewer, owner, budget, board,
+  history, report, knowledge. `tests/unit/test_english_only.py` fails on Portuguese words outside the 0.6
+  migration (`store/migration.py` and its fixture). The agents' own work follows the factory's `language`.
 - **No secrets in files.** Notification URLs and tokens come from environment variables.
 
 ## Running a real smoke test
@@ -51,13 +53,13 @@ The suite never spends money. When your change touches a provider adapter, the i
 composition, also run it against the real CLI (a few cents with a small model):
 
 ```bash
-dark-factory verificar-provedores                 # contract check of each installed CLI (two turns each)
-dark-factory quickstart --repo /path/to/a/small/repo --sim --modelo bugfix --teto 1
-dark-factory serve -f ~/fabricas/<name>
-dark-factory demanda "Add a hello() function with a test" -f ~/fabricas/<name>
+dark-factory check-providers                      # contract check of each installed CLI (two turns each)
+dark-factory quickstart --repo /path/to/a/small/repo --yes --team bugfix --budget 1
+dark-factory serve -f ~/factories/<name>
+dark-factory request "Add a hello() function with a test" -f ~/factories/<name>
 ```
 
-Watch it in the UI at http://127.0.0.1:7800 and stop with `dark-factory stop -f ~/fabricas/<name>`.
+Watch it in the UI at http://127.0.0.1:7800 and stop with `dark-factory stop -f ~/factories/<name>`.
 
 ## Where to start
 

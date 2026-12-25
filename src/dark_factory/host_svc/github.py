@@ -5,27 +5,27 @@ import re
 from pathlib import Path
 
 from dark_factory.domain.models import PullRequest
-from dark_factory.host_svc.base import HostErro, Issue, PedidoPR, numero_do_pr, rodar
+from dark_factory.host_svc.base import HostError, Issue, PullRequestDraft, pr_number, run
 
 
 def repo_github(url: str) -> str:
-    achado = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url)
-    if not achado:
-        raise HostErro(f"URL do GitHub não reconhecida: {url}")
-    return achado.group(1)
+    finding = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url)
+    if not finding:
+        raise HostError(f"unrecognized GitHub URL: {url}")
+    return finding.group(1)
 
 
 class GitHubHost:
-    """PRs via `gh`. A revisão vira comentário: o GitHub não deixa a mesma conta aprovar o próprio PR."""
+    """PRs through `gh`. The review becomes a comment: GitHub does not let an account approve its own PR."""
 
-    nome = "github"
+    name = "github"
 
     def __init__(self, url_repo: str, cwd: Path) -> None:
         self.repo = repo_github(url_repo)
         self.cwd = cwd
 
-    async def abrir_pr(self, pedido: PedidoPR) -> PullRequest:
-        codigo, out, err = await rodar(
+    async def open_pr(self, draft: PullRequestDraft) -> PullRequest:
+        code, out, err = await run(
             self.cwd,
             "gh",
             "pr",
@@ -33,56 +33,56 @@ class GitHubHost:
             "--repo",
             self.repo,
             "--head",
-            pedido.branch,
+            draft.branch,
             "--base",
-            pedido.base,
+            draft.base,
             "--title",
-            pedido.titulo,
+            draft.title,
             "--body",
-            f"{pedido.corpo}\n\nCloses #{pedido.issue}" if pedido.issue else pedido.corpo,
+            f"{draft.body}\n\nCloses #{draft.issue}" if draft.issue else draft.body,
         )
-        if codigo != 0:
-            raise HostErro(f"gh pr create: {err or out}")
-        return PullRequest(url=out.splitlines()[-1], status="aberto")
+        if code != 0:
+            raise HostError(f"gh pr create: {err or out}")
+        return PullRequest(url=out.splitlines()[-1], status="open")
 
-    async def registrar_revisao(self, pr: PullRequest, aprovado: bool, comentarios: str) -> None:
-        veredito = "Aprovado pelo revisor da fábrica" if aprovado else "Mudanças pedidas pelo revisor da fábrica"
-        codigo, out, err = await rodar(
+    async def record_review(self, pr: PullRequest, approved: bool, comments: str) -> None:
+        verdict = "Approved by the factory reviewer" if approved else "Changes requested by the factory reviewer"
+        code, out, err = await run(
             self.cwd,
             "gh",
             "pr",
             "comment",
-            numero_do_pr(pr.url),
+            pr_number(pr.url),
             "--repo",
             self.repo,
             "--body",
-            f"**{veredito}**\n\n{comentarios}",
+            f"**{verdict}**\n\n{comments}",
         )
-        if codigo != 0:
-            raise HostErro(f"gh pr comment: {err or out}")
+        if code != 0:
+            raise HostError(f"gh pr comment: {err or out}")
 
-    async def ler_issue(self, numero: str) -> Issue:
-        codigo, out, err = await rodar(
-            self.cwd, "gh", "issue", "view", numero, "--repo", self.repo, "--json", "title,body,url"
+    async def read_issue(self, number: str) -> Issue:
+        code, out, err = await run(
+            self.cwd, "gh", "issue", "view", number, "--repo", self.repo, "--json", "title,body,url"
         )
-        if codigo != 0:
-            raise HostErro(f"gh issue view: {err or out}")
-        dados = json.loads(out)
-        return Issue(numero, dados.get("title", ""), dados.get("body") or "", dados.get("url", ""))
+        if code != 0:
+            raise HostError(f"gh issue view: {err or out}")
+        data = json.loads(out)
+        return Issue(number, data.get("title", ""), data.get("body") or "", data.get("url", ""))
 
-    async def comentar_issue(self, numero: str, texto: str) -> None:
-        codigo, out, err = await rodar(self.cwd, "gh", "issue", "comment", numero, "--repo", self.repo, "--body", texto)
-        if codigo != 0:
-            raise HostErro(f"gh issue comment: {err or out}")
+    async def comment_issue(self, number: str, text: str) -> None:
+        code, out, err = await run(self.cwd, "gh", "issue", "comment", number, "--repo", self.repo, "--body", text)
+        if code != 0:
+            raise HostError(f"gh issue comment: {err or out}")
 
-    async def estado(self, pr: PullRequest) -> str:
-        codigo, out, err = await rodar(
-            self.cwd, "gh", "pr", "view", numero_do_pr(pr.url), "--repo", self.repo, "--json", "state", "-q", ".state"
+    async def state(self, pr: PullRequest) -> str:
+        code, out, err = await run(
+            self.cwd, "gh", "pr", "view", pr_number(pr.url), "--repo", self.repo, "--json", "state", "-q", ".state"
         )
-        if codigo != 0:
-            raise HostErro(f"gh pr view: {err or out}")
-        return {"MERGED": "mergeado", "CLOSED": "fechado"}.get(out.strip(), "aberto")
+        if code != 0:
+            raise HostError(f"gh pr view: {err or out}")
+        return {"MERGED": "merged", "CLOSED": "closed"}.get(out.strip(), "open")
 
     async def merge(self, pr: PullRequest) -> bool:
-        codigo, _, _ = await rodar(self.cwd, "gh", "pr", "merge", numero_do_pr(pr.url), "--repo", self.repo, "--merge")
-        return codigo == 0
+        code, _, _ = await run(self.cwd, "gh", "pr", "merge", pr_number(pr.url), "--repo", self.repo, "--merge")
+        return code == 0

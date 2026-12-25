@@ -1,7 +1,7 @@
-"""API HTTP da UI (`/api/...`), a própria UI estática e o servidor único que junta API, MCP e SSE.
+"""The UI's HTTP API (`/api/...`), the static UI itself and the single server that joins API, MCP and SSE.
 
-Quase todos os testes usam o app ASGI em processo (`httpx.ASGITransport`); só os de servidor único sobem
-um uvicorn de verdade.
+Almost every test uses the in-process ASGI app (`httpx.ASGITransport`); only the single-server ones start a real
+uvicorn.
 """
 
 from __future__ import annotations
@@ -14,213 +14,216 @@ import httpx
 import pytest
 from mcp import Client
 
-from dark_factory.api.app import com_mcp, criar_app
-from dark_factory.mcp_server.server import criar_servidor_mcp
+from dark_factory.api.app import create_app, with_mcp
+from dark_factory.mcp_server.server import create_mcp_server
 from dark_factory.store.factory_store import FactoryStore
-from tests.support.equipe import DIEGO, SOFIA
-from tests.support.orquestracao import Cena, MontarCena, eco
-from tests.support.servidor import servidor_no_ar
+from tests.support.orchestration import BuildScene, Scene, echo
+from tests.support.server import running_server
+from tests.support.team import DIEGO, SOFIA
 
 LIA = {
-    "nome": "Lia",
-    "funcao": "QA",
-    "provedor": "claude",
-    "modelo": "claude-haiku-5-5",
-    "agente_base": "python-developer",
-    "superior": SOFIA,
+    "name": "Lia",
+    "title": "QA",
+    "provider": "claude",
+    "model": "claude-haiku-5-5",
+    "role": "python-developer",
+    "manager": SOFIA,
 }
 
 
 @pytest.fixture
-def cena(fabrica_clonada: FactoryStore, montar_cena: MontarCena) -> Cena:
-    """Orquestrador em que toda persona responde "<nome> recebeu"."""
-    return montar_cena(fabrica_clonada, padrao=eco)
+def scene(cloned_factory: FactoryStore, build_scene: BuildScene) -> Scene:
+    """Orchestrator where every agent answers "<name> received"."""
+    return build_scene(cloned_factory, default=echo)
 
 
 @pytest.fixture
-async def api(cena: Cena) -> AsyncIterator[httpx.AsyncClient]:
-    """Cliente HTTP falando com o app da `cena` em processo."""
-    transporte = httpx.ASGITransport(app=criar_app(cena.orq))
-    async with httpx.AsyncClient(transport=transporte, base_url="http://t") as c:
+async def api(scene: Scene) -> AsyncIterator[httpx.AsyncClient]:
+    """HTTP client talking to the `scene` app in process."""
+    transport = httpx.ASGITransport(app=create_app(scene.orch))
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
         yield c
 
 
-# ---------- fábrica e personas ----------
+# ---------- factory and agents ----------
 
 
-async def test_fabrica_informa_a_supervisora(api: httpx.AsyncClient) -> None:
-    assert (await api.get("/api/fabrica")).json()["supervisor"] == SOFIA
+async def test_factory_reports_the_supervisor(api: httpx.AsyncClient) -> None:
+    assert (await api.get("/api/factory")).json()["supervisor"] == SOFIA
 
 
-async def test_lista_as_personas_da_equipe(api: httpx.AsyncClient) -> None:
-    assert {p["nome"] for p in (await api.get("/api/personas")).json()} == {"Sofia", "Diego", "Otto"}
+async def test_lists_the_team_agents(api: httpx.AsyncClient) -> None:
+    assert {p["name"] for p in (await api.get("/api/agents")).json()} == {"Sofia", "Diego", "Otto"}
 
 
-async def test_cria_persona_edita_e_mostra_os_arquivos_dela(api: httpx.AsyncClient) -> None:
-    r = await api.post("/api/personas", json=LIA)
+async def test_hires_an_agent_edits_it_and_shows_its_files(api: httpx.AsyncClient) -> None:
+    r = await api.post("/api/agents", json=LIA)
     assert r.status_code == 201, r.text
     lia = r.json()["uuid"]
-    r = await api.patch(f"/api/personas/{lia}", json={"janela_contexto_max": 60000, "skills": ["pytest"]})
-    assert r.json()["janela_contexto_max"] == 60000
-    assert "PERSONA.md" in (await api.get(f"/api/personas/{lia}")).json()["arquivos"]
+    r = await api.patch(f"/api/agents/{lia}", json={"context_window_max": 60000, "skills": ["pytest"]})
+    assert r.json()["context_window_max"] == 60000
+    assert "AGENT.md" in (await api.get(f"/api/agents/{lia}")).json()["files"]
 
 
-async def test_criar_persona_sem_os_campos_obrigatorios_e_422(api: httpx.AsyncClient) -> None:
-    assert (await api.post("/api/personas", json={"nome": "X"})).status_code == 422
+async def test_hiring_an_agent_without_required_fields_is_422(api: httpx.AsyncClient) -> None:
+    assert (await api.post("/api/agents", json={"name": "X"})).status_code == 422
 
 
-async def test_retomar_persona_travada_destrava(api: httpx.AsyncClient, cena: Cena) -> None:
-    cena.orq.supervisor._marcar_travada(DIEGO, "teste")
-    assert (await api.get(f"/api/personas/{DIEGO}")).json()["estado"]["status"] == "travada"
-    r = await api.post(f"/api/personas/{DIEGO}/retomar")
-    assert r.status_code == 202 and not cena.orq.supervisor.travada(DIEGO)
+async def test_resuming_a_stuck_agent_unsticks_it(api: httpx.AsyncClient, scene: Scene) -> None:
+    scene.orch.supervisor._mark_stuck(DIEGO, "test_case")
+    assert (await api.get(f"/api/agents/{DIEGO}")).json()["state"]["status"] == "stuck"
+    r = await api.post(f"/api/agents/{DIEGO}/resume")
+    assert r.status_code == 202 and not scene.orch.supervisor.stuck(DIEGO)
 
 
-async def test_retomar_persona_inexistente_e_404(api: httpx.AsyncClient) -> None:
-    assert (await api.post("/api/personas/nao-existe/retomar")).status_code == 404
+async def test_resuming_a_missing_agent_is_404(api: httpx.AsyncClient) -> None:
+    assert (await api.post("/api/agents/missing/resume")).status_code == 404
 
 
-# ---------- agentes ----------
+# ---------- roles ----------
 
 
-async def test_lista_agentes_com_as_personas_que_usam_cada_um(api: httpx.AsyncClient) -> None:
-    por_nome = {a["nome"]: a for a in (await api.get("/api/agentes")).json()}
-    assert set(por_nome["python-developer"]["usado_por"]) == {"Sofia", "Diego", "Otto"}
-    assert por_nome["bibliotecaria"]["usado_por"] == []
+async def test_lists_roles_with_the_agents_that_use_each_one(api: httpx.AsyncClient) -> None:
+    by_name = {a["name"]: a for a in (await api.get("/api/roles")).json()}
+    assert set(by_name["python-developer"]["used_by"]) == {"Sofia", "Diego", "Otto"}
+    assert by_name["librarian"]["used_by"] == []
 
 
-async def test_editar_o_texto_do_agente_persiste(api: httpx.AsyncClient) -> None:
-    texto = (await api.get("/api/agentes/python-developer")).json()["texto"]
-    r = await api.put("/api/agentes/python-developer", json={"texto": texto.replace("Escreva testes.", "Use TDD.")})
+async def test_editing_the_role_text_persists(api: httpx.AsyncClient) -> None:
+    text = (await api.get("/api/roles/python-developer")).json()["text"]
+    r = await api.put("/api/roles/python-developer", json={"text": text.rstrip() + "\nUse TDD.\n"})
     assert r.status_code == 200
-    assert "Use TDD." in (await api.get("/api/agentes/python-developer")).json()["texto"]
+    assert "Use TDD." in (await api.get("/api/roles/python-developer")).json()["text"]
 
 
-async def test_duplicar_agente_cria_copia_com_o_sufixo(api: httpx.AsyncClient) -> None:
-    r = await api.post("/api/agentes/python-developer/duplicar", json={"sufixo": "Diego"})
-    assert r.json()["nome"] == "python-developer-diego"
+async def test_duplicating_a_role_creates_a_copy_with_the_suffix(api: httpx.AsyncClient) -> None:
+    r = await api.post("/api/roles/python-developer/duplicate", json={"suffix": "Diego"})
+    assert r.json()["name"] == "python-developer-diego"
 
 
-# ---------- demandas e chat ----------
+# ---------- requests and chat ----------
 
 
-async def test_demanda_chega_a_supervisora_e_aparece_no_chat_dela(api: httpx.AsyncClient, cena: Cena) -> None:
-    r = await api.post("/api/demandas", json={"titulo": "Parser", "texto": "ler YAML"})
-    assert r.status_code == 201 and r.json()["entregues"] == 1
-    await cena.esperar_quieto()
-    conversa = (await api.get(f"/api/personas/{SOFIA}/chat")).json()
-    assert "Demanda nova" in conversa[0]["texto"] and conversa[-1]["texto"] == "Sofia recebeu"
+async def test_request_reaches_the_supervisor_and_shows_in_her_chat(api: httpx.AsyncClient, scene: Scene) -> None:
+    r = await api.post("/api/requests", json={"title": "Parser", "text": "read YAML"})
+    assert r.status_code == 201 and r.json()["delivered"] == 1
+    await scene.wait_quiet()
+    conversation = (await api.get(f"/api/agents/{SOFIA}/chat")).json()
+    assert "Parser" in conversation[0]["text"] and "read YAML" in conversation[0]["text"]
+    assert conversation[-1]["text"] == "Sofia received"
 
 
-async def test_mensagem_no_chat_acorda_a_persona_e_a_resposta_aparece(api: httpx.AsyncClient, cena: Cena) -> None:
-    await api.post(f"/api/personas/{DIEGO}/chat", json={"texto": "oi Diego"})
-    await cena.esperar_quieto()
-    assert (await api.get(f"/api/personas/{DIEGO}/chat")).json()[-1]["texto"] == "Diego recebeu"
+async def test_chat_message_wakes_the_agent_and_the_answer_shows(api: httpx.AsyncClient, scene: Scene) -> None:
+    await api.post(f"/api/agents/{DIEGO}/chat", json={"text": "hi Diego"})
+    await scene.wait_quiet()
+    assert (await api.get(f"/api/agents/{DIEGO}/chat")).json()[-1]["text"] == "Diego received"
 
 
-# ---------- arquivos e specs ----------
+# ---------- files and specs ----------
 
 
-async def test_arvore_de_arquivos_mostra_o_estado_e_esconde_o_clone(api: httpx.AsyncClient) -> None:
-    nomes = {i["nome"] for i in (await api.get("/api/arquivos")).json()}
-    assert {"personas", "specs", "agentes", "FACTORY.md"} <= nomes and "repo" not in nomes
+async def test_file_tree_shows_the_state_and_hides_the_clone(api: httpx.AsyncClient) -> None:
+    names = {i["name"] for i in (await api.get("/api/files")).json()}
+    assert {"agents", "specs", "roles", "FACTORY.md"} <= names and "repo" not in names
 
 
-async def test_le_arquivo_da_fabrica(api: httpx.AsyncClient) -> None:
-    assert "nome:" in (await api.get("/api/arquivo", params={"caminho": "FACTORY.md"})).json()["conteudo"]
+async def test_reads_a_factory_file(api: httpx.AsyncClient) -> None:
+    assert "name:" in (await api.get("/api/file", params={"path": "FACTORY.md"})).json()["content"]
 
 
-async def test_caminho_fora_da_fabrica_e_recusado(api: httpx.AsyncClient) -> None:
-    assert (await api.get("/api/arquivo", params={"caminho": "../../etc/passwd"})).status_code == 400
+async def test_path_outside_the_factory_is_refused(api: httpx.AsyncClient) -> None:
+    assert (await api.get("/api/file", params={"path": "../../etc/passwd"})).status_code == 400
 
 
-async def test_specs_comeca_vazia(api: httpx.AsyncClient) -> None:
+async def test_specs_start_empty(api: httpx.AsyncClient) -> None:
     assert (await api.get("/api/specs")).json() == []
 
 
-async def test_specs_trazem_o_status_de_cada_tarefa(api: httpx.AsyncClient, cena: Cena) -> None:
-    f, sofia = cena.orq.ferramentas, cena.orq.store.obter_persona(SOFIA)
-    f.criar_spec(sofia, "Parser", "d", "o", "p")
-    f.criar_tarefa(sofia, "SPEC-001", "Ler", "d", "p", responsavel="Diego")
-    assert (await api.get("/api/specs")).json()[0]["tarefas"][0]["status"] == "todo"
+async def test_specs_include_the_status_of_each_task(api: httpx.AsyncClient, scene: Scene) -> None:
+    f, sofia = scene.orch.tools, scene.orch.store.get_agent(SOFIA)
+    f.create_spec(sofia, "Parser", "d", "o", "p")
+    f.create_task(sofia, "SPEC-001", "Read", "d", "p", assignee="Diego")
+    assert (await api.get("/api/specs")).json()[0]["tasks"][0]["status"] == "todo"
 
 
 # ---------- UI ----------
 
 
-async def test_ui_e_seus_assets_sao_servidos(api: httpx.AsyncClient) -> None:
+async def test_ui_and_its_assets_are_served(api: httpx.AsyncClient) -> None:
     html = (await api.get("/")).text
     assert "dark_factory" in html and "js/app.js" in html
     assert (await api.get("/css/app.css")).status_code == 200
 
 
-async def test_js_da_ui_escapa_html_e_assina_o_sse(api: httpx.AsyncClient) -> None:
-    """`esc` protege a UI de conteúdo vindo das personas; `EventSource` mantém a tela ao vivo."""
+async def test_ui_js_escapes_html_and_subscribes_to_sse(api: httpx.AsyncClient) -> None:
+    """`esc` protects the UI from content coming from agents; `EventSource` keeps the screen live."""
     js = (await api.get("/js/app.js")).text
     assert "const esc" in js and "EventSource" in js
 
 
-# ---------- servidor único (uvicorn de verdade) ----------
+# ---------- single server (real uvicorn) ----------
 
 
-async def test_servidor_unico_atende_o_mcp_das_personas(cena: Cena) -> None:
-    orq = cena.orq
+async def test_single_server_serves_the_agents_mcp(scene: Scene) -> None:
+    orch = scene.orch
     async with (
-        servidor_no_ar(com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens))) as base,
-        Client(f"{base}/mcp/{orq.tokens.emitir(SOFIA)}") as mcp,
+        running_server(with_mcp(orch, create_mcp_server(orch.tools, orch.tokens))) as base,
+        Client(f"{base}/mcp/{orch.tokens.emit(SOFIA)}") as mcp,
     ):
-        assert not (await mcp.call_tool("ver_minha_equipe", {})).is_error
+        assert not (await mcp.call_tool("get_my_team", {})).is_error
 
 
-async def test_servidor_unico_publica_a_pausa_no_sse(cena: Cena) -> None:
-    orq = cena.orq
+async def test_single_server_publishes_the_pause_on_sse(scene: Scene) -> None:
+    orch = scene.orch
     async with (
-        servidor_no_ar(com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens))) as base,
+        running_server(with_mcp(orch, create_mcp_server(orch.tools, orch.tokens))) as base,
         httpx.AsyncClient(base_url=base, timeout=5) as c,
-        c.stream("GET", "/api/events") as fluxo,
+        c.stream("GET", "/api/events") as flow,
     ):
-        # O SSE só recebe o que é publicado depois de assinar; espera a assinatura existir.
-        await cena.ate(lambda: bool(orq.eventos._assinantes))
-        await c.post("/api/pausar")
-        primeiro: dict[str, object] | None = None
+        # SSE only receives what is published after subscribing; wait for the subscription to exist.
+        await scene.until(lambda: bool(orch.events._subscribers))
+        await c.post("/api/pause")
+        first: dict[str, object] | None = None
         async with asyncio.timeout(5):
-            async for linha in fluxo.aiter_lines():
-                if linha.startswith("data:"):
-                    primeiro = json.loads(linha[5:])
+            async for line in flow.aiter_lines():
+                if line.startswith("data:"):
+                    first = json.loads(line[5:])
                     break
-    assert primeiro is not None and primeiro["pausada"] is True
+    assert first is not None and first["paused"] is True
 
 
-# ---------- cérebro ----------
+# ---------- knowledge ----------
 
 
-async def test_cerebro_grafo_no_busca_e_lacunas(api: httpx.AsyncClient, cena: Cena) -> None:
-    from tests.support.cerebro import nota
+async def test_knowledge_graph_node_search_and_gaps(api: httpx.AsyncClient, scene: Scene) -> None:
+    from tests.support.knowledge import note
 
-    raiz = cena.orq.store.raiz
-    nota(raiz, "negocio/entidades/pedido", "# Pedido", tipo="entidade", descricao="Uma venda.")
-    nota(raiz, "negocio/regras/frete", "Grátis acima de 300.\n\n## Relações\n- aplica_se_a [[pedido]]", tipo="regra")
+    root = scene.orch.store.root
+    note(root, "business/entities/order", "# Order", kind="entity", description="A sale.")
+    note(root, "business/rules/shipping", "Free above 300.\n\n## Relations\n- applies_to [[order]]", kind="rule")
 
-    grafo = (await api.get("/api/cerebro/grafo", params={"regiao": "cerebro"})).json()
-    assert {n["id"] for n in grafo["nos"]} >= {"MAPA", "negocio/entidades/pedido", "negocio/regras/frete"}
-    assert {"origem": "negocio/regras/frete", "tipo": "aplica_se_a", "destino": "negocio/entidades/pedido"} in grafo[
-        "arestas"
-    ]
-    assert all(n["regiao"] == "cerebro" for n in grafo["nos"])
+    graph = (await api.get("/api/knowledge/graph", params={"region": "knowledge"})).json()
+    assert {n["id"] for n in graph["nodes"]} >= {"MAP", "business/entities/order", "business/rules/shipping"}
+    assert {
+        "source": "business/rules/shipping",
+        "kind": "applies_to",
+        "destination": "business/entities/order",
+    } in graph["edges"]
+    assert all(n["region"] == "knowledge" for n in graph["nodes"])
 
-    no = (await api.get("/api/cerebro/no", params={"id": "pedido"})).json()
-    assert no["id"] == "negocio/entidades/pedido" and no["entrada"][0]["id"] == "negocio/regras/frete"
-    assert (await api.get("/api/cerebro/no", params={"id": "fantasma"})).status_code == 404
+    node = (await api.get("/api/knowledge/node", params={"id": "order"})).json()
+    assert node["id"] == "business/entities/order" and node["incoming"][0]["id"] == "business/rules/shipping"
+    assert (await api.get("/api/knowledge/node", params={"id": "ghost"})).status_code == 404
 
-    achados = (await api.get("/api/cerebro/busca", params={"q": "grátis"})).json()
-    assert achados[0]["id"] == "negocio/regras/frete"
+    findings = (await api.get("/api/knowledge/search", params={"q": "free"})).json()
+    assert findings[0]["id"] == "business/rules/shipping"
 
-    lacunas = (await api.get("/api/cerebro/lacunas")).json()
-    assert lacunas["limpo"] and lacunas["orfaos"] == []
-    nota(raiz, "padroes/solto", "# Solto", tipo="padrao", descricao="Ninguém liga.")
-    assert (await api.get("/api/cerebro/lacunas")).json()["orfaos"] == ["`padroes/solto`"]
+    gaps = (await api.get("/api/knowledge/gaps")).json()
+    assert gaps["clean"] and gaps["orphans"] == []
+    note(root, "patterns/loose", "# Loose", kind="pattern", description="Nobody links to it.")
+    assert (await api.get("/api/knowledge/gaps")).json()["orphans"] == ["`patterns/loose`"]
 
 
-async def test_aba_cerebro_e_servida(api: httpx.AsyncClient) -> None:
-    assert 'data-r="cerebro"' in (await api.get("/")).text
-    assert "export async function telaCerebro" in (await api.get("/js/cerebro.js")).text
+async def test_knowledge_tab_is_served(api: httpx.AsyncClient) -> None:
+    assert 'data-r="knowledge"' in (await api.get("/")).text
+    assert "export async function knowledgeScreen" in (await api.get("/js/knowledge.js")).text

@@ -7,16 +7,16 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends
 from sse_starlette.sse import EventSourceResponse
 
-from dark_factory.api.deps import orquestrador
-from dark_factory.orchestrator.runtime import Orquestrador
+from dark_factory.api.deps import orchestrator
+from dark_factory.orchestrator.runtime import Orchestrator
 
 router = APIRouter()
 
 
 @router.get("/api/events")
-async def eventos(orq: Annotated[Orquestrador, Depends(orquestrador)]) -> EventSourceResponse:
-    async def fluxo() -> AsyncIterator[dict[str, Any]]:
-        async for ev in orq.eventos.assinar():
-            yield {"event": ev.tipo, "data": json.dumps({**ev.dados, "em": ev.em.isoformat()}, default=str)}
+async def events(orch: Annotated[Orchestrator, Depends(orchestrator)]) -> EventSourceResponse:
+    async def flow() -> AsyncIterator[dict[str, Any]]:
+        async for ev in orch.events.subscribe():
+            yield {"event": ev.kind, "data": json.dumps({**ev.data, "at": ev.at.isoformat()}, default=str)}
 
-    return EventSourceResponse(fluxo(), ping=15)
+    return EventSourceResponse(flow(), ping=15)

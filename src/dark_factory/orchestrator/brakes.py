@@ -4,22 +4,22 @@ from dataclasses import dataclass
 
 
 @dataclass
-class Freios:
-    """Pausar/retomar a fábrica e teto de gasto. Pausada, nenhuma persona é acordada."""
+class Brakes:
+    """Pause/resume the factory and enforce the budget. While paused, no agent is woken up."""
 
-    teto_usd: float | None = None
-    pausada: bool = False
-    motivo: str | None = None
+    budget_usd: float | None = None
+    paused: bool = False
+    reason: str | None = None
 
-    def pausar(self, motivo: str = "pausada pelo usuário") -> None:
-        self.pausada, self.motivo = True, motivo
+    def pause(self, reason: str = "paused by the user") -> None:
+        self.paused, self.reason = True, reason
 
-    def retomar(self) -> None:
-        self.pausada, self.motivo = False, None
+    def resume(self) -> None:
+        self.paused, self.reason = False, None
 
-    def verificar_teto(self, custo_total: float) -> bool:
-        """Pausa a fábrica ao atingir o teto. Devolve True se acabou de pausar."""
-        if self.teto_usd is not None and custo_total >= self.teto_usd and not self.pausada:
-            self.pausar(f"teto de gasto de US$ {self.teto_usd:.2f} atingido")
+    def check_budget(self, total_cost: float) -> bool:
+        """Pause the factory when the budget is reached. Return True if it has just paused."""
+        if self.budget_usd is not None and total_cost >= self.budget_usd and not self.paused:
+            self.pause(f"budget of US$ {self.budget_usd:.2f} reached")
             return True
         return False
