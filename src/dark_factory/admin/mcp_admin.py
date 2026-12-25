@@ -265,7 +265,10 @@ def create_admin_mcp(orch: Orchestrator, token: str) -> MCPServer:
                 text = f"{text}\n\nIssue {number}: {read_one.url}\n\n{read_one.title}\n\n{read_one.body}".strip()
             except HostError as exc:
                 notice, number = f" Could not read the issue ({exc}); the request goes on without a link.", None
-        d = admin.submit_request(title, text, source="mcp-admin", priority=priority, issue=number)
+        try:
+            d = admin.submit_request(title, text, source="mcp-admin", priority=priority, issue=number)
+        except ValueError as exc:
+            return str(exc)
         orch.intake.deliver_pending()
         return f"Request submitted ({d.file}) and delivered to the Supervisor.{notice}"
 

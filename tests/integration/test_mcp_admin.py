@@ -65,3 +65,9 @@ async def test_admin_sets_a_copy_of_the_role_on_the_agent(base_admin: str) -> No
 async def test_admin_submits_a_request_delivered_to_the_supervisor(base_admin: str) -> None:
     error, text = await call_tool(f"{base_admin}/{token_admin()}", "submit_request", title="Parser", text="read YAML")
     assert not error and "delivered" in text
+
+
+async def test_admin_request_with_an_unknown_priority_is_refused(base_admin: str) -> None:
+    url = f"{base_admin}/{token_admin()}"
+    _, text = await call_tool(url, "submit_request", title="Parser", text="read YAML", priority="urgent")
+    assert "unknown priority 'urgent'" in text

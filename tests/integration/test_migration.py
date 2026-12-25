@@ -19,7 +19,7 @@ from dark_factory.cli import app
 from dark_factory.domain.models import SpecStatus, TaskStatus
 from dark_factory.knowledge.graph import Knowledge
 from dark_factory.store.factory_store import FactoryStore
-from dark_factory.store.frontmatter_io import read_md
+from dark_factory.store.frontmatter_io import read_md, write_md
 from dark_factory.store.migration import KEYS, MigrationError, migrate, needs_migration, open_factory
 from dark_factory.telemetry.metrics import Metrics
 from tests.support.git import commit_everything, git
@@ -198,3 +198,17 @@ def test_untouched_role_templates_become_the_english_ones(old_factory: Path) -> 
     assert store.get_agent("cccccccc-0000-0000-0000-000000000003").role == "reviewer"
     assert "Prefira funções pequenas." in (old_factory / "roles" / "dev.md").read_text()
     assert report.notices == ["roles/dev.md was edited by hand: its text stays as it was; review the tool names"]
+
+
+def test_a_project_install_in_the_target_repo_is_reported_and_left_alone(old_factory: Path, tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    (project / ".claude" / "commands").mkdir(parents=True)
+    (project / ".claude" / "commands" / "df-demanda.md").write_text("old")
+    meta, body = read_md(old_factory / "FACTORY.md")
+    write_md(old_factory / "FACTORY.md", {**meta, "repo_alvo": str(project)}, body)
+    commit_everything(old_factory, "target repo with a project install")
+
+    report = migrate(old_factory, home=tmp_path / "home")
+
+    assert f"run dark-factory connect claude --project {project}" in " ".join(report.notices)
+    assert (project / ".claude" / "commands" / "df-demanda.md").exists()

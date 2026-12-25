@@ -506,6 +506,7 @@ def migrate(root: Path, dry_run: bool = False, home: Path | None = None) -> Migr
     if not dry_run:
         _create_map(root, report)
     report.connections = _old_connections(home or Path.home(), dry_run)
+    report.notices += _old_project_connections(root)
     if not dry_run and report.changed:
         subprocess.run(["git", "-C", str(root), "add", "-A"], check=True, capture_output=True)
         _commit(root)
@@ -705,10 +706,31 @@ def _old_connections(home: Path, dry_run: bool) -> list[str]:
     found: list[str] = []
     for target, tool in TOOLS.items():
         destination = home / tool.user_folder
-        old = [destination / "commands" / n for n in CONNECT_OLD_NAMES["commands"]]
-        old += [destination / "skills" / n for n in CONNECT_OLD_NAMES["skills"]]
-        if any(p.exists() for p in old):
+        if _has_old_names(destination):
             found.append(str(destination))
             if not dry_run:
                 install_files(target, destination)
     return found
+
+
+def _old_project_connections(root: Path) -> list[str]:
+    """A per-project install (connect --project) in the target repository is only reported: the migration does not
+    write into the user's repository."""
+    from dark_factory.admin.connect import TOOLS
+
+    meta, _ = read_md(root / "FACTORY.md")
+    value = str(meta.get("target_repo") or "")
+    repo = Path(value).expanduser()
+    if not value or not repo.is_dir():
+        return []
+    return [
+        f"{repo / tool.user_folder} has the old skills and commands: run dark-factory connect {target} --project {repo}"
+        for target, tool in TOOLS.items()
+        if _has_old_names(repo / tool.user_folder)
+    ]
+
+
+def _has_old_names(destination: Path) -> bool:
+    old = [destination / "commands" / n for n in CONNECT_OLD_NAMES["commands"]]
+    old += [destination / "skills" / n for n in CONNECT_OLD_NAMES["skills"]]
+    return any(p.exists() for p in old)

@@ -5,7 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from dark_factory.catalog.roles import Catalog
-from dark_factory.domain.models import Agent, Provider, Request
+from dark_factory.domain.models import Agent, Priority, Provider, Request
 from dark_factory.store.factory_store import FactoryStore, now
 
 
@@ -83,6 +83,8 @@ class AdminService:
     def submit_request(
         self, title: str, text: str, source: str, priority: str = "normal", issue: str | None = None
     ) -> Request:
+        if priority not in set(Priority):
+            raise ValueError(f"unknown priority {priority!r}: use {', '.join(Priority)}")
         request = self.store.submit_request(
             Request(
                 file="",
