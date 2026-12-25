@@ -653,7 +653,7 @@ def check_providers(
 
 @app.command()
 def doctor(factory: FactoryOption = None) -> None:
-    """Checks dependencies (git, claude, cursor, gh, az) and the health of the factories."""
+    """Checks dependencies (git, claude, cursor, opencode, gh, az) and the health of the factories."""
     ok = True
     for name, args, required in (
         ("git", ["git", "--version"], True),
