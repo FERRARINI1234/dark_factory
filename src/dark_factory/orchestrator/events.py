@@ -8,35 +8,35 @@ from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
-class Evento:
-    tipo: str
-    dados: dict[str, Any]
-    em: datetime = field(default_factory=lambda: datetime.now().astimezone())
+class Event:
+    kind: str
+    data: dict[str, Any]
+    at: datetime = field(default_factory=lambda: datetime.now().astimezone())
 
 
 class EventBus:
-    """Barramento em processo: publicar é síncrono; cada assinante recebe numa fila própria."""
+    """In-process bus: publishing is synchronous; each subscriber gets its own queue."""
 
     def __init__(self) -> None:
-        self._assinantes: set[asyncio.Queue[Evento]] = set()
-        self._ouvintes: list[Callable[[Evento], None]] = []
+        self._subscribers: set[asyncio.Queue[Event]] = set()
+        self._listeners: list[Callable[[Event], None]] = []
 
-    def ouvir(self, ouvinte: Callable[[Evento], None]) -> None:
-        """Ouvinte síncrono, chamado na hora da publicação (para gravar, não para trabalho demorado)."""
-        self._ouvintes.append(ouvinte)
+    def listen(self, listener: Callable[[Event], None]) -> None:
+        """Synchronous listener, called at publish time (for recording, not for slow work)."""
+        self._listeners.append(listener)
 
-    def publicar(self, tipo: str, **dados: Any) -> None:
-        evento = Evento(tipo, dados)
-        for ouvinte in self._ouvintes:
-            ouvinte(evento)
-        for fila in self._assinantes:
-            fila.put_nowait(evento)
+    def publish(self, kind: str, **data: Any) -> None:
+        event = Event(kind, data)
+        for listener in self._listeners:
+            listener(event)
+        for queue in self._subscribers:
+            queue.put_nowait(event)
 
-    async def assinar(self) -> AsyncIterator[Evento]:
-        fila: asyncio.Queue[Evento] = asyncio.Queue()
-        self._assinantes.add(fila)
+    async def subscribe(self) -> AsyncIterator[Event]:
+        queue: asyncio.Queue[Event] = asyncio.Queue()
+        self._subscribers.add(queue)
         try:
             while True:
-                yield await fila.get()
+                yield await queue.get()
         finally:
-            self._assinantes.discard(fila)
+            self._subscribers.discard(queue)

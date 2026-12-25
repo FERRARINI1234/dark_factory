@@ -1,41 +1,41 @@
-"""FakeAdapter: o dublê de provedor que roda um roteiro em vez de um LLM."""
+"""FakeAdapter: the provider double that runs a script instead of an LLM."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from dark_factory.providers.base import AdapterEvent, SessaoSpec
+from dark_factory.providers.base import AdapterEvent, SessionSpec
 from dark_factory.providers.fake import FakeAdapter
-from tests.support.sessao import sessao_spec
+from tests.support.session import session_spec
 
 
-async def test_cada_mensagem_roda_o_roteiro_e_publica_os_eventos_do_turno(tmp_path: Path) -> None:
-    async def roteiro(spec: SessaoSpec, msg: str) -> list[AdapterEvent]:
-        return [AdapterEvent("texto", {"texto": f"eco: {msg}"})]
+async def test_each_message_runs_the_script_and_publishes_the_turn_events(tmp_path: Path) -> None:
+    async def script(spec: SessionSpec, msg: str) -> list[AdapterEvent]:
+        return [AdapterEvent("text", {"text": f"echo: {msg}"})]
 
-    a = FakeAdapter(roteiro)
-    await a.start(sessao_spec(tmp_path), "oi")
-    textos = []
-    async for ev in a.eventos():
-        if ev.tipo == "texto":
-            textos.append(ev.dados["texto"])
-        if ev.tipo == "fim_turno":
+    a = FakeAdapter(script)
+    await a.start(session_spec(tmp_path), "hi")
+    texts = []
+    async for ev in a.events():
+        if ev.kind == "text":
+            texts.append(ev.data["text"])
+        if ev.kind == "turn_end":
             break
     await a.stop()
-    assert textos == ["eco: oi"]
+    assert texts == ["echo: hi"]
 
 
-async def test_excecao_no_roteiro_vira_evento_de_erro_com_o_repr(tmp_path: Path) -> None:
-    async def roteiro(spec: SessaoSpec, msg: str) -> list[AdapterEvent]:
-        raise RuntimeError("roteiro quebrado")
+async def test_exception_in_the_script_becomes_an_error_event_with_its_repr(tmp_path: Path) -> None:
+    async def script(spec: SessionSpec, msg: str) -> list[AdapterEvent]:
+        raise RuntimeError("broken script")
 
-    a = FakeAdapter(roteiro)
-    await a.start(sessao_spec(tmp_path), "oi")
-    erros = []
-    async for ev in a.eventos():
-        if ev.tipo == "erro":
-            erros.append(ev.dados["stderr"])
-        if ev.tipo == "fim_turno":
+    a = FakeAdapter(script)
+    await a.start(session_spec(tmp_path), "hi")
+    errors = []
+    async for ev in a.events():
+        if ev.kind == "error":
+            errors.append(ev.data["stderr"])
+        if ev.kind == "turn_end":
             break
     await a.stop()
-    assert erros == ["RuntimeError('roteiro quebrado')"]
+    assert errors == ["RuntimeError('broken script')"]

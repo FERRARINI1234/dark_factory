@@ -1,7 +1,7 @@
 [project]
 name = "dark-factory"
 version = "0.6.0"
-description = "Fábrica local de agentes de IA hierárquicos (Claude Code e Cursor) com estado em arquivos"
+description = "Local factory of hierarchical AI agents (Claude Code and Cursor) with file-based state"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -61,13 +61,13 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/", "integracoes/", "tests/", "docs/", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock"]
+include = ["src/", "integrations/", "tests/", "docs/", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/dark_factory"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"integracoes" = "dark_factory/integracoes"
+"integrations" = "dark_factory/integrations"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -75,9 +75,9 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = [
-    "unit: uma peça por vez, sem rede nem orquestrador (aplicado a tests/unit)",
-    "integration: peças reais juntas com o LLM trocado pelo FakeAdapter (aplicado a tests/integration)",
-    "e2e: o ciclo inteiro, da demanda ao merge (aplicado a tests/e2e)",
+    "unit: one piece at a time, no network or orchestrator (applied to tests/unit)",
+    "integration: real pieces together with the LLM replaced by the FakeAdapter (applied to tests/integration)",
+    "e2e: the whole cycle, from request to merge (applied to tests/e2e)",
     "posix: usa sinais e grupos de processo POSIX; pulado fora de sistemas POSIX",
 ]
 

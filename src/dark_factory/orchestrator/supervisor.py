@@ -9,422 +9,420 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from dark_factory.catalog.agents import Catalogo
-from dark_factory.domain.models import Mensagem, Persona, TipoMensagem, nome_do_worktree
+from dark_factory.catalog.roles import Catalog
+from dark_factory.domain.models import Agent, Message, MessageKind, worktree_name
 from dark_factory.mcp_server.server import Tokens
-from dark_factory.orchestrator.context_guard import RETOMADA, GuardaContexto
-from dark_factory.orchestrator.events import EventBus, Evento
-from dark_factory.orchestrator.retry import PoliticaDeRetry
-from dark_factory.orchestrator.session_state import EstadoSessoes
-from dark_factory.prompting.compose import ContextoSessao, compor_contexto
-from dark_factory.providers.base import AdapterEvent, ProviderAdapter, SessaoSpec
-from dark_factory.providers.isolamento import Nivel, fronteira, nivel_efetivo, temporario_de
+from dark_factory.orchestrator.context_guard import RESUMED, ContextGuard
+from dark_factory.orchestrator.events import Event, EventBus
+from dark_factory.orchestrator.retry import RetryPolicy
+from dark_factory.orchestrator.session_state import SessionStates
+from dark_factory.prompting.compose import SessionContext, compose_context
+from dark_factory.providers.base import AdapterEvent, ProviderAdapter, SessionSpec
+from dark_factory.providers.isolation import IsolationLevel, boundary, effective_level, temp_of
 from dark_factory.store import jsonl_io
 from dark_factory.store.factory_store import FactoryStore
 from dark_factory.telemetry import pricing
-from dark_factory.telemetry.index import Telemetria
+from dark_factory.telemetry.index import Telemetry
 
-REMETENTE = "dark_factory"
-AVISO_QUEDA = "[dark_factory] Sua sessão caiu e foi retomada. Continue de onde parou."
-AVISO_DESTRAVADA = "[dark_factory] O dono da fábrica destravou você. Continue de onde parou."
-PEDIDO_STATUS = (
-    "[dark_factory] Seu turno passou do tempo limite. Pare o que estiver fazendo e responda em uma frase: "
-    "em que ponto está e o que falta."
+SENDER = "dark_factory"
+CRASH_NOTICE = "[dark_factory] Your session crashed and was resumed. Pick up where you left off."
+UNSTUCK_NOTICE = "[dark_factory] The factory owner unstuck you. Pick up where you left off."
+STATUS_REQUEST = (
+    "[dark_factory] Your turn has run past the time limit. Stop what you are doing and answer in one sentence: "
+    "where you are and what is left."
 )
 
 
-class Fase(Enum):
+class Phase(Enum):
     NORMAL = "normal"
-    PEDIU_HANDOFF = "pediu_handoff"
+    ASKED_HANDOFF = "asked_handoff"
 
 
 @dataclass
-class Sessao:
-    persona: Persona
-    adaptador: ProviderAdapter
-    ocupada: bool = False
-    fase: Fase = Fase.NORMAL
-    contexto: int = 0
-    turnos: int = 0
-    renovada: bool = False
-    turno_in: int = 0
-    turno_out: int = 0
-    turno_cache: int = 0
-    turno_desde: datetime | None = None
-    alertada_em: datetime | None = None
-    consumidor: asyncio.Task[None] | None = field(default=None, repr=False)
+class Session:
+    agent: Agent
+    adapter: ProviderAdapter
+    busy: bool = False
+    phase: Phase = Phase.NORMAL
+    context: int = 0
+    turns: int = 0
+    renewed: bool = False
+    turn_in: int = 0
+    turn_out: int = 0
+    turn_cache: int = 0
+    turn_since: datetime | None = None
+    alerted_at: datetime | None = None
+    consumer: asyncio.Task[None] | None = field(default=None, repr=False)
 
 
-class SupervisorSessoes:
-    """Ciclo de vida da sessão de cada persona: inicia, entrega turnos, interrompe, renova e encerra.
-    Converte os eventos do provedor em telemetria e eventos da UI."""
+class SessionSupervisor:
+    """Lifecycle of each agent's session: start, deliver turns, interrupt, renew and close.
+    Turns provider events into telemetry and UI events."""
 
     def __init__(
         self,
         store: FactoryStore,
-        criar_adaptador: Callable[[Persona], ProviderAdapter],
+        create_adapter: Callable[[Agent], ProviderAdapter],
         tokens: Tokens,
         url_mcp: str,
-        telemetria: Telemetria,
-        eventos: EventBus,
-        ao_ficar_ociosa: Callable[[str], None],
-        avisar: Callable[[Mensagem], None] | None = None,
-        pausada: Callable[[], bool] = lambda: False,
-        rotulo_ocioso: Callable[[str], str] = lambda _uuid: "ociosa",
+        telemetry: Telemetry,
+        events: EventBus,
+        on_idle: Callable[[str], None],
+        notify: Callable[[Message], None] | None = None,
+        paused: Callable[[], bool] = lambda: False,
+        idle_label: Callable[[str], str] = lambda _uuid: "idle",
     ) -> None:
         self.store = store
-        self.criar_adaptador = criar_adaptador
+        self.create_adapter = create_adapter
         self.tokens = tokens
         self.url_mcp = url_mcp.rstrip("/")
-        self.telemetria = telemetria
-        self.eventos = eventos
-        self.ao_ficar_ociosa = ao_ficar_ociosa
-        self.avisar = avisar
-        self.pausada = pausada
-        self.rotulo_ocioso = rotulo_ocioso
-        self.tarefa_corrente: dict[str, tuple[str, str]] = {}
-        """Persona → (spec, tarefa) iniciada por último: vai nos spans, para as métricas por tarefa."""
-        """Estado de quem acabou o turno: `ociosa` (tem tarefa) ou `aguardando_ordens` (sem tarefa)."""
-        self.sessoes: dict[str, Sessao] = {}
-        self.estados = EstadoSessoes(store.runtime)
-        self._retomadas: set[asyncio.Task[None]] = set()
-        self.retomadas_pendentes: set[str] = set()
-        """Personas com retomada agendada (call_later) que ainda não disparou."""
-        self._reabrir: set[str] = set()
-        for uuid in self.estados.travadas():
-            self.telemetria.personas[uuid].status = "travada"
+        self.telemetry = telemetry
+        self.events = events
+        self.on_idle = on_idle
+        self.notify = notify
+        self.paused = paused
+        self.idle_label = idle_label
+        self.current_task: dict[str, tuple[str, str]] = {}
+        """Agent → (spec, task) it started last: goes into the spans, for per-task metrics."""
+        self.sessions: dict[str, Session] = {}
+        self.states = SessionStates(store.runtime)
+        self._resumed: set[asyncio.Task[None]] = set()
+        self.pending_resumes: set[str] = set()
+        """Agents with a scheduled resume (call_later) that has not fired yet."""
+        self._reopen: set[str] = set()
+        for uuid in self.states.stuck_items():
+            self.telemetry.agents[uuid].status = "stuck"
 
-    def travada(self, uuid: str) -> bool:
-        return self.estados.ler(uuid).travada
+    def stuck(self, uuid: str) -> bool:
+        return self.states.read(uuid).stuck
 
-    def marcar_para_retomar(self, uuid: str) -> None:
-        """A próxima sessão desta persona retoma a anterior (sessao_id) em vez de começar do zero."""
-        if self.estados.ler(uuid).sessao_id:
-            self._reabrir.add(uuid)
+    def mark_for_resume(self, uuid: str) -> None:
+        """The next session of this agent resumes the previous one (session_id) instead of starting from scratch."""
+        if self.states.read(uuid).session_id:
+            self._reopen.add(uuid)
 
-    def ocupada(self, uuid: str) -> bool:
-        s = self.sessoes.get(uuid)
-        return bool(s and s.ocupada)
+    def busy(self, uuid: str) -> bool:
+        s = self.sessions.get(uuid)
+        return bool(s and s.busy)
 
     @property
-    def quantidade_ocupadas(self) -> int:
-        return sum(1 for s in self.sessoes.values() if s.ocupada)
+    def busy_count(self) -> int:
+        return sum(1 for s in self.sessions.values() if s.busy)
 
-    def _guarda(self) -> GuardaContexto:
-        return GuardaContexto(self.store.carregar_fabrica().compactacao_pct)
+    def _guard(self) -> ContextGuard:
+        return ContextGuard(self.store.load_factory().compaction_pct)
 
-    def _especificacao(self, persona: Persona, handoff: str | None, retomar_id: str | None) -> SessaoSpec:
-        fabrica = self.store.carregar_fabrica()
-        dir_sessao = self.store.runtime / "sessoes" / persona.uuid
-        dir_sessao.mkdir(parents=True, exist_ok=True)
-        contexto = compor_contexto(
-            ContextoSessao(
-                persona=persona,
-                agente=Catalogo(fabrica).resolver(persona.agente_base),
-                memoria=self.store.ler_memoria(persona.uuid),
-                chefe=self.store.obter_persona(persona.superior) if persona.superior else None,
-                subordinados=tuple(p for p in self.store.listar_personas() if p.superior == persona.uuid and p.ativo),
+    def _specification(self, agent: Agent, handoff: str | None, resume_id: str | None) -> SessionSpec:
+        factory = self.store.load_factory()
+        session_dir = self.store.runtime / "sessions" / agent.uuid
+        session_dir.mkdir(parents=True, exist_ok=True)
+        context = compose_context(
+            SessionContext(
+                agent=agent,
+                role=Catalog(factory).resolver(agent.role),
+                memory=self.store.read_memory(agent.uuid),
+                manager=self.store.get_agent(agent.manager) if agent.manager else None,
+                reports=tuple(p for p in self.store.list_agents() if p.manager == agent.uuid and p.active),
                 handoff=handoff,
-                mapa=self.store.ler_mapa(),
+                map_data=self.store.read_map(),
             )
         )
-        arq_contexto = dir_sessao / "contexto.md"
-        arq_contexto.write_text(contexto, encoding="utf-8")
-        cwd = self.store.raiz / "worktrees" / nome_do_worktree(persona)
+        context_file = session_dir / "context.md"
+        context_file.write_text(context, encoding="utf-8")
+        cwd = self.store.root / "worktrees" / worktree_name(agent)
         cwd.mkdir(parents=True, exist_ok=True)
-        temporario = temporario_de(persona.uuid)
-        commitada = self.store.carregar_fabrica_commitada()
-        limites = fronteira(
-            nivel_efetivo(Nivel(commitada.isolamento), persona.provedor.value),
-            self.store.raiz,
+        temp = temp_of(agent.uuid)
+        committed = self.store.load_committed_factory()
+        limits = boundary(
+            effective_level(IsolationLevel(committed.isolation), agent.provider.value),
+            self.store.root,
             cwd,
-            temporario,
-            commitada.sandbox.leitura_negada,
+            temp,
+            committed.sandbox.deny_read,
         )
-        token = self.tokens.emitir(persona.uuid)
-        servidores: dict[str, dict[str, Any]] = {
-            nome: fabrica.mcps_disponiveis[nome] for nome in persona.mcps if nome in fabrica.mcps_disponiveis
+        token = self.tokens.emit(agent.uuid)
+        servers: dict[str, dict[str, Any]] = {
+            name: factory.available_mcps[name] for name in agent.mcps if name in factory.available_mcps
         }
-        servidores["dark-factory"] = {"type": "http", "url": f"{self.url_mcp}/{token}"}
-        return SessaoSpec(
-            persona.uuid,
+        servers["dark-factory"] = {"type": "http", "url": f"{self.url_mcp}/{token}"}
+        return SessionSpec(
+            agent.uuid,
             cwd,
-            persona.modelo,
-            arq_contexto,
-            dir_sessao,
-            servidores,
-            retomar_id,
-            commitada.sandbox.negar,
-            limites,
+            agent.model,
+            context_file,
+            session_dir,
+            servers,
+            resume_id,
+            committed.sandbox.deny,
+            limits,
         )
 
-    async def _iniciar(
-        self, persona: Persona, mensagem: str, handoff: str | None = None, retomar_id: str | None = None
-    ) -> Sessao:
-        adaptador = self.criar_adaptador(persona)
-        sessao = Sessao(persona, adaptador, renovada=handoff is not None)
-        self.sessoes[persona.uuid] = sessao
-        sessao.consumidor = asyncio.create_task(self._consumir(sessao))
-        self._marcar_ocupada(sessao)
-        await adaptador.start(self._especificacao(persona, handoff, retomar_id), mensagem)
-        return sessao
+    async def _start(
+        self, agent: Agent, message: str, handoff: str | None = None, resume_id: str | None = None
+    ) -> Session:
+        adapter = self.create_adapter(agent)
+        session = Session(agent, adapter, renewed=handoff is not None)
+        self.sessions[agent.uuid] = session
+        session.consumer = asyncio.create_task(self._consume(session))
+        self._mark_busy(session)
+        await adapter.start(self._specification(agent, handoff, resume_id), message)
+        return session
 
-    def _marcar_ocupada(self, sessao: Sessao) -> None:
-        sessao.ocupada = True
-        sessao.turno_desde = datetime.now().astimezone()
-        estado = self.telemetria.personas[sessao.persona.uuid]
-        estado.status, estado.turno_desde = "trabalhando", sessao.turno_desde
-        self.eventos.publicar("persona", persona=sessao.persona.uuid, status="trabalhando")
+    def _mark_busy(self, session: Session) -> None:
+        session.busy = True
+        session.turn_since = datetime.now().astimezone()
+        state = self.telemetry.agents[session.agent.uuid]
+        state.status, state.turn_since = "working", session.turn_since
+        self.events.publish("agent", agent=session.agent.uuid, status="working")
 
-    def _conversa(self, uuid: str, papel: str, texto: str) -> None:
-        jsonl_io.acrescentar(
-            self.store.runtime / "sessoes" / uuid / "conversa.jsonl",
-            {"papel": papel, "texto": texto, "em": datetime.now().astimezone().isoformat()},
+    def _conversation(self, uuid: str, role: str, text: str) -> None:
+        jsonl_io.append(
+            self.store.runtime / "sessions" / uuid / "conversation.jsonl",
+            {"role": role, "text": text, "at": datetime.now().astimezone().isoformat()},
         )
 
-    def conversa(self, uuid: str) -> list[dict[str, str]]:
-        return list(jsonl_io.ler(self.store.runtime / "sessoes" / uuid / "conversa.jsonl"))
+    def conversation(self, uuid: str) -> list[dict[str, str]]:
+        return list(jsonl_io.read(self.store.runtime / "sessions" / uuid / "conversation.jsonl"))
 
-    async def enviar(self, uuid: str, texto: str, urgente: bool = False) -> None:
-        self._conversa(uuid, "entrada", texto)
-        self.estados.atualizar(uuid, ultima_entrada=texto, em_turno=True)
-        sessao = self.sessoes.get(uuid)
-        if sessao is None:
-            retomar_id = self.estados.ler(uuid).sessao_id if uuid in self._reabrir else None
-            self._reabrir.discard(uuid)
-            await self._iniciar(self.store.obter_persona(uuid), texto, retomar_id=retomar_id)
+    async def send(self, uuid: str, text: str, urgent: bool = False) -> None:
+        self._conversation(uuid, "entry", text)
+        self.states.update(uuid, last_entry=text, in_turn=True)
+        session = self.sessions.get(uuid)
+        if session is None:
+            resume_id = self.states.read(uuid).session_id if uuid in self._reopen else None
+            self._reopen.discard(uuid)
+            await self._start(self.store.get_agent(uuid), text, resume_id=resume_id)
             return
-        if sessao.ocupada and urgente:
-            await sessao.adaptador.interrupt(texto)
+        if session.busy and urgent:
+            await session.adapter.interrupt(text)
             return
-        self._marcar_ocupada(sessao)
-        await sessao.adaptador.send(texto)
+        self._mark_busy(session)
+        await session.adapter.send(text)
 
-    async def _consumir(self, sessao: Sessao) -> None:
-        async for ev in sessao.adaptador.eventos():
-            await self._tratar(sessao, ev)
+    async def _consume(self, session: Session) -> None:
+        async for ev in session.adapter.events():
+            await self._handle(session, ev)
 
-    async def _tratar(self, sessao: Sessao, ev: AdapterEvent) -> None:
-        uuid = sessao.persona.uuid
-        estado = self.telemetria.personas[uuid]
-        if ev.tipo == "sessao":
-            estado.sessao_id = ev.dados.get("sessao_id")
-            if estado.sessao_id:
-                self.estados.atualizar(uuid, sessao_id=estado.sessao_id)
-        elif ev.tipo == "uso":
-            sessao.turno_in += ev.tokens_in
-            sessao.turno_out += ev.tokens_out
-            sessao.turno_cache = max(sessao.turno_cache, ev.tokens_cache)
-            if ev.contexto is not None:
-                sessao.contexto = estado.contexto = ev.contexto
-        elif ev.tipo in ("texto", "ferramenta", "erro"):
-            if ev.tipo == "texto":
-                self._conversa(uuid, "persona", str(ev.dados.get("texto", "")))
-            elif ev.tipo == "ferramenta":
-                self._conversa(uuid, "ferramenta", str(ev.dados.get("nome", "")))
-            self.eventos.publicar("trace", persona=uuid, evento=ev.tipo, dados=ev.dados)
-        elif ev.tipo == "fim_turno":
-            await self._fim_de_turno(sessao, ev)
-        elif ev.tipo == "encerrada":
-            if self.sessoes.get(uuid) is sessao:
-                self.sessoes.pop(uuid)
-            self.tokens.revogar_da_persona(uuid)
-            if ev.dados.get("inesperada"):
-                self._agendar_retomada(uuid, ev.dados.get("codigo"))
+    async def _handle(self, session: Session, ev: AdapterEvent) -> None:
+        uuid = session.agent.uuid
+        state = self.telemetry.agents[uuid]
+        if ev.kind == "session":
+            state.session_id = ev.data.get("session_id")
+            if state.session_id:
+                self.states.update(uuid, session_id=state.session_id)
+        elif ev.kind == "usage":
+            session.turn_in += ev.tokens_in
+            session.turn_out += ev.tokens_out
+            session.turn_cache = max(session.turn_cache, ev.tokens_cache)
+            if ev.context is not None:
+                session.context = state.context = ev.context
+        elif ev.kind in ("text", "tool", "error"):
+            if ev.kind == "text":
+                self._conversation(uuid, "agent", str(ev.data.get("text", "")))
+            elif ev.kind == "tool":
+                self._conversation(uuid, "tool", str(ev.data.get("name", "")))
+            self.events.publish("trace", agent=uuid, event=ev.kind, data=ev.data)
+        elif ev.kind == "turn_end":
+            await self._turn_end(session, ev)
+        elif ev.kind == "closed":
+            if self.sessions.get(uuid) is session:
+                self.sessions.pop(uuid)
+            self.tokens.revoke_from_agent(uuid)
+            if ev.data.get("unexpected"):
+                self._schedule_resume(uuid, ev.data.get("code"))
             else:
-                estado.status = self.rotulo_ocioso(uuid)
-                self.eventos.publicar("persona", persona=uuid, status="encerrada")
+                state.status = self.idle_label(uuid)
+                self.events.publish("agent", agent=uuid, status="closed")
 
-    # ---------- queda do provedor, travamento e retomada ----------
-    def _agendar_retomada(self, uuid: str, codigo: object) -> None:
-        tentativa = self.estados.ler(uuid).tentativas + 1
-        atraso = PoliticaDeRetry(self.store.carregar_fabrica().retries_provedor).proximo(tentativa)
-        if atraso is None:
-            self._marcar_travada(uuid, f"o provedor caiu {tentativa - 1} vezes seguidas (último código {codigo})")
+    # ---------- provider crash, stuck agent and resume ----------
+    def _schedule_resume(self, uuid: str, code: object) -> None:
+        attempt = self.states.read(uuid).attempts + 1
+        delay = RetryPolicy(self.store.load_factory().provider_retries).next_one(attempt)
+        if delay is None:
+            self._mark_stuck(uuid, f"the provider crashed {attempt - 1} times in a row (last code {code})")
             return
-        self.estados.atualizar(uuid, tentativas=tentativa)
-        self.telemetria.personas[uuid].status = "retomando"
-        self.eventos.publicar("persona", persona=uuid, status="retomando", tentativa=tentativa, atraso_s=atraso)
-        self.retomadas_pendentes.add(uuid)
-        asyncio.get_running_loop().call_later(atraso, self._disparar_retomada, uuid)
+        self.states.update(uuid, attempts=attempt)
+        self.telemetry.agents[uuid].status = "resuming"
+        self.events.publish("agent", agent=uuid, status="resuming", attempt=attempt, delay_s=delay)
+        self.pending_resumes.add(uuid)
+        asyncio.get_running_loop().call_later(delay, self._fire_resume, uuid)
 
-    def _disparar_retomada(self, uuid: str) -> None:
-        self.retomadas_pendentes.discard(uuid)
-        tarefa = asyncio.get_running_loop().create_task(self._retomar(uuid, AVISO_QUEDA))
-        self._retomadas.add(tarefa)
-        tarefa.add_done_callback(self._retomadas.discard)
+    def _fire_resume(self, uuid: str) -> None:
+        self.pending_resumes.discard(uuid)
+        task = asyncio.get_running_loop().create_task(self._resume(uuid, CRASH_NOTICE))
+        self._resumed.add(task)
+        task.add_done_callback(self._resumed.discard)
 
-    async def _retomar(self, uuid: str, aviso: str) -> None:
-        if uuid in self.sessoes:
+    async def _resume(self, uuid: str, notice: str) -> None:
+        if uuid in self.sessions:
             return
-        estado = self.estados.ler(uuid)
-        mensagem = (
-            aviso if not estado.ultima_entrada else f"{aviso}\n\nSua última entrada foi:\n\n{estado.ultima_entrada}"
-        )
-        if self.pausada():
-            self._adiar_retomada(uuid, mensagem)
+        state = self.states.read(uuid)
+        message = notice if not state.last_entry else f"{notice}\n\nYour last input was:\n\n{state.last_entry}"
+        if self.paused():
+            self._postpone_resume(uuid, message)
             return
         try:
-            await self._iniciar(self.store.obter_persona(uuid), mensagem, retomar_id=estado.sessao_id)
-        except Exception as exc:  # o provedor nem subiu: conta como mais uma queda
-            self.eventos.publicar("trace", persona=uuid, evento="erro", dados={"stderr": repr(exc)})
-            self.sessoes.pop(uuid, None)
-            self._agendar_retomada(uuid, repr(exc))
+            await self._start(self.store.get_agent(uuid), message, resume_id=state.session_id)
+        except Exception as exc:  # the provider did not even start: counts as one more crash
+            self.events.publish("trace", agent=uuid, event="error", data={"stderr": repr(exc)})
+            self.sessions.pop(uuid, None)
+            self._schedule_resume(uuid, repr(exc))
 
-    def _adiar_retomada(self, uuid: str, mensagem: str) -> None:
-        """Fábrica pausada (ou no teto): não abre sessão, que gastaria. A retomada vira mensagem na caixa da
-        persona, e o agendador a acorda, retomando a mesma sessão, quando a fábrica voltar."""
-        self.marcar_para_retomar(uuid)
-        status = self.telemetria.personas[uuid].status = self.rotulo_ocioso(uuid)
-        self.eventos.publicar("persona", persona=uuid, status=status, retomada="adiada pela pausa")
-        if self.avisar:
-            self.avisar(
-                Mensagem(
+    def _postpone_resume(self, uuid: str, message: str) -> None:
+        """The factory is paused (or at its budget): do not open a session, which would spend money. The resume
+        becomes a message in the agent's inbox, and the scheduler wakes the agent, in the same session, when the
+        factory resumes."""
+        self.mark_for_resume(uuid)
+        status = self.telemetry.agents[uuid].status = self.idle_label(uuid)
+        self.events.publish("agent", agent=uuid, status=status, resumed="postponed by pause")
+        if self.notify:
+            self.notify(
+                Message(
                     id=str(uuid4()),
-                    de=REMETENTE,
-                    para=uuid,
-                    tipo=TipoMensagem.SISTEMA,
-                    texto=mensagem,
-                    criada_em=datetime.now().astimezone(),
+                    sender=SENDER,
+                    recipient=uuid,
+                    kind=MessageKind.SYSTEM,
+                    text=message,
+                    created_at=datetime.now().astimezone(),
                 )
             )
 
-    async def travar(self, uuid: str, motivo: str) -> None:
-        """Encerra a sessão e deixa a persona travada até o dono retomá-la."""
-        await self.encerrar(uuid)
-        self._marcar_travada(uuid, motivo)
+    async def get_stuck(self, uuid: str, reason: str) -> None:
+        """Close the session and leave the agent stuck until the owner resumes it."""
+        await self.close(uuid)
+        self._mark_stuck(uuid, reason)
 
-    def _marcar_travada(self, uuid: str, motivo: str) -> None:
-        self.estados.atualizar(uuid, travada=True, motivo=motivo, tentativas=0)
-        estado = self.telemetria.personas[uuid]
-        estado.status, estado.turno_desde = "travada", None
-        self.eventos.publicar("persona", persona=uuid, status="travada", motivo=motivo)
-        if uuid in self.tarefa_corrente:
-            spec, tarefa = self.tarefa_corrente[uuid]
-            self.eventos.publicar("travamento", spec=spec, tarefa=tarefa, persona=uuid, motivo=motivo)
-        persona = self.store.obter_persona(uuid)
-        if self.avisar and persona.superior:
-            self.avisar(
-                Mensagem(
+    def _mark_stuck(self, uuid: str, reason: str) -> None:
+        self.states.update(uuid, stuck=True, reason=reason, attempts=0)
+        state = self.telemetry.agents[uuid]
+        state.status, state.turn_since = "stuck", None
+        self.events.publish("agent", agent=uuid, status="stuck", reason=reason)
+        if uuid in self.current_task:
+            spec, task = self.current_task[uuid]
+            self.events.publish("stuck", spec=spec, task=task, agent=uuid, reason=reason)
+        agent = self.store.get_agent(uuid)
+        if self.notify and agent.manager:
+            self.notify(
+                Message(
                     id=str(uuid4()),
-                    de=REMETENTE,
-                    para=persona.superior,
-                    tipo=TipoMensagem.SISTEMA,
-                    texto=f"{persona.nome} travou: {motivo}. O dono da fábrica precisa retomá-la; "
-                    "redistribua o trabalho urgente se não puder esperar.",
-                    criada_em=datetime.now().astimezone(),
+                    sender=SENDER,
+                    recipient=agent.manager,
+                    kind=MessageKind.SYSTEM,
+                    text=f"{agent.name} is stuck: {reason}. The factory owner needs to resume them; "
+                    "reassign urgent work if it cannot wait.",
+                    created_at=datetime.now().astimezone(),
                 )
             )
-        self.ao_ficar_ociosa(uuid)
+        self.on_idle(uuid)
 
-    async def retomar_persona(self, uuid: str) -> None:
-        """Destrava a persona e retoma a sessão pelo sessao_id, com a última entrada."""
-        self.estados.atualizar(uuid, travada=False, motivo=None, tentativas=0)
-        status = self.telemetria.personas[uuid].status = self.rotulo_ocioso(uuid)
-        self.eventos.publicar("persona", persona=uuid, status=status)
-        await self.encerrar(uuid)
-        if self.estados.ler(uuid).ultima_entrada:
-            await self._retomar(uuid, AVISO_DESTRAVADA)
+    async def resume_agent(self, uuid: str) -> None:
+        """Unstick the agent and resume its session by session_id, with the last input."""
+        self.states.update(uuid, stuck=False, reason=None, attempts=0)
+        status = self.telemetry.agents[uuid].status = self.idle_label(uuid)
+        self.events.publish("agent", agent=uuid, status=status)
+        await self.close(uuid)
+        if self.states.read(uuid).last_entry:
+            await self._resume(uuid, UNSTUCK_NOTICE)
         else:
-            self.ao_ficar_ociosa(uuid)
+            self.on_idle(uuid)
 
-    def anotar_tarefa(self, evento: Evento) -> None:
-        """Ouvinte do barramento: a tarefa que a persona iniciou passa a ser a corrente dela."""
-        if evento.tipo == "tarefa" and evento.dados.get("acao") == "iniciada" and evento.dados.get("responsavel"):
-            self.tarefa_corrente[evento.dados["responsavel"]] = (evento.dados["spec"], evento.dados["tarefa"])
+    def record_task(self, event: Event) -> None:
+        """Bus listener: the task the agent started becomes its current task."""
+        if event.kind == "task" and event.data.get("action") == "started" and event.data.get("assignee"):
+            self.current_task[event.data["assignee"]] = (event.data["spec"], event.data["task"])
 
-    async def verificar_turnos(self, agora: datetime) -> None:
-        """Watchdog: turno acima do tempo recebe um pedido de status; sem resposta no mesmo tempo, trava."""
-        limite = self.store.carregar_fabrica().timeout_turno_s
-        for uuid, sessao in list(self.sessoes.items()):
-            if not sessao.ocupada or sessao.turno_desde is None:
+    async def check_turns(self, now: datetime) -> None:
+        """Watchdog: a turn over the time limit gets a status request; with no answer in the same time, it is stuck."""
+        limit = self.store.load_factory().turn_timeout_s
+        for uuid, session in list(self.sessions.items()):
+            if not session.busy or session.turn_since is None:
                 continue
-            if sessao.alertada_em is None and (agora - sessao.turno_desde).total_seconds() > limite:
-                sessao.alertada_em = agora
-                self.eventos.publicar("persona", persona=uuid, status="alertada")
-                await sessao.adaptador.interrupt(PEDIDO_STATUS)
-            elif sessao.alertada_em is not None and (agora - sessao.alertada_em).total_seconds() > limite:
-                await self.travar(uuid, f"turno sem resposta por mais de {2 * limite} s")
+            if session.alerted_at is None and (now - session.turn_since).total_seconds() > limit:
+                session.alerted_at = now
+                self.events.publish("agent", agent=uuid, status="alerted")
+                await session.adapter.interrupt(STATUS_REQUEST)
+            elif session.alerted_at is not None and (now - session.alerted_at).total_seconds() > limit:
+                await self.get_stuck(uuid, f"turn without an answer for more than {2 * limit} s")
 
-    async def _fim_de_turno(self, sessao: Sessao, ev: AdapterEvent) -> None:
-        persona = sessao.persona
-        fabrica = self.store.carregar_fabrica()
-        custo = ev.custo_usd
-        if custo is None:
-            custo = pricing.estimar(
-                persona.modelo, sessao.turno_in, sessao.turno_out, sessao.turno_cache, fabrica.precos_usd_por_mtok
+    async def _turn_end(self, session: Session, ev: AdapterEvent) -> None:
+        agent = session.agent
+        factory = self.store.load_factory()
+        cost = ev.cost_usd
+        if cost is None:
+            cost = pricing.estimate(
+                agent.model, session.turn_in, session.turn_out, session.turn_cache, factory.prices_usd_per_mtok
             )
-        duracao = (datetime.now().astimezone() - sessao.turno_desde).total_seconds() if sessao.turno_desde else 0.0
-        self.telemetria.registrar_span(
+        duration = (datetime.now().astimezone() - session.turn_since).total_seconds() if session.turn_since else 0.0
+        self.telemetry.record_span(
             {
-                "persona": persona.uuid,
-                "tipo": "turno",
-                "modelo": persona.modelo,
-                "provedor": persona.provedor.value,
-                **dict(zip(("spec", "tarefa"), self.tarefa_corrente.get(persona.uuid, ()), strict=False)),
-                "tokens_in": sessao.turno_in + sessao.turno_cache,
-                "tokens_out": sessao.turno_out,
-                "custo_usd": custo,
-                "duracao_s": duracao,
-                "contexto": sessao.contexto,
-                "erro": bool(ev.dados.get("erro")),
+                "agent": agent.uuid,
+                "kind": "turn",
+                "model": agent.model,
+                "provider": agent.provider.value,
+                **dict(zip(("spec", "task"), self.current_task.get(agent.uuid, ()), strict=False)),
+                "tokens_in": session.turn_in + session.turn_cache,
+                "tokens_out": session.turn_out,
+                "cost_usd": cost,
+                "duration_s": duration,
+                "context": session.context,
+                "error": bool(ev.data.get("error")),
             }
         )
-        sessao.turno_in = sessao.turno_out = sessao.turno_cache = 0
-        sessao.alertada_em = None
-        self.estados.atualizar(persona.uuid, tentativas=0, em_turno=False)
-        sessao.turnos += 1
-        sessao.ocupada = False
-        estado = self.telemetria.personas[persona.uuid]
-        estado.status, estado.turno_desde = self.rotulo_ocioso(persona.uuid), None
-        self.eventos.publicar("persona", persona=persona.uuid, status=estado.status, custo_usd=estado.custo_usd)
+        session.turn_in = session.turn_out = session.turn_cache = 0
+        session.alerted_at = None
+        self.states.update(agent.uuid, attempts=0, in_turn=False)
+        session.turns += 1
+        session.busy = False
+        state = self.telemetry.agents[agent.uuid]
+        state.status, state.turn_since = self.idle_label(agent.uuid), None
+        self.events.publish("agent", agent=agent.uuid, status=state.status, cost_usd=state.cost_usd)
 
-        guarda = self._guarda()
-        if sessao.fase is Fase.PEDIU_HANDOFF:
-            await self._renovar(sessao)
-        elif self._pode_renovar(sessao) and guarda.precisa_renovar(sessao.contexto, persona.janela_contexto_max):
-            sessao.fase = Fase.PEDIU_HANDOFF
-            self._marcar_ocupada(sessao)
-            pedido = guarda.pedido(sessao.contexto, persona.janela_contexto_max) + self._pedido_de_consolidacao(persona)
-            await sessao.adaptador.send(pedido)
+        guard = self._guard()
+        if session.phase is Phase.ASKED_HANDOFF:
+            await self._renew(session)
+        elif self._can_renew(session) and guard.needs_renewal(session.context, agent.context_window_max):
+            session.phase = Phase.ASKED_HANDOFF
+            self._mark_busy(session)
+            ask = guard.ask(session.context, agent.context_window_max) + self._consolidation_request(agent)
+            await session.adapter.send(ask)
         else:
-            self.ao_ficar_ociosa(persona.uuid)
+            self.on_idle(agent.uuid)
 
-    def _pedido_de_consolidacao(self, persona: Persona) -> str:
-        """Memória acima do limite da fábrica: o handoff vem com o pedido de consolidá-la."""
-        linhas = len(self.store.ler_memoria(persona.uuid).splitlines())
-        limite = self.store.carregar_fabrica().limite_memoria_linhas
-        if linhas <= limite:
+    def _consolidation_request(self, agent: Agent) -> str:
+        """Memory over the factory's limit: the handoff request comes with a request to consolidate it."""
+        lines = len(self.store.read_memory(agent.uuid).splitlines())
+        limit = self.store.load_factory().memory_max_lines
+        if lines <= limit:
             return ""
         return (
-            f"\n\nSua memória tem {linhas} linhas (limite {limite}). Antes do handoff, consolide-a: o que vale para "
-            "toda a equipe vai para o cérebro (cerebro_registrar); depois, reescrever_memoria com a versão enxuta."
+            f"\n\nYour memory has {lines} lines (limit {limit}). Before the handoff, consolidate it: what matters to "
+            "the whole team goes into knowledge (knowledge_save); then call rewrite_memory with the trimmed version."
         )
 
     @staticmethod
-    def _pode_renovar(sessao: Sessao) -> bool:
-        """O 1º turno de uma sessão recém-renovada não pede outro handoff: evita renovação em laço."""
-        return not (sessao.renovada and sessao.turnos == 1)
+    def _can_renew(session: Session) -> bool:
+        """The first turn of a freshly renewed session does not ask for another handoff: avoids a renewal loop."""
+        return not (session.renewed and session.turns == 1)
 
-    async def _renovar(self, sessao: Sessao) -> None:
-        uuid = sessao.persona.uuid
-        arq = self.store.runtime / "sessoes" / uuid / "handoff.md"
-        handoff = arq.read_text(encoding="utf-8") if arq.exists() else "(a sessão anterior não deixou handoff)"
-        await self.encerrar(uuid)
-        self.eventos.publicar("persona", persona=uuid, status="renovada")
-        await self._iniciar(self.store.obter_persona(uuid), RETOMADA, handoff=handoff)
+    async def _renew(self, session: Session) -> None:
+        uuid = session.agent.uuid
+        file = self.store.runtime / "sessions" / uuid / "handoff.md"
+        handoff = file.read_text(encoding="utf-8") if file.exists() else "(the previous session left no handoff)"
+        await self.close(uuid)
+        self.events.publish("agent", agent=uuid, status="renewed")
+        await self._start(self.store.get_agent(uuid), RESUMED, handoff=handoff)
 
-    async def encerrar(self, uuid: str) -> None:
-        sessao = self.sessoes.pop(uuid, None)
-        self.tokens.revogar_da_persona(uuid)
-        if sessao is None:
+    async def close(self, uuid: str) -> None:
+        session = self.sessions.pop(uuid, None)
+        self.tokens.revoke_from_agent(uuid)
+        if session is None:
             return
-        await sessao.adaptador.stop()
-        if sessao.consumidor and sessao.consumidor is not asyncio.current_task():
-            sessao.consumidor.cancel()
+        await session.adapter.stop()
+        if session.consumer and session.consumer is not asyncio.current_task():
+            session.consumer.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                await sessao.consumidor
+                await session.consumer
 
-    async def encerrar_todas(self) -> None:
-        for uuid in list(self.sessoes):
-            await self.encerrar(uuid)
+    async def close_all(self) -> None:
+        for uuid in list(self.sessions):
+            await self.close(uuid)

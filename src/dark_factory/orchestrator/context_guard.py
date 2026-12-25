@@ -2,23 +2,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-PEDIDO_HANDOFF = (
-    "[dark_factory] Sua janela de contexto chegou a {pct}% do limite. Antes de continuar, chame a ferramenta "
-    "registrar_handoff com um resumo para a sua próxima sessão: tarefa atual, o que já fez, o que falta, decisões "
-    "e arquivos relevantes. Registre também aprendizados que valham a pena. Depois disso, pare."
+HANDOFF_REQUEST = (
+    "[dark_factory] Your context window has reached {pct}% of the limit. Before going on, call the save_handoff "
+    "tool with a summary for your next session: current task, what you have done, what is left, decisions and "
+    "relevant files. Also save any learnings worth keeping. Then stop."
 )
-RETOMADA = "[dark_factory] Sessão renovada. Leia a seção Continuação do seu contexto e siga de onde parou."
+RESUMED = (
+    "[dark_factory] Session renewed. Read the Continuation section of your context and pick up where you left off."
+)
 
 
 @dataclass(frozen=True, slots=True)
-class GuardaContexto:
-    limite_pct: int = 80
+class ContextGuard:
+    limit_pct: int = 80
 
-    def percentual(self, contexto: int, janela_max: int) -> int:
-        return round(100 * contexto / janela_max) if janela_max else 0
+    def percent(self, context: int, window_max: int) -> int:
+        return round(100 * context / window_max) if window_max else 0
 
-    def precisa_renovar(self, contexto: int, janela_max: int) -> bool:
-        return self.percentual(contexto, janela_max) >= self.limite_pct
+    def needs_renewal(self, context: int, window_max: int) -> bool:
+        return self.percent(context, window_max) >= self.limit_pct
 
-    def pedido(self, contexto: int, janela_max: int) -> str:
-        return PEDIDO_HANDOFF.format(pct=self.percentual(contexto, janela_max))
+    def ask(self, context: int, window_max: int) -> str:
+        return HANDOFF_REQUEST.format(pct=self.percent(context, window_max))

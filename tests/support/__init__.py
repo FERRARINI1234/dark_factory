@@ -1,4 +1,4 @@
-"""Apoio compartilhado pelos testes: builders, dublês, helpers de git, de orquestração e de servidor.
+"""Shared test support: builders, doubles, and git, orchestration and server helpers.
 
-Nenhum arquivo `test_*.py` importa de outro; o que é comum mora aqui ou em `tests/conftest.py`.
+No `test_*.py` file imports from another; shared code lives here or in `tests/conftest.py`.
 """

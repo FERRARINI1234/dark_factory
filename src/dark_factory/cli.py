@@ -14,606 +14,606 @@ from typing import Annotated, Any
 import httpx
 import typer
 
-from dark_factory.admin.fabricas import caminho_token_admin, criar_fabrica, resolver_fabrica, token_admin
-from dark_factory.admin.service import AdminService, GestaoInvalida
-from dark_factory.catalog.agents import AgenteNaoEncontrado, Catalogo
-from dark_factory.cli_cerebro import cerebro_app
-from dark_factory.domain.models import CatalogoAgentes, Provedor
+from dark_factory.admin.factories import admin_token_path, create_factory, resolve_factory, token_admin
+from dark_factory.admin.service import AdminService, InvalidManagement
+from dark_factory.catalog.roles import Catalog, RoleNotFound
+from dark_factory.cli_knowledge import knowledge_app
+from dark_factory.domain.models import Provider, RoleCatalog
 from dark_factory.git_svc.worktrees import Worktrees
-from dark_factory.providers.base import VARIAVEL_PERSONA
-from dark_factory.providers.isolamento import (
-    IsolamentoIndisponivel,
-    Nivel,
-    exigir,
-    nivel_efetivo,
-    verificar_sandbox_disponivel,
+from dark_factory.providers.base import AGENT_VARIABLE
+from dark_factory.providers.isolation import (
+    IsolationLevel,
+    IsolationUnavailable,
+    check_sandbox_available,
+    effective_level,
+    require,
 )
 from dark_factory.store import registry
-from dark_factory.store.factory_store import FactoryStore, NaoEncontrado, agora
+from dark_factory.store.factory_store import FactoryStore, NotFound, now
 
 app = typer.Typer(
-    help="dark_factory: fábrica de personas de agentes de IA com hierarquia, worktrees e git.", no_args_is_help=True
+    help="dark_factory: a factory of AI coding agents with a hierarchy, worktrees and git.", no_args_is_help=True
 )
-fabrica_app = typer.Typer(help="Criar e listar fábricas.", no_args_is_help=True)
-persona_app = typer.Typer(help="Gerenciar personas.", no_args_is_help=True)
-agente_app = typer.Typer(help="Ver e editar agentes-base.", no_args_is_help=True)
-app.add_typer(fabrica_app, name="factory")
-app.add_typer(persona_app, name="persona")
-app.add_typer(agente_app, name="agente")
-app.add_typer(cerebro_app, name="cerebro")
+factory_app = typer.Typer(help="Create and list factories.", no_args_is_help=True)
+agent_app = typer.Typer(help="Manage agents.", no_args_is_help=True)
+role_app = typer.Typer(help="View and edit roles.", no_args_is_help=True)
+app.add_typer(factory_app, name="factory")
+app.add_typer(agent_app, name="agent")
+app.add_typer(role_app, name="role")
+app.add_typer(knowledge_app, name="knowledge")
 
-OpcFabrica = Annotated[str | None, typer.Option("--fabrica", "-f", help="Nome registrado ou pasta da fábrica.")]
+FactoryOption = Annotated[str | None, typer.Option("--factory", "-f", help="Registered name or folder of the factory.")]
 
 
-def _fabrica(ref: str | None) -> FactoryStore:
+def _factory(ref: str | None) -> FactoryStore:
     try:
-        return resolver_fabrica(ref)
+        return resolve_factory(ref)
     except LookupError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
 
 
-def _persona_uuid(store: FactoryStore, ref: str) -> str:
-    for p in store.listar_personas():
-        if ref.lower() in (p.uuid.lower(), p.nome.lower()):
+def _agent_uuid(store: FactoryStore, ref: str) -> str:
+    for p in store.list_agents():
+        if ref.lower() in (p.uuid.lower(), p.name.lower()):
             return p.uuid
-    typer.secho(f"persona '{ref}' não existe", fg="red", err=True)
+    typer.secho(f"agent '{ref}' does not exist", fg="red", err=True)
     raise typer.Exit(1)
 
 
-def _url_base(porta: int | None) -> str:
-    return f"http://127.0.0.1:{porta or registry.carregar().porta_ui}"
+def _url_base(port: int | None) -> str:
+    return f"http://127.0.0.1:{port or registry.load().ui_port}"
 
 
-# ---------------------------------------------------------------- guarda das personas
-PROIBIDOS_EM_SESSAO = {"serve", "init", "stop", "new"}
+# ---------------------------------------------------------------- agent guard
+FORBIDDEN_IN_SESSION = {"serve", "init", "stop", "new"}
 
 
-def _recusar_dentro_de_persona(ctx: typer.Context) -> None:
-    """Uma persona não sobe, cria nem derruba fábricas: só o dono faz isso."""
-    if os.environ.get(VARIAVEL_PERSONA) and ctx.invoked_subcommand in PROIBIDOS_EM_SESSAO:
-        typer.echo(
-            f"{ctx.command_path} {ctx.invoked_subcommand} não pode rodar dentro da sessão de uma persona.", err=True
-        )
+def _refuse_inside_agent(ctx: typer.Context) -> None:
+    """An agent cannot start, create or stop factories: only the owner does that."""
+    if os.environ.get(AGENT_VARIABLE) and ctx.invoked_subcommand in FORBIDDEN_IN_SESSION:
+        typer.echo(f"{ctx.command_path} {ctx.invoked_subcommand} cannot run inside an agent session.", err=True)
         raise typer.Exit(2)
 
 
 @app.callback()
 def principal(ctx: typer.Context) -> None:
-    """dark_factory: fábrica local de agentes de IA."""
-    _recusar_dentro_de_persona(ctx)
+    """dark_factory: a local factory of AI coding agents."""
+    _refuse_inside_agent(ctx)
 
 
-@fabrica_app.callback()
-def fabricas(ctx: typer.Context) -> None:
-    """Criar e listar fábricas."""
-    _recusar_dentro_de_persona(ctx)
+@factory_app.callback()
+def factories(ctx: typer.Context) -> None:
+    """Create and list factories."""
+    _refuse_inside_agent(ctx)
 
 
-# ---------------------------------------------------------------- instalação
+# ---------------------------------------------------------------- setup
 @app.command()
 def init() -> None:
-    """Prepara DARK_FACTORY_HOME (registro de fábricas e token do MCP de administração)."""
+    """Prepares DARK_FACTORY_HOME (factory registry and admin MCP token)."""
     home = registry.home()
     home.mkdir(parents=True, exist_ok=True)
     if not (home / "FACTORIES.md").exists():
-        registry.salvar(registry.Registro())
+        registry.save(registry.Registry())
     token_admin()
-    typer.echo(f"Pronto: {home}\nPróximo passo: dark-factory factory new <pasta> --nome <nome> --repo <url-ou-caminho>")
+    typer.echo(f"Ready: {home}\nNext step: dark-factory factory new <folder> --name <name> --repo <url-or-path>")
 
 
-@fabrica_app.command("new")
-def fabrica_nova(
-    pasta: Path,
-    nome: Annotated[str, typer.Option(help="Nome da fábrica.")],
-    repo: Annotated[str, typer.Option(help="URL ou caminho do repositório alvo.")],
-    branch: Annotated[str, typer.Option(help="Branch base do alvo.")] = "main",
-    catalogo: Annotated[
-        list[str] | None, typer.Option(help="provedor:pasta de agentes, ex.: claude:~/.claude/agents")
+@factory_app.command("new")
+def factory_new(
+    folder: Path,
+    name: Annotated[str, typer.Option(help="Factory name.")],
+    repo: Annotated[str, typer.Option(help="URL or path of the target repository.")],
+    branch: Annotated[str, typer.Option(help="Base branch of the target.")] = "main",
+    catalog: Annotated[
+        list[str] | None, typer.Option(help="provider:folder of roles, e.g. claude:~/.claude/agents")
     ] = None,
-    teto: Annotated[float | None, typer.Option(help="Teto de gasto em US$ (pausa ao atingir).")] = None,
-    gate: Annotated[
+    budget: Annotated[float | None, typer.Option(help="Budget in US$ (the factory pauses when it is reached).")] = None,
+    checks: Annotated[
         str | None,
-        typer.Option(help='Comando que precisa passar antes de integrar e mergear, ex.: "uv run pytest -q".'),
+        typer.Option(help='Command that must pass before integrating and merging, e.g. "uv run pytest -q".'),
     ] = None,
-    modelo: Annotated[
+    team: Annotated[
         str | None,
-        typer.Option(help="Modelo de equipe: feature, bugfix ou refatoracao (dark-factory factory modelos)."),
+        typer.Option(help="Team template: feature, bugfix or refactor (see dark-factory factory teams)."),
     ] = None,
 ) -> None:
-    """Cria uma fábrica: pasta com git próprio, clone do alvo, Supervisor e Revisor de PR."""
-    catalogos = []
-    for item in catalogo or []:
-        provedor, _, caminho = item.partition(":")
-        catalogos.append(CatalogoAgentes(Provedor(provedor), caminho))
+    """Creates a factory: a folder with its own git, a clone of the target, a Supervisor and a Reviewer."""
+    catalogs = []
+    for item in catalog or []:
+        provider, _, path = item.partition(":")
+        catalogs.append(RoleCatalog(Provider(provider), path))
     try:
-        store = asyncio.run(criar_fabrica(pasta, nome, repo, branch, tuple(catalogos), teto, gate, modelo))
-    except (FileExistsError, OSError, RuntimeError, ValueError, GestaoInvalida) as exc:
+        store = asyncio.run(create_factory(folder, name, repo, branch, tuple(catalogs), budget, checks, team))
+    except (FileExistsError, OSError, RuntimeError, ValueError, InvalidManagement) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"Fábrica '{nome}' criada em {store.raiz}\nInicie com: dark-factory serve --fabrica {store.raiz}")
+    typer.echo(f"Factory '{name}' created in {store.root}\nStart it with: dark-factory serve --factory {store.root}")
 
 
 @app.command()
 def quickstart(
-    repo: Annotated[str | None, typer.Option(help="URL ou caminho do repositório alvo.")] = None,
-    nome: Annotated[str | None, typer.Option(help="Nome da fábrica.")] = None,
-    pasta: Annotated[Path | None, typer.Option(help="Onde criar a fábrica.")] = None,
-    modelo: Annotated[str | None, typer.Option(help="Modelo de equipe: feature, bugfix ou refatoracao.")] = None,
-    gate: Annotated[str | None, typer.Option(help="Comando de testes que precisa passar.")] = None,
-    teto: Annotated[float | None, typer.Option(help="Teto de gasto em US$.")] = None,
-    isolamento: Annotated[str | None, typer.Option(help="nenhum, regras ou sandbox.")] = None,
-    conectar_a: Annotated[
-        str | None, typer.Option("--conectar", help="claude, cursor ou nenhum: onde instalar skills e o MCP.")
+    repo: Annotated[str | None, typer.Option(help="URL or path of the target repository.")] = None,
+    name: Annotated[str | None, typer.Option(help="Factory name.")] = None,
+    folder: Annotated[Path | None, typer.Option(help="Where to create the factory.")] = None,
+    team: Annotated[str | None, typer.Option(help="Team template: feature, bugfix or refactor.")] = None,
+    checks: Annotated[str | None, typer.Option(help="Test command that must pass.")] = None,
+    budget: Annotated[float | None, typer.Option(help="Budget in US$.")] = None,
+    isolation: Annotated[str | None, typer.Option(help="none, rules or sandbox.")] = None,
+    connect_to: Annotated[
+        str | None, typer.Option("--connect", help="claude, cursor or none: where to install the skills and the MCP.")
     ] = None,
-    demanda_exemplo: Annotated[
-        bool | None, typer.Option("--demanda-exemplo/--sem-demanda-exemplo", help="Registra uma demanda de exemplo.")
+    sample_request: Annotated[
+        bool | None, typer.Option("--sample-request/--no-sample-request", help="Submits a sample request.")
     ] = None,
-    sim: Annotated[bool, typer.Option("--sim", help="Aceita o padrão de tudo o que não veio por opção.")] = False,
-    detectar: Annotated[bool, typer.Option("--detectar", help="Só mostra o que foi detectado; não cria nada.")] = False,
-    como_json: Annotated[bool, typer.Option("--json", help="Com --detectar, a saída em JSON.")] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Accepts the default for everything not given as an option.")
+    ] = False,
+    detect: Annotated[bool, typer.Option("--detect", help="Only shows what was detected; creates nothing.")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="With --detect, prints JSON.")] = False,
 ) -> None:
-    """Primeira execução guiada: pergunta o mínimo, detecta o gate e cria a fábrica pronta para demandas."""
+    """Guided first run: asks the minimum, detects the checks and creates a factory ready for requests."""
     from dark_factory.admin import quickstart as qs
 
-    if detectar:
-        dados = qs.detectar(repo)
-        if como_json:
-            typer.echo(json.dumps(dados, ensure_ascii=False, indent=2))
+    if detect:
+        data = qs.detect(repo)
+        if as_json:
+            typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
         else:
-            for chave, valor in dados.items():
-                typer.echo(f"{chave}: {valor}")
+            for key, value in data.items():
+                typer.echo(f"{key}: {value}")
         return
 
-    def escolher(dado: Any, pergunta: str, padrao: Any, **kw: Any) -> Any:
-        if dado is not None:
-            return dado
-        if sim:
-            return padrao
-        return typer.prompt(pergunta, default=padrao, **kw)
+    def choose(datum: Any, question: str, default: Any, **kw: Any) -> Any:
+        if datum is not None:
+            return datum
+        if yes:
+            return default
+        return typer.prompt(question, default=default, **kw)
 
-    padrao_repo = str(Path.cwd()) if (Path.cwd() / ".git").exists() else None
-    repo = escolher(repo, "Repositório alvo (URL ou caminho)", padrao_repo)
+    repo_default = str(Path.cwd()) if (Path.cwd() / ".git").exists() else None
+    repo = choose(repo, "Target repository (URL or path)", repo_default)
     if not repo:
-        typer.secho("Informe o repositório alvo com --repo.", fg="red", err=True)
+        typer.secho("Give the target repository with --repo.", fg="red", err=True)
         raise typer.Exit(1)
-    detectado = qs.detectar(repo)
-    gates = detectado["gates"]
-    if gates and gate is None and not sim:
-        typer.echo(f"Comandos de teste detectados: {', '.join(gates)}")
-    nome = escolher(nome, "Nome da fábrica", qs.nome_do_repo(repo))
-    plano = qs.Plano(
+    detected = qs.detect(repo)
+    detected_checks = detected["checks"]
+    if detected_checks and checks is None and not yes:
+        typer.echo(f"Test commands detected: {', '.join(detected_checks)}")
+    name = choose(name, "Factory name", qs.repo_name(repo))
+    plan = qs.Plan(
         repo=repo,
-        nome=nome,
-        pasta=Path(escolher(pasta, "Pasta da fábrica", str(qs.pasta_padrao(nome)))).expanduser(),
-        modelo=escolher(
-            modelo,
-            "Modelo de equipe (feature, bugfix, refatoracao)",
-            qs.MODELO_PADRAO,
+        name=name,
+        folder=Path(choose(folder, "Factory folder", str(qs.default_folder(name)))).expanduser(),
+        team=choose(
+            team,
+            "Team template (feature, bugfix, refactor)",
+            qs.DEFAULT_TEAM,
         ),
-        gate=escolher(gate, "Comando de testes (vazio: sem gate)", gates[0] if gates else "") or None,
-        teto=escolher(teto, "Teto de gasto em US$", qs.TETO_PADRAO, type=float) or None,
-        isolamento=escolher(isolamento, "Isolamento (nenhum, regras, sandbox)", "regras"),
-        conectar=escolher(
-            conectar_a, "Conectar a qual ferramenta (claude, cursor, nenhum)", detectado["padroes"]["conectar"]
-        ),
-        demanda_exemplo=bool(escolher(demanda_exemplo, "Registrar uma demanda de exemplo?", True, type=bool)),
+        checks=choose(checks, "Test command (empty: no checks)", detected_checks[0] if detected_checks else "") or None,
+        budget=choose(budget, "Budget in US$", qs.DEFAULT_BUDGET, type=float) or None,
+        isolation=choose(isolation, "Isolation (none, rules, sandbox)", "rules"),
+        connect=choose(connect_to, "Connect to which tool (claude, cursor, none)", detected["defaults"]["connect"]),
+        sample_request=bool(choose(sample_request, "Submit a sample request?", True, type=bool)),
     )
-    if plano.conectar not in ("claude", "cursor", "nenhum"):
-        typer.secho("--conectar aceita claude, cursor ou nenhum.", fg="red", err=True)
+    if plan.connect not in ("claude", "cursor", "none"):
+        typer.secho("--connect accepts claude, cursor or none.", fg="red", err=True)
         raise typer.Exit(1)
     typer.echo(
-        f"\nCriando '{plano.nome}' em {plano.pasta}\n  alvo: {plano.repo}\n  equipe: {plano.modelo}"
-        f"\n  gate: {plano.gate or 'detectar no clone'}\n  teto: "
-        f"{'sem teto' if plano.teto is None else f'US$ {plano.teto:g}'}\n  isolamento: {plano.isolamento}"
+        f"\nCreating '{plan.name}' in {plan.folder}\n  target: {plan.repo}\n  team: {plan.team}"
+        f"\n  checks: {plan.checks or 'detect in the clone'}\n  budget: "
+        f"{'no budget' if plan.budget is None else f'US$ {plan.budget:g}'}\n  isolation: {plan.isolation}"
     )
     try:
-        store = asyncio.run(qs.executar(plano))
-    except (FileExistsError, OSError, RuntimeError, ValueError, GestaoInvalida) as exc:
+        store = asyncio.run(qs.run(plan))
+    except (FileExistsError, OSError, RuntimeError, ValueError, InvalidManagement) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
-    f = store.carregar_fabrica()
-    typer.echo(f"✓ fábrica criada; gate: {f.gates.comando if f.gates else 'nenhum (configure gates no FACTORY.md)'}")
-    if plano.conectar != "nenhum":
-        conectar(plano.conectar, projeto=None, porta=None, sem_mcp=False)
+    f = store.load_factory()
+    typer.echo(f"✓ factory created; checks: {f.checks.command if f.checks else 'none (set checks in FACTORY.md)'}")
+    if plan.connect != "none":
+        connect(plan.connect, project=None, port=None, no_mcp=False)
     with contextlib.suppress(typer.Exit):
-        doctor(fabrica=str(store.raiz))
-    if plano.demanda_exemplo:
-        typer.echo("✓ demanda de exemplo registrada; o Supervisor a recebe quando a fábrica subir")
-    typer.echo(f"\nSuba a fábrica com: dark-factory serve -f {store.raiz}")
+        doctor(factory=str(store.root))
+    if plan.sample_request:
+        typer.echo("✓ sample request submitted; the Supervisor gets it when the factory starts")
+    typer.echo(f"\nStart the factory with: dark-factory serve -f {store.root}")
 
 
-@fabrica_app.command("modelos")
-def fabrica_modelos() -> None:
-    """Modelos de equipe prontos para --modelo."""
-    from dark_factory.admin.modelos import listar_modelos
+@factory_app.command("teams")
+def factory_teams() -> None:
+    """Ready-made team templates for --team."""
+    from dark_factory.admin.team_templates import list_teams
 
-    for m in listar_modelos():
-        equipe = ", ".join(f"{p['nome']} ({p['funcao']})" for p in m.personas)
-        typer.echo(f"{m.nome}: {m.descricao}\n  {equipe}")
+    for m in list_teams():
+        team = ", ".join(f"{p['name']} ({p['title']})" for p in m.agents)
+        typer.echo(f"{m.name}: {m.description}\n  {team}")
 
 
-@fabrica_app.command("list")
-def fabrica_listar() -> None:
-    """Fábricas registradas nesta máquina."""
-    for raiz in registry.carregar().fabricas:
-        if (raiz / "FACTORY.md").exists():
-            f = FactoryStore(raiz).carregar_fabrica()
-            typer.echo(f"{f.nome}\t{raiz}\t{f.repo_alvo}")
+@factory_app.command("list")
+def factory_list() -> None:
+    """Factories registered on this machine."""
+    for root in registry.load().factories:
+        if (root / "FACTORY.md").exists():
+            f = FactoryStore(root).load_factory()
+            typer.echo(f"{f.name}\t{root}\t{f.target_repo}")
 
 
 @app.command()
-def serve(fabrica: OpcFabrica = None, porta: Annotated[int | None, typer.Option(help="Porta local.")] = None) -> None:
-    """Sobe a fábrica: orquestrador, UI, API, MCP da fábrica e MCP de administração em 127.0.0.1."""
+def serve(factory: FactoryOption = None, port: Annotated[int | None, typer.Option(help="Local port.")] = None) -> None:
+    """Starts the factory: orchestrator, UI, API, factory MCP and admin MCP on 127.0.0.1."""
     import uvicorn
 
-    from dark_factory.admin.mcp_admin import criar_mcp_admin
-    from dark_factory.api.app import com_mcp
-    from dark_factory.host_svc import escolher_host
-    from dark_factory.mcp_server.server import criar_servidor_mcp
-    from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas
-    from dark_factory.orchestrator.runtime import Orquestrador
-    from dark_factory.orchestrator.spec_flow import FluxoDeSpec
-    from dark_factory.providers import criar_adaptador
+    from dark_factory.admin.mcp_admin import create_admin_mcp
+    from dark_factory.api.app import with_mcp
+    from dark_factory.host_svc import choose_host
+    from dark_factory.mcp_server.server import create_mcp_server
+    from dark_factory.orchestrator.processes import ServeRecord, close_orphan_sessions
+    from dark_factory.orchestrator.runtime import Orchestrator
+    from dark_factory.orchestrator.spec_flow import SpecFlow
+    from dark_factory.providers import create_adapter
 
-    store = _fabrica(fabrica)
-    porta = porta or registry.carregar().porta_ui
-    registro = RegistroServe(store.runtime)
-    if (ativo := registro.ativo()) is not None:
+    store = _factory(factory)
+    port = port or registry.load().ui_port
+    record = ServeRecord(store.runtime)
+    if (active := record.active()) is not None:
         typer.echo(
-            f"Esta fábrica já está no ar (pid {ativo.pid}, porta {ativo.porta}). Use dark-factory stop.", err=True
+            f"This factory is already running (pid {active.pid}, port {active.port}). Use dark-factory stop.", err=True
         )
         raise typer.Exit(1)
-    if orfas := encerrar_sessoes_orfas(store.runtime):
-        typer.echo(f"Encerradas {len(orfas)} sessões que sobraram de um serve anterior.")
-    nivel = Nivel(store.carregar_fabrica_commitada().isolamento)
+    if orphans := close_orphan_sessions(store.runtime):
+        typer.echo(f"Closed {len(orphans)} sessions left over from a previous serve.")
+    level = IsolationLevel(store.load_committed_factory().isolation)
     try:
-        exigir(nivel)
-    except IsolamentoIndisponivel as exc:
+        require(level)
+    except IsolationUnavailable as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
-    if rebaixadas := [
-        f"{p.nome} ({p.provedor.value})"
-        for p in store.listar_personas()
-        if p.ativo and nivel_efetivo(nivel, p.provedor.value) is not nivel
+    if downgraded := [
+        f"{p.name} ({p.provider.value})"
+        for p in store.list_agents()
+        if p.active and effective_level(level, p.provider.value) is not level
     ]:
         typer.secho(
-            f"Atenção: {', '.join(rebaixadas)} rodam no nível 'regras', não em '{nivel.value}': o provedor não tem "
-            "sandbox próprio, e um comando de shell permitido ainda lê fora da pasta. Veja docs/ISOLATION.md.",
+            f"Warning: {', '.join(downgraded)} run at level 'rules', not '{level.value}': the provider has no sandbox "
+            "of its own, and an allowed shell command can still read outside the folder. See docs/ISOLATION.md.",
             fg="yellow",
             err=True,
         )
-    if (store.raiz / "repo" / "HEAD").exists() and (movidos := asyncio.run(Worktrees(store.raiz).migrar_layout())):
-        typer.echo(f"{movidos} worktree(s) movidos para o layout por persona (worktrees/<persona>/<spec>).")
-    orq = Orquestrador.montar(
+    if (store.root / "repo" / "HEAD").exists() and (moved := asyncio.run(Worktrees(store.root).migrate_layout())):
+        typer.echo(f"{moved} worktree(s) moved to the per-agent layout (worktrees/<agent>/<spec>).")
+    orch = Orchestrator.build(
         store,
-        f"http://127.0.0.1:{porta}/mcp",
-        lambda p: criar_adaptador(p.provedor),
-        lambda o: FluxoDeSpec(
-            o.store, o.worktrees, escolher_host(o.store.carregar_fabrica()), o.mailbox, o.eventos, o.integracao
+        f"http://127.0.0.1:{port}/mcp",
+        lambda p: create_adapter(p.provider),
+        lambda o: SpecFlow(
+            o.store, o.worktrees, choose_host(o.store.load_factory()), o.mailbox, o.events, o.integration
         ),
     )
-    asgi = com_mcp(orq, criar_servidor_mcp(orq.ferramentas, orq.tokens), criar_mcp_admin(orq, token_admin()))
-    typer.echo(f"dark_factory · {store.carregar_fabrica().nome} → http://127.0.0.1:{porta}")
-    # sessões vivas mantêm conexões abertas com o MCP; sem prazo, o desligamento esperaria por elas para sempre
-    registro.registrar(porta)
+    asgi = with_mcp(orch, create_mcp_server(orch.tools, orch.tokens), create_admin_mcp(orch, token_admin()))
+    typer.echo(f"dark_factory · {store.load_factory().name} → http://127.0.0.1:{port}")
+    # live sessions keep connections to the MCP open; without a deadline, shutdown would wait for them forever
+    record.register(port)
     try:
-        uvicorn.run(asgi, host="127.0.0.1", port=porta, log_level="warning", timeout_graceful_shutdown=5)
+        uvicorn.run(asgi, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=5)
     finally:
-        registro.remover()
-        encerrar_sessoes_orfas(store.runtime)
+        record.remove()
+        close_orphan_sessions(store.runtime)
 
 
 @app.command()
 def status(
-    fabrica: OpcFabrica = None,
-    todas: Annotated[bool, typer.Option("--todas", help="Inclui specs já mergeadas.")] = False,
-    spec: Annotated[str | None, typer.Option(help="Mostra as tarefas de uma spec (ex.: SPEC-003).")] = None,
-    linha: Annotated[bool, typer.Option("--linha", help="Com --spec, mostra também a linha do tempo.")] = False,
-    fabricas: Annotated[
-        bool, typer.Option("--fabricas", help="Uma linha por fábrica desta máquina, com o total somado.")
+    factory: FactoryOption = None,
+    all_items: Annotated[bool, typer.Option("--all", help="Includes merged specs.")] = False,
+    spec: Annotated[str | None, typer.Option(help="Shows the tasks of a spec (e.g. SPEC-003).")] = None,
+    line: Annotated[bool, typer.Option("--timeline", help="With --spec, also shows the timeline.")] = False,
+    factories: Annotated[
+        bool, typer.Option("--factories", help="One line per factory on this machine, with the total.")
     ] = False,
 ) -> None:
-    """Panorama da fábrica: situação, equipe, specs em aberto e demandas. Funciona com a fábrica fora do ar.
-    Sem -f e com várias fábricas registradas, mostra a tabela do conjunto (como --fabricas)."""
-    from dark_factory.admin.painel import resumo_do_conjunto, tabela
-    from dark_factory.admin.panorama import AoVivo, detalhe_spec, linha_do_tempo, panorama
-    from dark_factory.admin.roteamento import registradas
-    from dark_factory.orchestrator.processos import RegistroServe
+    """Factory overview: state, team, open specs and requests. Works with the factory stopped.
+    Without -f and with several factories registered, shows the table of all of them (like --factories)."""
+    from dark_factory.admin.dashboard import set_summary, table
+    from dark_factory.admin.overview import Live, overview, spec_detail, timeline
+    from dark_factory.admin.routing import registered
+    from dark_factory.orchestrator.processes import ServeRecord
 
-    if fabricas or (fabrica is None and not spec and len(registradas()) > 1):
-        typer.echo(tabela(resumo_do_conjunto()))
+    if factories or (factory is None and not spec and len(registered()) > 1):
+        typer.echo(table(set_summary()))
         return
-    store = _fabrica(fabrica)
+    store = _factory(factory)
     if spec:
         try:
-            typer.echo(detalhe_spec(store, spec.upper()))
-            if linha:
-                typer.echo("\n" + linha_do_tempo(store, spec.upper()))
-        except NaoEncontrado:
-            typer.secho(f"A spec {spec} não existe.", fg="red", err=True)
+            typer.echo(spec_detail(store, spec.upper()))
+            if line:
+                typer.echo("\n" + timeline(store, spec.upper()))
+        except NotFound:
+            typer.secho(f"Spec {spec} does not exist.", fg="red", err=True)
             raise typer.Exit(1) from None
         return
-    ao_vivo = None
-    if (ativo := RegistroServe(store.runtime).ativo()) is not None:
+    live = None
+    if (active := ServeRecord(store.runtime).active()) is not None:
         try:
-            r = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/fabrica", timeout=5).json()
-            personas = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/personas", timeout=5).json()
-            ao_vivo = AoVivo(
-                r["pausada"], r["motivo"], r["custo_total_usd"], {p["uuid"]: p["estado"] for p in personas}
-            )
+            r = httpx.get(f"http://127.0.0.1:{active.port}/api/factory", timeout=5).json()
+            agents = httpx.get(f"http://127.0.0.1:{active.port}/api/agents", timeout=5).json()
+            live = Live(r["paused"], r["reason"], r["total_cost_usd"], {p["uuid"]: p["state"] for p in agents})
         except (httpx.HTTPError, KeyError, ValueError):
-            ao_vivo = None
-    typer.echo(panorama(store, ao_vivo, todas))
+            live = None
+    typer.echo(overview(store, live, all_items))
 
 
 @app.command()
-def metricas(
-    fabrica: OpcFabrica = None,
-    desde: Annotated[str | None, typer.Option(help="Janela: 7d, 24h ou 30m. Sem ela, desde o começo.")] = None,
+def metrics(
+    factory: FactoryOption = None,
+    since: Annotated[str | None, typer.Option(help="Window: 7d, 24h or 30m. Without it, since the beginning.")] = None,
 ) -> None:
-    """Métricas por persona, modelo e provedor: concluídas, devoluções, aprovações, custo e tempo por tarefa.
-    Lê os arquivos da fábrica; funciona com ela fora do ar."""
-    from dark_factory.telemetry.metricas import Metricas, intervalo, relatorio
+    """Metrics by agent, model and provider: completed, returns, approvals, cost and time per task.
+    Reads the factory files; works with the factory stopped."""
+    from dark_factory.telemetry.metrics import Metrics, interval, report
 
-    store = _fabrica(fabrica)
+    store = _factory(factory)
     try:
-        corte = intervalo(desde)
+        cut_off = interval(since)
     except ValueError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(2) from None
-    typer.echo(relatorio(Metricas(store.runtime, store.listar_personas()).calcular(corte)))
+    typer.echo(report(Metrics(store.runtime, store.list_agents()).compute(cut_off)))
 
 
-@app.command("relatorio")
-def relatorio_de_entregas(
-    fabrica: OpcFabrica = None,
-    periodo: Annotated[str | None, typer.Option(help="7d, 30d, 90d ou uma data (AAAA-MM-DD). Sem ele, tudo.")] = "30d",
-    ate: Annotated[str | None, typer.Option(help="Fim do período (AAAA-MM-DD). Sem ele, agora.")] = None,
-    como_json: Annotated[bool, typer.Option("--json", help="Sai em JSON (a forma da API).")] = False,
-    como_csv: Annotated[bool, typer.Option("--csv", help="Sai em CSV: uma linha por spec entregue.")] = False,
+@app.command("report")
+def delivery_report(
+    factory: FactoryOption = None,
+    period: Annotated[str | None, typer.Option(help="7d, 30d, 90d, a date (YYYY-MM-DD) or 'all'.")] = "30d",
+    until: Annotated[str | None, typer.Option(help="End of the period (YYYY-MM-DD). Without it, now.")] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Prints JSON (the API shape).")] = False,
+    as_csv: Annotated[bool, typer.Option("--csv", help="Prints CSV: one line per delivered spec.")] = False,
 ) -> None:
-    """Relatório de entregas do período, em Markdown: specs entregues (pela data do merge), PRs, aprovação na 1ª
-    revisão, mediana demanda → merge, custo, onde o tempo das specs vai e a tabela das specs. Lê os arquivos da
-    fábrica; funciona com ela fora do ar. Para tudo, use --periodo tudo."""
-    from dark_factory.admin.relatorio import csv_do_relatorio, ler_relatorio, markdown_do_relatorio, periodo_de
+    """Delivery report for the period, in Markdown: delivered specs (by merge date), PRs, first-review approval,
+    median request → merge, cost, where spec time goes and the table of specs. Reads the factory files; works with
+    the factory stopped. For everything, use --period all."""
+    from dark_factory.admin.report import period_of, read_report, report_csv, report_markdown
 
-    store = _fabrica(fabrica)
+    store = _factory(factory)
     try:
-        janela = periodo_de(None if periodo in (None, "", "tudo") else periodo, ate, agora())
+        window = period_of(None if period in (None, "", "all") else period, until, now())
     except ValueError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(2) from None
-    dados = ler_relatorio(store, janela, agora())
-    if como_json:
-        typer.echo(json.dumps(dados, ensure_ascii=False, indent=2))
-    elif como_csv:
-        typer.echo(csv_do_relatorio(dados), nl=False)
+    data = read_report(store, window, now())
+    if as_json:
+        typer.echo(json.dumps(data, ensure_ascii=False, indent=2))
+    elif as_csv:
+        typer.echo(report_csv(data), nl=False)
     else:
-        typer.echo(markdown_do_relatorio(dados, store.carregar_fabrica().nome), nl=False)
+        typer.echo(report_markdown(data, store.load_factory().name), nl=False)
 
 
 @app.command()
-def quadro(
-    fabrica: OpcFabrica = None,
-    so_andamento: Annotated[bool, typer.Option("--so-andamento", help="Só a coluna Em andamento.")] = False,
-    como_json: Annotated[bool, typer.Option("--json", help="Sai em JSON (a mesma forma de GET /api/quadro).")] = False,
+def board(
+    factory: FactoryOption = None,
+    in_progress_only: Annotated[bool, typer.Option("--in-progress", help="Only the In progress column.")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Prints JSON (the same shape as GET /api/board).")] = False,
 ) -> None:
-    """Quadro de tarefas das specs abertas: A fazer, Em andamento, Bloqueada e Feita, com tempo na coluna e o que
-    está parado. Com o serve no ar, mostra também os gates rodando; fora do ar, lê os arquivos."""
-    from dark_factory.admin.quadro import ler_quadro, texto_do_quadro
-    from dark_factory.orchestrator.processos import RegistroServe
+    """Task board of the open specs: To do, In progress, Blocked and Done, with time in the column and what is
+    stalled. With serve running, also shows the running checks; otherwise it reads the files."""
+    from dark_factory.admin.board import board_text, read_board
+    from dark_factory.orchestrator.processes import ServeRecord
 
-    store = _fabrica(fabrica)
-    dados: dict[str, Any] | None = None
-    if (ativo := RegistroServe(store.runtime).ativo()) is not None:
+    store = _factory(factory)
+    data: dict[str, Any] | None = None
+    if (active := ServeRecord(store.runtime).active()) is not None:
         try:
-            resposta = httpx.get(f"http://127.0.0.1:{ativo.porta}/api/quadro", timeout=5)
-            resposta.raise_for_status()  # um serve antigo, sem /api/quadro, cai na leitura dos arquivos
-            dados = resposta.json()
+            answer = httpx.get(f"http://127.0.0.1:{active.port}/api/board", timeout=5)
+            answer.raise_for_status()  # an old serve without /api/board falls back to reading the files
+            data = answer.json()
         except (httpx.HTTPError, ValueError):
-            dados = None
-    if dados is None:
-        dados = ler_quadro(store, {}, agora()).como_dict()
-    typer.echo(json.dumps(dados, ensure_ascii=False, indent=2) if como_json else texto_do_quadro(dados, so_andamento))
+            data = None
+    if data is None:
+        data = read_board(store, {}, now()).as_dict()
+    typer.echo(json.dumps(data, ensure_ascii=False, indent=2) if as_json else board_text(data, in_progress_only))
 
 
 @app.command()
-def aprovar(
-    spec: Annotated[str, typer.Argument(help="Spec aguardando o dono, ex.: SPEC-003.")],
-    fabrica: OpcFabrica = None,
-    reprovar: Annotated[
-        list[str] | None, typer.Option("--reprovar", help="Reprova com este motivo (repita para vários).")
+def approve(
+    spec: Annotated[str, typer.Argument(help="Spec awaiting the owner, e.g. SPEC-003.")],
+    factory: FactoryOption = None,
+    reject: Annotated[
+        list[str] | None, typer.Option("--reject", help="Rejects with this reason (repeat for several).")
     ] = None,
 ) -> None:
-    """Modo de aprovação 'dono': aprova o merge da spec ou reprova com motivos. Precisa da fábrica no ar."""
-    from dark_factory.orchestrator.processos import RegistroServe
+    """Owner approval mode: approves the spec's merge or rejects it with reasons. Needs the factory running."""
+    from dark_factory.orchestrator.processes import ServeRecord
 
-    store = _fabrica(fabrica)
-    if (ativo := RegistroServe(store.runtime).ativo()) is None:
-        typer.secho("A fábrica precisa estar no ar (dark-factory serve).", fg="red", err=True)
+    store = _factory(factory)
+    if (active := ServeRecord(store.runtime).active()) is None:
+        typer.secho("The factory must be running (dark-factory serve).", fg="red", err=True)
         raise typer.Exit(1)
-    corpo = {"aprovar": not reprovar, "motivos": reprovar or []}
-    r = httpx.post(f"http://127.0.0.1:{ativo.porta}/api/specs/{spec}/aprovacao", json=corpo, timeout=120)
+    body = {"approve": not reject, "reasons": reject or []}
+    r = httpx.post(f"http://127.0.0.1:{active.port}/api/specs/{spec}/approval", json=body, timeout=120)
     if r.status_code != 200:
         typer.secho(r.json().get("detail", r.text), fg="red", err=True)
         raise typer.Exit(1)
-    dados = r.json()
-    extra = f" · tarefas de correção: {', '.join(dados['tarefas'])}" if dados["tarefas"] else ""
-    typer.echo(f"{spec.upper()}: {dados['status']}{extra}")
+    data = r.json()
+    extra = f" · fix tasks: {', '.join(data['tasks'])}" if data["tasks"] else ""
+    typer.echo(f"{spec.upper()}: {data['status']}{extra}")
 
 
-spec_app = typer.Typer(help="Operar specs.", no_args_is_help=True)
+spec_app = typer.Typer(help="Operate specs.", no_args_is_help=True)
 app.add_typer(spec_app, name="spec")
 
 
-@spec_app.command("liberar")
-def spec_liberar(
-    spec: Annotated[str, typer.Argument(help="Spec bloqueada pelo teto de gasto, ex.: SPEC-003.")],
-    mais: Annotated[float, typer.Option("--mais", help="Quanto somar ao teto da spec, em US$.")],
-    fabrica: OpcFabrica = None,
+@spec_app.command("raise-budget")
+def spec_raise_budget(
+    spec: Annotated[str, typer.Argument(help="Spec blocked by its budget, e.g. SPEC-003.")],
+    amount: Annotated[float, typer.Option("--amount", help="How much to add to the spec's budget, in US$.")],
+    factory: FactoryOption = None,
 ) -> None:
-    """Soma ao teto de gasto da spec; abaixo do novo teto, ela volta a andar. Com a fábrica no ar, vai pela API."""
+    """Adds to the spec's budget; once under the new budget, it moves again. With the factory running, goes through
+    the API."""
+    from dark_factory.orchestrator.budget import Budget, InvalidBudget
     from dark_factory.orchestrator.events import EventBus
     from dark_factory.orchestrator.mailbox import Mailbox
-    from dark_factory.orchestrator.orcamento import Orcamento, OrcamentoInvalido
-    from dark_factory.orchestrator.processos import RegistroServe
-    from dark_factory.telemetry.index import Telemetria
+    from dark_factory.orchestrator.processes import ServeRecord
+    from dark_factory.telemetry.index import Telemetry
 
-    store = _fabrica(fabrica)
+    store = _factory(factory)
     spec = spec.upper()
-    if (ativo := RegistroServe(store.runtime).ativo()) is not None:
-        r = httpx.post(f"http://127.0.0.1:{ativo.porta}/api/specs/{spec}/liberar", json={"mais_usd": mais}, timeout=30)
+    if (active := ServeRecord(store.runtime).active()) is not None:
+        r = httpx.post(
+            f"http://127.0.0.1:{active.port}/api/specs/{spec}/raise-budget", json={"more_usd": amount}, timeout=30
+        )
         if r.status_code != 200:
             typer.secho(r.json().get("detail", r.text), fg="red", err=True)
             raise typer.Exit(1)
-        teto, bloqueada = r.json()["teto_usd"], r.json()["bloqueada_orcamento"]
+        limit_usd, blocked = r.json()["budget_usd"], r.json()["budget_blocked"]
     else:
-        orcamento = Orcamento(store, Telemetria.carregar(store.runtime), Mailbox(store.runtime), EventBus())
+        budget = Budget(store, Telemetry.load(store.runtime), Mailbox(store.runtime), EventBus())
         try:
-            teto = orcamento.liberar(spec, mais)
-        except (OrcamentoInvalido, NaoEncontrado) as exc:
+            limit_usd = budget.raise_budget(spec, amount)
+        except (InvalidBudget, NotFound) as exc:
             typer.secho(str(exc), fg="red", err=True)
             raise typer.Exit(1) from None
-        bloqueada = store.obter_spec(spec).bloqueada_orcamento
-    situacao = "continua bloqueada (o gasto ainda passa do teto)" if bloqueada else "liberada"
-    typer.echo(f"{spec}: teto agora US$ {teto:.2f}; {situacao}.")
+        blocked = store.get_spec(spec).budget_blocked
+    situation = "still blocked (spending is still over the budget)" if blocked else "released"
+    typer.echo(f"{spec}: budget now US$ {limit_usd:.2f}; {situation}.")
 
 
-@spec_app.command("lineage")
-def spec_lineage(
-    spec: Annotated[str, typer.Argument(help="Id da spec, ex.: SPEC-012.")],
-    fabrica: OpcFabrica = None,
-    como_json: Annotated[
-        bool, typer.Option("--json", help="Sai em JSON (a mesma forma de GET /api/specs/X/lineage).")
+@spec_app.command("history")
+def spec_history(
+    spec: Annotated[str, typer.Argument(help="Spec id, e.g. SPEC-012.")],
+    factory: FactoryOption = None,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Prints JSON (the same shape as GET /api/specs/X/history).")
     ] = False,
 ) -> None:
-    """Tudo o que aconteceu na spec: números, etapas, tarefas e commits (os vigentes e os substituídos, com o
-    motivo). Lê os arquivos da fábrica; funciona com ela fora do ar e depois do merge."""
-    from dark_factory.admin.lineage import ler_lineage, texto_do_lineage
+    """Everything that happened in the spec: numbers, stages, tasks and commits (current and replaced ones, with the
+    reason). Reads the factory files; works with the factory stopped and after the merge."""
+    from dark_factory.admin.history import history_text, read_history
 
-    store = _fabrica(fabrica)
+    store = _factory(factory)
     try:
-        dados = ler_lineage(store, spec.upper(), agora())
-    except NaoEncontrado:
-        typer.secho(f"A spec {spec} não existe.", fg="red", err=True)
+        data = read_history(store, spec.upper(), now())
+    except NotFound:
+        typer.secho(f"Spec {spec} does not exist.", fg="red", err=True)
         raise typer.Exit(1) from None
-    typer.echo(json.dumps(dados, ensure_ascii=False, indent=2) if como_json else texto_do_lineage(dados))
+    typer.echo(json.dumps(data, ensure_ascii=False, indent=2) if as_json else history_text(data))
 
 
 @app.command()
-def painel(porta: Annotated[int, typer.Option(help="Porta local do painel.")] = 7799) -> None:
-    """Painel só de leitura com todas as fábricas desta máquina: situação, specs, o que espera o dono e o gasto."""
+def dashboard(port: Annotated[int, typer.Option(help="Local port of the dashboard.")] = 7799) -> None:
+    """Read-only dashboard of every factory on this machine: state, specs, what awaits the owner and spending."""
     import uvicorn
 
-    from dark_factory.admin.painel import criar_app_painel
+    from dark_factory.admin.dashboard import create_dashboard_app
 
-    typer.echo(f"Painel em http://127.0.0.1:{porta} (Ctrl+C para sair)")
-    uvicorn.run(criar_app_painel(), host="127.0.0.1", port=porta, log_level="warning")
+    typer.echo(f"Dashboard at http://127.0.0.1:{port} (Ctrl+C to quit)")
+    uvicorn.run(create_dashboard_app(), host="127.0.0.1", port=port, log_level="warning")
 
 
-@app.command("notificar-teste")
-def notificar_teste(fabrica: OpcFabrica = None) -> None:
-    """Manda um aviso de exemplo a cada destino de notificações da fábrica e diz o que aconteceu com cada um."""
-    from dark_factory.notify.notificador import Aviso, enviar
+@app.command("notify-test")
+def notify_test(factory: FactoryOption = None) -> None:
+    """Sends a sample notice to each notification destination of the factory and reports what happened to each."""
+    from dark_factory.notify.notifier import Notice, send
 
-    store = _fabrica(fabrica)
-    f = store.carregar_fabrica()
-    if not f.notificacoes:
-        typer.echo("Nenhum destino em notificacoes no FACTORY.md.")
+    store = _factory(factory)
+    f = store.load_factory()
+    if not f.notifications:
+        typer.echo("No destinations under notifications in FACTORY.md.")
         raise typer.Exit(1)
-    aviso = Aviso("teste", f"[{f.nome}] Teste de notificação", "Se você está lendo isto, o destino funciona.")
-    falhou = False
-    for destino in f.notificacoes:
-        motivo = asyncio.run(enviar(destino, aviso))
-        falhou = falhou or motivo is not None
+    notice = Notice("test", f"[{f.name}] Notification test", "If you are reading this, the destination works.")
+    failed = False
+    for destination in f.notifications:
+        reason = asyncio.run(send(destination, notice))
+        failed = failed or reason is not None
         typer.echo(
-            f"{'✓' if motivo is None else '✗'} {destino.tipo} ({destino.url_env}){': ' + motivo if motivo else ''}"
+            f"{'✓' if reason is None else '✗'} {destination.kind} ({destination.url_env})"
+            f"{': ' + reason if reason else ''}"
         )
-    raise typer.Exit(1 if falhou else 0)
+    raise typer.Exit(1 if failed else 0)
 
 
 @app.command()
-def stop(fabrica: OpcFabrica = None) -> None:
-    """Para o serve desta fábrica (SIGTERM, com SIGKILL após 15 s) e encerra sessões que tenham sobrado."""
-    from dark_factory.orchestrator.processos import RegistroServe, encerrar_sessoes_orfas
+def stop(factory: FactoryOption = None) -> None:
+    """Stops this factory's serve (SIGTERM, then SIGKILL after 15 s) and closes any leftover sessions."""
+    from dark_factory.orchestrator.processes import ServeRecord, close_orphan_sessions
 
-    store = _fabrica(fabrica)
-    parou = RegistroServe(store.runtime).parar()
-    orfas = encerrar_sessoes_orfas(store.runtime)
-    if not parou and not orfas:
-        typer.echo("A fábrica não está no ar.")
+    store = _factory(factory)
+    stopped = ServeRecord(store.runtime).stop()
+    orphans = close_orphan_sessions(store.runtime)
+    if not stopped and not orphans:
+        typer.echo("The factory is not running.")
         return
-    typer.echo("Fábrica parada." + (f" {len(orfas)} sessões órfãs encerradas." if orfas else ""))
+    typer.echo("Factory stopped." + (f" {len(orphans)} orphan sessions closed." if orphans else ""))
 
 
-PROVEDOR_DO_CLI = {"claude": "claude", "cursor (agent)": "cursor", "opencode": "opencode"}
-VERSOES_DO_CODIGO = {"claude": "2.1", "cursor": "2026.12", "opencode": "1.17"}
-"""Versões com que os adaptadores foram escritos; valem enquanto `verificar-provedores` não rodou na máquina."""
+PROVIDER_BY_CLI = {"claude": "claude", "cursor (agent)": "cursor", "opencode": "opencode"}
+CODE_VERSIONS = {"claude": "2.1", "cursor": "2026.12", "opencode": "1.17"}
+"""Versions the adapters were written against; they apply until `check-providers` runs on the machine."""
 
 
-def _maior_menor(texto: str) -> str | None:
-    achada = re.search(r"\d+\.\d+", texto)
-    return achada.group(0) if achada else None
+def _major_minor(text: str) -> str | None:
+    found = re.search(r"\d+\.\d+", text)
+    return found.group(0) if found else None
 
 
-def aviso_de_versao(nome: str, saida: str) -> str | None:
-    """O formato do stream dos CLIs muda entre versões; avisa quando a instalada difere da validada (a gravada
-    por `verificar-provedores` nesta máquina ou, sem ela, a do código)."""
-    from dark_factory.providers.contrato import ler_validadas
+def version_notice(name: str, output: str) -> str | None:
+    """The CLIs' stream format changes between versions; warns when the installed one differs from the validated one
+    (the one saved by `check-providers` on this machine or, without it, the one in the code)."""
+    from dark_factory.providers.contract import read_validated
 
-    provedor = PROVEDOR_DO_CLI.get(nome)
-    achada = _maior_menor(saida)
-    if provedor is None or achada is None:
+    provider = PROVIDER_BY_CLI.get(name)
+    found = _major_minor(output)
+    if provider is None or found is None:
         return None
-    verificada = ler_validadas().get(provedor, {}).get("versao")
-    referencia = _maior_menor(verificada) if verificada else VERSOES_DO_CODIGO[provedor]
-    if achada == referencia:
+    verified = read_validated().get(provider, {}).get("version")
+    reference = _major_minor(verified) if verified else CODE_VERSIONS[provider]
+    if found == reference:
         return None
-    origem = "nesta máquina" if verificada else "no código"
+    source = "on this machine" if verified else "in the code"
     return (
-        f"! {nome}: validado com {referencia}.x ({origem}); com {achada} o formato do stream pode ter mudado. "
-        "Rode dark-factory verificar-provedores"
+        f"! {name}: validated with {reference}.x ({source}); with {found} the stream format may have changed. "
+        "Run dark-factory check-providers"
     )
 
 
-@app.command("verificar-provedores")
-def verificar_provedores(
-    provedor: Annotated[
-        str | None, typer.Option(help="claude, cursor ou opencode; sem ele, todos os instalados.")
+@app.command("check-providers")
+def check_providers(
+    provider: Annotated[
+        str | None, typer.Option(help="claude, cursor or opencode; without it, every installed one.")
     ] = None,
 ) -> None:
-    """Roda um turno real mínimo em cada CLI de provedor instalado, retoma a sessão e confere o stream e o custo.
-    Gasta alguns centavos por provedor. A versão que passa fica gravada e é a que o doctor passa a comparar."""
+    """Runs a minimal real turn on each installed provider CLI, resumes the session and checks the stream and the
+    cost. Spends a few cents per provider. The version that passes is saved and becomes the one doctor compares."""
     import tempfile
 
-    from dark_factory.providers.contrato import BINARIO_PADRAO, gravar_validada, verificar
+    from dark_factory.providers.contract import DEFAULT_BINARY, check, write_validated
 
-    alvos = [Provedor(provedor)] if provedor else list(Provedor)
-    falhou = False
-    for p in alvos:
-        if not shutil.which(BINARIO_PADRAO[p]):
-            typer.echo(f"· {p.value}: {BINARIO_PADRAO[p]} não instalado, pulado")
+    targets = [Provider(provider)] if provider else list(Provider)
+    failed = False
+    for p in targets:
+        if not shutil.which(DEFAULT_BINARY[p]):
+            typer.echo(f"· {p.value}: {DEFAULT_BINARY[p]} not installed, skipped")
             continue
-        with tempfile.TemporaryDirectory(prefix="df-verificacao-") as pasta:
-            v = asyncio.run(verificar(p, Path(pasta)))
+        with tempfile.TemporaryDirectory(prefix="df-check-") as folder:
+            v = asyncio.run(check(p, Path(folder)))
         if v.ok:
-            gravar_validada(v)
-            custo = f"US$ {v.custo_usd:.4f}" if v.custo_usd else "custo não informado pelo CLI"
-            typer.echo(f"✓ {p.value} {v.versao}: stream e retomada ok, {custo}")
+            write_validated(v)
+            cost = f"US$ {v.cost_usd:.4f}" if v.cost_usd else "cost not reported by the CLI"
+            typer.echo(f"✓ {p.value} {v.version}: stream and resume ok, {cost}")
             continue
-        falhou = True
-        typer.echo(f"✗ {p.value} {v.versao}:")
-        for problema in v.problemas:
-            typer.echo(f"  - {problema}")
-    raise typer.Exit(1 if falhou else 0)
+        failed = True
+        typer.echo(f"✗ {p.value} {v.version}:")
+        for problem in v.problems:
+            typer.echo(f"  - {problem}")
+    raise typer.Exit(1 if failed else 0)
 
 
 @app.command()
-def doctor(fabrica: OpcFabrica = None) -> None:
-    """Confere dependências (git, claude, cursor, gh, az) e a saúde das fábricas."""
+def doctor(factory: FactoryOption = None) -> None:
+    """Checks dependencies (git, claude, cursor, gh, az) and the health of the factories."""
     ok = True
-    for nome, args, obrigatorio in (
+    for name, args, required in (
         ("git", ["git", "--version"], True),
         ("claude", ["claude", "--version"], True),
         ("cursor (agent)", ["agent", "--version"], False),
@@ -621,383 +621,394 @@ def doctor(fabrica: OpcFabrica = None) -> None:
         ("gh", ["gh", "--version"], False),
         ("az", ["az", "version", "--output", "tsv"], False),
     ):
-        binario = shutil.which(args[0])
-        if not binario:
-            typer.echo(f"{'✗' if obrigatorio else '·'} {nome}: não encontrado{'' if obrigatorio else ' (opcional)'}")
-            ok = ok and not obrigatorio
+        binary = shutil.which(args[0])
+        if not binary:
+            typer.echo(f"{'✗' if required else '·'} {name}: not found{'' if required else ' (optional)'}")
+            ok = ok and not required
             continue
         try:
-            saida = subprocess.run(args, capture_output=True, text=True, timeout=20).stdout.strip().splitlines()
+            output = subprocess.run(args, capture_output=True, text=True, timeout=20).stdout.strip().splitlines()
         except (OSError, subprocess.SubprocessError):
-            typer.echo(f"{'✗' if obrigatorio else '·'} {nome}: {binario} não respondeu a {' '.join(args[1:])}")
-            ok = ok and not obrigatorio
+            typer.echo(f"{'✗' if required else '·'} {name}: {binary} did not answer {' '.join(args[1:])}")
+            ok = ok and not required
             continue
-        typer.echo(f"✓ {nome}: {saida[0] if saida else binario}")
-        aviso = aviso_de_versao(nome, saida[0] if saida else "")
-        if aviso:
-            typer.echo(aviso)
-    typer.echo(f"{'✓' if caminho_token_admin().exists() else '✗'} token de administração ({caminho_token_admin()})")
-    sandbox = verificar_sandbox_disponivel()
-    typer.echo(f"{'✓' if sandbox is None else '·'} sandbox do sistema: {sandbox or 'disponível'}")
-    lojas = [_fabrica(fabrica)] if fabrica else [FactoryStore(p) for p in registry.carregar().fabricas]
-    for store in lojas:
-        if not (store.raiz / "FACTORY.md").exists():
-            typer.echo(f"✗ fábrica registrada sumiu: {store.raiz}")
+        typer.echo(f"✓ {name}: {output[0] if output else binary}")
+        notice = version_notice(name, output[0] if output else "")
+        if notice:
+            typer.echo(notice)
+    typer.echo(f"{'✓' if admin_token_path().exists() else '✗'} admin token ({admin_token_path()})")
+    sandbox = check_sandbox_available()
+    typer.echo(f"{'✓' if sandbox is None else '·'} system sandbox: {sandbox or 'available'}")
+    stores = [_factory(factory)] if factory else [FactoryStore(p) for p in registry.load().factories]
+    for store in stores:
+        if not (store.root / "FACTORY.md").exists():
+            typer.echo(f"✗ registered factory is missing: {store.root}")
             ok = False
             continue
-        f = store.carregar_fabrica()
-        problemas = [
+        f = store.load_factory()
+        problems = [
             m
-            for m, falhou in (
-                ("sem clone do alvo (repo/)", not (store.raiz / "repo" / "HEAD").exists()),
-                ("sem Supervisor", not f.supervisor),
-                ("sem Revisor de PR", not f.revisor_pr),
+            for m, failed in (
+                ("no clone of the target (repo/)", not (store.root / "repo" / "HEAD").exists()),
+                ("no Supervisor", not f.supervisor),
+                ("no Reviewer", not f.reviewer),
             )
-            if falhou
+            if failed
         ]
-        typer.echo(f"{'✓' if not problemas else '✗'} {f.nome}: {', '.join(problemas) or 'ok'}")
-        if f.gates is None:
-            typer.echo(f"· {f.nome}: sem gate; integrações e merges não são verificados (gates no FACTORY.md)")
-        nivel = Nivel(f.isolamento)
-        typer.echo(f"{'✓' if nivel is not Nivel.NENHUM else '!'} {f.nome}: isolamento {nivel.value}")
-        if nivel is Nivel.SANDBOX and sandbox:
-            typer.echo(f"✗ {f.nome}: isolamento 'sandbox' sem sandbox do sistema; a fábrica não sobe ({sandbox})")
-            problemas.append("sandbox indisponível")
-        for p in store.listar_personas():
-            efetivo = nivel_efetivo(nivel, p.provedor.value)
-            if p.ativo and efetivo is not nivel:
+        typer.echo(f"{'✓' if not problems else '✗'} {f.name}: {', '.join(problems) or 'ok'}")
+        if f.checks is None:
+            typer.echo(f"· {f.name}: no checks; integrations and merges are not verified (checks in FACTORY.md)")
+        level = IsolationLevel(f.isolation)
+        typer.echo(f"{'✓' if level is not IsolationLevel.NONE else '!'} {f.name}: isolation {level.value}")
+        if level is IsolationLevel.SANDBOX and sandbox:
+            typer.echo(
+                f"✗ {f.name}: isolation 'sandbox' without a system sandbox; the factory will not start ({sandbox})"
+            )
+            problems.append("sandbox unavailable")
+        for p in store.list_agents():
+            effective = effective_level(level, p.provider.value)
+            if p.active and effective is not level:
                 typer.echo(
-                    f"· {f.nome}: {p.nome} ({p.provedor.value}) fica em '{efetivo.value}' (ver docs/ISOLATION.md)"
+                    f"· {f.name}: {p.name} ({p.provider.value}) runs at '{effective.value}' (see docs/ISOLATION.md)"
                 )
-        if store.fabrica_alterada_fora():
-            typer.echo(f"! {f.nome}: FACTORY.md tem mudança não commitada; a fábrica usa a versão commitada")
-        ok = ok and not problemas
+        if store.factory_changed_outside():
+            typer.echo(f"! {f.name}: FACTORY.md has uncommitted changes; the factory uses the committed version")
+        ok = ok and not problems
     raise typer.Exit(0 if ok else 1)
 
 
-# ---------------------------------------------------------------- demandas
+# ---------------------------------------------------------------- requests
 @app.command()
-def demanda(
-    pedido: Annotated[str, typer.Argument(help="O pedido em texto livre; a primeira linha vira o título.")],
-    texto: Annotated[str, typer.Option(help="Descrição, se o pedido for só o título.")] = "",
-    arquivo: Annotated[Path | None, typer.Option(help="Ler a descrição de um arquivo.")] = None,
-    prioridade: Annotated[str, typer.Option(help="baixa, normal ou alta.")] = "normal",
-    fabrica: OpcFabrica = None,
-    novo_projeto: Annotated[
-        str | None, typer.Option("--novo-projeto", help="Cria o repositório e a fábrica com este nome antes.")
+def request(
+    title: Annotated[str, typer.Argument(help="The request in free text; the first line becomes the title.")],
+    text: Annotated[str, typer.Option(help="Description, if the request is just the title.")] = "",
+    file: Annotated[Path | None, typer.Option(help="Read the description from a file.")] = None,
+    priority: Annotated[str, typer.Option(help="low, normal or high.")] = "normal",
+    factory: FactoryOption = None,
+    new_project: Annotated[
+        str | None, typer.Option("--new-project", help="First creates the repository and the factory with this name.")
     ] = None,
-    host: Annotated[str, typer.Option(help="Com --novo-projeto: local, github ou azure.")] = "local",
-    azure: Annotated[str | None, typer.Option(help="Com --host azure: org/projeto.")] = None,
-    pasta_projeto: Annotated[
-        Path | None, typer.Option("--pasta-projeto", help="Onde criar o repositório (padrão: ~/projetos/<nome>).")
+    host: Annotated[str, typer.Option(help="With --new-project: local, github or azure.")] = "local",
+    azure: Annotated[str | None, typer.Option(help="With --host azure: org/project.")] = None,
+    project_folder: Annotated[
+        Path | None,
+        typer.Option("--project-folder", help="Where to create the repository (default: ~/projects/<name>)."),
     ] = None,
-    modelo: Annotated[str, typer.Option(help="Com --novo-projeto: modelo de equipe da fábrica.")] = "feature",
+    team: Annotated[str, typer.Option(help="With --new-project: the factory's team template.")] = "feature",
 ) -> None:
-    """Registra uma demanda. Sem -f, vai para a fábrica citada no texto, a da pasta atual ou a única; na dúvida,
-    pergunta. Uma issue citada (#12, URL do GitHub ou do Azure DevOps) entra na demanda, e o PR a fecha."""
-    from dark_factory.admin.roteamento import FabricaAmbigua, resolver_destino
-    from dark_factory.host_svc import escolher_host
-    from dark_factory.host_svc.base import HostErro, issue_citada
+    """Submits a request. Without -f, it goes to the factory named in the text, the one for the current folder or
+    the only one; when in doubt, it asks. A cited issue (#12, a GitHub or Azure DevOps URL) goes into the request,
+    and the PR closes it."""
+    from dark_factory.admin.routing import AmbiguousFactory, resolve_destination
+    from dark_factory.host_svc import choose_host
+    from dark_factory.host_svc.base import HostError, cited_issue
 
-    descricao = arquivo.read_text(encoding="utf-8") if arquivo else texto
-    titulo = pedido.strip().splitlines()[0][:100] if pedido.strip() else "Demanda"
-    corpo = descricao or pedido
-    if novo_projeto:
-        store = _criar_projeto(novo_projeto, host, azure, pasta_projeto, modelo)
+    description = file.read_text(encoding="utf-8") if file else text
+    title = title.strip().splitlines()[0][:100] if title.strip() else "Request"
+    body = description or title
+    if new_project:
+        store = _create_project(new_project, host, azure, project_folder, team)
     else:
         try:
-            store = resolver_destino(f"{pedido}\n{descricao}", fabrica, Path.cwd())
-        except FabricaAmbigua as exc:
-            store = _perguntar_fabrica(exc.candidatas)
+            store = resolve_destination(f"{title}\n{description}", factory, Path.cwd())
+        except AmbiguousFactory as exc:
+            store = _ask_factory(exc.candidates)
         except LookupError as exc:
             typer.secho(str(exc), fg="red", err=True)
             raise typer.Exit(1) from exc
-    numero = issue_citada(f"{pedido}\n{descricao}")
-    if numero:
+    number = cited_issue(f"{title}\n{description}")
+    if number:
         try:
-            issue = asyncio.run(escolher_host(store.carregar_fabrica()).ler_issue(numero))
-        except HostErro as exc:
-            typer.secho(f"Não li a issue {numero} ({exc}); a demanda segue sem vínculo.", fg="yellow", err=True)
-            numero = None
+            issue = asyncio.run(choose_host(store.load_factory()).read_issue(number))
+        except HostError as exc:
+            typer.secho(
+                f"Could not read issue {number} ({exc}); the request goes on without a link.", fg="yellow", err=True
+            )
+            number = None
         else:
-            if issue_citada(titulo) and len(titulo.split()) <= 2:  # o pedido era só a referência
-                titulo = issue.titulo[:100] or titulo
-            corpo = f"{corpo}\n\nIssue {numero}: {issue.url}\n\n{issue.titulo}\n\n{issue.corpo}".strip()
-    nome = store.carregar_fabrica().nome
-    d = AdminService(store).registrar_demanda(titulo, corpo, origem="cli", prioridade=prioridade, issue=numero)
-    vinculo = f" (issue {numero} vinculada: o PR vai fechá-la)" if numero else ""
-    typer.echo(f"Demanda registrada na fábrica {nome}{vinculo}: {d.arquivo}")
+            if cited_issue(title) and len(title.split()) <= 2:  # the request was just the reference
+                title = issue.title[:100] or title
+            body = f"{body}\n\nIssue {number}: {issue.url}\n\n{issue.title}\n\n{issue.body}".strip()
+    name = store.load_factory().name
+    d = AdminService(store).submit_request(title, body, source="cli", priority=priority, issue=number)
+    link_kind = f" (issue {number} linked: the PR will close it)" if number else ""
+    typer.echo(f"Request submitted to factory {name}{link_kind}: {d.file}")
 
 
-def _perguntar_fabrica(candidatas: list[FactoryStore]) -> FactoryStore:
-    if not candidatas:
+def _ask_factory(candidates: list[FactoryStore]) -> FactoryStore:
+    if not candidates:
         typer.secho(
-            "Nenhuma fábrica registrada. Crie uma com dark-factory quickstart, ou use --novo-projeto.",
+            "No factories registered. Create one with dark-factory quickstart, or use --new-project.",
             fg="red",
             err=True,
         )
         raise typer.Exit(1)
-    typer.echo("Mais de uma fábrica pode receber a demanda:")
-    for i, s in enumerate(candidatas, 1):
-        f = s.carregar_fabrica()
-        typer.echo(f"  {i}. {f.nome} ({f.repo_alvo})")
+    typer.echo("More than one factory can take the request:")
+    for i, s in enumerate(candidates, 1):
+        f = s.load_factory()
+        typer.echo(f"  {i}. {f.name} ({f.target_repo})")
     try:
-        escolha: int = typer.prompt("Qual delas", type=int)
-    except typer.Abort:  # sem terminal (ex.: chamado por um assistente): quem chamou pergunta e repete com -f
-        typer.secho("Repita com -f <nome da fábrica>.", fg="yellow", err=True)
+        choice: int = typer.prompt("Which one", type=int)
+    except typer.Abort:  # no terminal (e.g. called by an assistant): the caller asks and repeats with -f
+        typer.secho("Repeat with -f <factory name>.", fg="yellow", err=True)
         raise typer.Exit(2) from None
-    if not 1 <= escolha <= len(candidatas):
-        typer.secho("Opção inválida.", fg="red", err=True)
+    if not 1 <= choice <= len(candidates):
+        typer.secho("Invalid choice.", fg="red", err=True)
         raise typer.Exit(1)
-    return candidatas[escolha - 1]
+    return candidates[choice - 1]
 
 
-def _criar_projeto(nome: str, host: str, azure: str | None, pasta: Path | None, modelo: str) -> FactoryStore:
-    """Projeto novo: repositório (local, GitHub ou Azure DevOps) e a fábrica dele, com os padrões do quickstart."""
+def _create_project(name: str, host: str, azure: str | None, folder: Path | None, team: str) -> FactoryStore:
+    """New project: a repository (local, GitHub or Azure DevOps) and its factory, with the quickstart defaults."""
     from dark_factory.admin import quickstart as qs
-    from dark_factory.admin.projeto_novo import ProjetoInvalido, criar_repositorio
+    from dark_factory.admin.new_project import InvalidProject, create_repository
 
-    destino = (pasta or Path.home() / "projetos" / qs.pasta_padrao(nome).name).expanduser()
+    destination = (folder or Path.home() / "projects" / qs.default_folder(name).name).expanduser()
     try:
-        repo = criar_repositorio(nome, destino, host, azure)
-        store = asyncio.run(qs.executar(qs.Plano(repo=repo, nome=nome, pasta=qs.pasta_padrao(nome), modelo=modelo)))
-    except (ProjetoInvalido, FileExistsError, OSError, RuntimeError, ValueError, GestaoInvalida) as exc:
+        repo = create_repository(name, destination, host, azure)
+        store = asyncio.run(qs.run(qs.Plan(repo=repo, name=name, folder=qs.default_folder(name), team=team)))
+    except (InvalidProject, FileExistsError, OSError, RuntimeError, ValueError, InvalidManagement) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"✓ repositório {repo}\n✓ fábrica {nome} em {store.raiz}; suba com: dark-factory serve -f {store.raiz}")
+    typer.echo(
+        f"✓ repository {repo}\n✓ factory {name} in {store.root}; start it with: dark-factory serve -f {store.root}"
+    )
     return store
 
 
-# ---------------------------------------------------------------- personas
-@persona_app.command("list")
-def persona_listar(fabrica: OpcFabrica = None) -> None:
-    """Personas da fábrica."""
-    store = _fabrica(fabrica)
-    nomes = {p.uuid: p.nome for p in store.listar_personas()}
-    for p in store.listar_personas():
-        chefe = nomes.get(p.superior or "", "—")
-        inativa = "" if p.ativo else "\tINATIVA"
-        typer.echo(f"{p.nome}\t{p.funcao}\tchefe: {chefe}\t{p.provedor.value}/{p.modelo}\t{p.agente_base}{inativa}")
+# ---------------------------------------------------------------- agents
+@agent_app.command("list")
+def agent_list(factory: FactoryOption = None) -> None:
+    """The factory's agents."""
+    store = _factory(factory)
+    names = {p.uuid: p.name for p in store.list_agents()}
+    for p in store.list_agents():
+        manager = names.get(p.manager or "", "—")
+        inactive = "" if p.active else "\tINACTIVE"
+        typer.echo(f"{p.name}\t{p.title}\tmanager: {manager}\t{p.provider.value}/{p.model}\t{p.role}{inactive}")
 
 
-@persona_app.command("new")
-def persona_criar(
-    nome: str,
-    funcao: Annotated[str, typer.Option()],
-    agente: Annotated[str, typer.Option(help="Agente-base: nome do catálogo ou caminho de um .md.")],
-    modelo: Annotated[str, typer.Option()] = "claude-haiku-5-5",
-    provedor: Annotated[str, typer.Option(help="claude, cursor ou opencode.")] = "claude",
-    chefe: Annotated[str | None, typer.Option(help="Nome ou UUID do chefe.")] = None,
+@agent_app.command("hire")
+def agent_hire(
+    name: str,
+    title: Annotated[str, typer.Option()],
+    role: Annotated[str, typer.Option(help="Role: a catalog name or the path of a .md.")],
+    model: Annotated[str, typer.Option()] = "claude-haiku-5-5",
+    provider: Annotated[str, typer.Option(help="claude, cursor or opencode.")] = "claude",
+    manager: Annotated[str | None, typer.Option(help="Name or UUID of the manager.")] = None,
     skill: Annotated[list[str] | None, typer.Option()] = None,
     mcp: Annotated[list[str] | None, typer.Option()] = None,
-    contexto: Annotated[int, typer.Option(help="Janela de contexto máxima.")] = 120_000,
-    pode_criar: Annotated[bool, typer.Option(help="Pode contratar subordinados.")] = False,
-    fabrica: OpcFabrica = None,
+    context: Annotated[int, typer.Option(help="Maximum context window.")] = 120_000,
+    can_hire: Annotated[bool, typer.Option(help="Can hire reports.")] = False,
+    factory: FactoryOption = None,
 ) -> None:
-    """Contrata uma persona."""
-    store = _fabrica(fabrica)
+    """Hires an agent."""
+    store = _factory(factory)
     try:
-        p = AdminService(store).criar_persona(
-            nome=nome,
-            funcao=funcao,
-            provedor=provedor,
-            modelo=modelo,
-            agente_base=agente,
-            superior=_persona_uuid(store, chefe) if chefe else None,
+        p = AdminService(store).hire_agent(
+            name=name,
+            title=title,
+            provider=provider,
+            model=model,
+            role=role,
+            manager=_agent_uuid(store, manager) if manager else None,
             skills=skill or [],
             mcps=mcp or [],
-            janela_contexto_max=contexto,
-            pode_criar_personas=pode_criar,
+            context_window_max=context,
+            can_hire=can_hire,
         )
-    except (GestaoInvalida, AgenteNaoEncontrado, ValueError) as exc:
+    except (InvalidManagement, RoleNotFound, ValueError) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"{p.nome} criada ({p.uuid})")
+    typer.echo(f"{p.name} hired ({p.uuid})")
 
 
-@persona_app.command("edit")
-def persona_editar(
-    persona: str,
-    funcao: Annotated[str | None, typer.Option()] = None,
-    agente: Annotated[str | None, typer.Option()] = None,
-    modelo: Annotated[str | None, typer.Option()] = None,
-    provedor: Annotated[str | None, typer.Option()] = None,
-    chefe: Annotated[str | None, typer.Option()] = None,
-    contexto: Annotated[int | None, typer.Option()] = None,
-    pode_criar: Annotated[bool | None, typer.Option()] = None,
-    personalidade: Annotated[
-        str | None, typer.Option(help="Tom, valores, estilo de trabalho e colaboração (texto livre).")
+@agent_app.command("edit")
+def agent_edit(
+    agent: str,
+    title: Annotated[str | None, typer.Option()] = None,
+    role: Annotated[str | None, typer.Option()] = None,
+    model: Annotated[str | None, typer.Option()] = None,
+    provider: Annotated[str | None, typer.Option()] = None,
+    manager: Annotated[str | None, typer.Option()] = None,
+    context: Annotated[int | None, typer.Option()] = None,
+    can_hire: Annotated[bool | None, typer.Option()] = None,
+    personality: Annotated[
+        str | None, typer.Option(help="Tone, values, work style and collaboration (free text).")
     ] = None,
-    fabrica: OpcFabrica = None,
+    factory: FactoryOption = None,
 ) -> None:
-    """Edita campos de uma persona; a memória é preservada."""
-    store = _fabrica(fabrica)
-    mudancas = {
+    """Edits an agent's fields; their memory is kept."""
+    store = _factory(factory)
+    changes = {
         k: v
         for k, v in {
-            "funcao": funcao,
-            "agente_base": agente,
-            "modelo": modelo,
-            "provedor": provedor,
-            "superior": _persona_uuid(store, chefe) if chefe else None,
-            "janela_contexto_max": contexto,
-            "pode_criar_personas": pode_criar,
-            "personalidade": personalidade,
+            "title": title,
+            "role": role,
+            "model": model,
+            "provider": provider,
+            "manager": _agent_uuid(store, manager) if manager else None,
+            "context_window_max": context,
+            "can_hire": can_hire,
+            "personality": personality,
         }.items()
         if v is not None
     }
     try:
-        p = AdminService(store).editar_persona(_persona_uuid(store, persona), **mudancas)
-    except (GestaoInvalida, AgenteNaoEncontrado, NaoEncontrado, ValueError) as exc:
+        p = AdminService(store).edit_agent(_agent_uuid(store, agent), **changes)
+    except (InvalidManagement, RoleNotFound, NotFound, ValueError) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"{p.nome} atualizada")
+    typer.echo(f"{p.name} updated")
 
 
-@persona_app.command("disable")
-def persona_desativar(persona: str, fabrica: OpcFabrica = None) -> None:
-    """Desativa uma persona (arquivos e memória ficam)."""
-    store = _fabrica(fabrica)
-    p = AdminService(store).editar_persona(_persona_uuid(store, persona), ativo=False)
-    typer.echo(f"{p.nome} desativada")
+@agent_app.command("disable")
+def agent_disable(agent: str, factory: FactoryOption = None) -> None:
+    """Disables an agent (files and memory stay)."""
+    store = _factory(factory)
+    p = AdminService(store).edit_agent(_agent_uuid(store, agent), active=False)
+    typer.echo(f"{p.name} disabled")
 
 
-@persona_app.command("retomar")
-def persona_retomar(persona: str, fabrica: OpcFabrica = None) -> None:
-    """Destrava uma persona travada. Com a fábrica no ar, a sessão é retomada na hora; senão, no próximo serve."""
-    from dark_factory.orchestrator.processos import RegistroServe
-    from dark_factory.orchestrator.session_state import EstadoSessoes
+@agent_app.command("resume")
+def agent_resume(agent: str, factory: FactoryOption = None) -> None:
+    """Unsticks a stuck agent. With the factory running, the session resumes right away; otherwise, on the next
+    serve."""
+    from dark_factory.orchestrator.processes import ServeRecord
+    from dark_factory.orchestrator.session_state import SessionStates
 
-    store = _fabrica(fabrica)
-    uuid_p = _persona_uuid(store, persona)
-    ativo = RegistroServe(store.runtime).ativo()
-    porta = ativo.porta if ativo else registry.carregar().porta_ui
-    url = f"http://127.0.0.1:{porta}/api/personas/{uuid_p}/retomar"
+    store = _factory(factory)
+    uuid_p = _agent_uuid(store, agent)
+    active = ServeRecord(store.runtime).active()
+    port = active.port if active else registry.load().ui_port
+    url = f"http://127.0.0.1:{port}/api/agents/{uuid_p}/resume"
     try:
         r = httpx.post(url, timeout=30)
         r.raise_for_status()
-        typer.echo(f"{persona} retomada")
+        typer.echo(f"{agent} resumed")
     except httpx.HTTPError:
-        EstadoSessoes(store.runtime).atualizar(uuid_p, travada=False, motivo=None, tentativas=0)
-        typer.echo(f"{persona} destravada; a fábrica não está no ar, a sessão volta no próximo serve")
+        SessionStates(store.runtime).update(uuid_p, stuck=False, reason=None, attempts=0)
+        typer.echo(f"{agent} unstuck; the factory is not running, the session comes back on the next serve")
 
 
-# ---------------------------------------------------------------- agentes
-@agente_app.command("list")
-def agente_listar(fabrica: OpcFabrica = None) -> None:
-    """Agentes-base e quem usa cada um."""
-    store = _fabrica(fabrica)
-    personas = store.listar_personas()
-    for a in Catalogo(store.carregar_fabrica()).listar():
-        usado = ", ".join(p.nome for p in Catalogo.usado_por(a, personas)) or "—"
-        typer.echo(f"{a.nome}\t{a.caminho}\tusado por: {usado}")
+# ---------------------------------------------------------------- roles
+@role_app.command("list")
+def role_list(factory: FactoryOption = None) -> None:
+    """Roles and who uses each one."""
+    store = _factory(factory)
+    agents = store.list_agents()
+    for a in Catalog(store.load_factory()).list_all():
+        used = ", ".join(p.name for p in Catalog.used_by(a, agents)) or "—"
+        typer.echo(f"{a.name}\t{a.path}\tused by: {used}")
 
 
-@agente_app.command("show")
-def agente_ver(agente: str, fabrica: OpcFabrica = None) -> None:
-    """Mostra o .md de um agente-base."""
+@role_app.command("show")
+def role_show(role: str, factory: FactoryOption = None) -> None:
+    """Shows a role's .md."""
     try:
-        a = Catalogo(_fabrica(fabrica).carregar_fabrica()).resolver(agente)
-    except AgenteNaoEncontrado as exc:
-        typer.secho(f"agente '{agente}' não encontrado", fg="red", err=True)
+        a = Catalog(_factory(factory).load_factory()).resolver(role)
+    except RoleNotFound as exc:
+        typer.secho(f"role '{role}' not found", fg="red", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"# {a.caminho}\n\n{a.texto}")
+    typer.echo(f"# {a.path}\n\n{a.text}")
 
 
-@agente_app.command("edit")
-def agente_editar(agente: str, fabrica: OpcFabrica = None) -> None:
-    """Abre o .md do agente-base no $EDITOR."""
-    store = _fabrica(fabrica)
+@role_app.command("edit")
+def role_edit(role: str, factory: FactoryOption = None) -> None:
+    """Opens the role's .md in $EDITOR."""
+    store = _factory(factory)
     try:
-        a = Catalogo(store.carregar_fabrica()).resolver(agente)
-    except AgenteNaoEncontrado as exc:
-        typer.secho(f"agente '{agente}' não encontrado", fg="red", err=True)
+        a = Catalog(store.load_factory()).resolver(role)
+    except RoleNotFound as exc:
+        typer.secho(f"role '{role}' not found", fg="red", err=True)
         raise typer.Exit(1) from exc
-    usado = [p.nome for p in Catalogo.usado_por(a, store.listar_personas())]
-    if len(usado) > 1:
-        typer.secho(f"Atenção: compartilhado por {', '.join(usado)}.", fg="yellow")
-    subprocess.run([os.environ.get("EDITOR", "vi"), str(a.caminho)], check=False)
+    used = [p.name for p in Catalog.used_by(a, store.list_agents())]
+    if len(used) > 1:
+        typer.secho(f"Warning: shared by {', '.join(used)}.", fg="yellow")
+    subprocess.run([os.environ.get("EDITOR", "vi"), str(a.path)], check=False)
 
 
-# ---------------------------------------------------------------- chat e administração
+# ---------------------------------------------------------------- chat and administration
 @app.command()
 def chat(
-    persona: Annotated[str | None, typer.Argument(help="Nome ou UUID da persona.")] = None,
-    admin: Annotated[bool, typer.Option("--admin", help="Abre o Claude Code com o MCP de administração.")] = False,
-    porta: Annotated[int | None, typer.Option()] = None,
-    fabrica: OpcFabrica = None,
+    agent: Annotated[str | None, typer.Argument(help="Name or UUID of the agent.")] = None,
+    admin: Annotated[bool, typer.Option("--admin", help="Opens Claude Code with the admin MCP.")] = False,
+    port: Annotated[int | None, typer.Option()] = None,
+    factory: FactoryOption = None,
 ) -> None:
-    """Conversa com uma persona da fábrica em execução, ou (--admin) gerencia a fábrica conversando."""
-    base = _url_base(porta)
+    """Chats with an agent of the running factory, or (--admin) manages the factory by conversation."""
+    base = _url_base(port)
     if admin:
         config = {"mcpServers": {"dark-factory-admin": {"type": "http", "url": f"{base}/admin/{token_admin()}"}}}
-        instrucao = (
-            "Você está administrando o dark_factory. Use as ferramentas do MCP dark-factory-admin para listar, criar "
-            "e editar fábricas, personas e agentes-base e para registrar demandas. Confirme mudanças com o usuário."
+        instruction = (
+            "You are administering dark_factory. Use the dark-factory-admin MCP tools to list, create and edit "
+            "factories, agents and roles, and to submit requests. Confirm changes with the user."
         )
-        os.execvp("claude", ["claude", "--mcp-config", json.dumps(config), "--append-system-prompt", instrucao])
-    if not persona:
-        typer.secho("informe a persona ou use --admin", fg="red", err=True)
+        os.execvp("claude", ["claude", "--mcp-config", json.dumps(config), "--append-system-prompt", instruction])
+    if not agent:
+        typer.secho("give an agent or use --admin", fg="red", err=True)
         raise typer.Exit(1)
-    uuid_p = _persona_uuid(_fabrica(fabrica), persona)
+    uuid_p = _agent_uuid(_factory(factory), agent)
     with httpx.Client(base_url=base, timeout=10) as c:
-        vistos = len(c.get(f"/api/personas/{uuid_p}/chat").json())
-        typer.echo("Ctrl+C para sair.")
+        seen_items = len(c.get(f"/api/agents/{uuid_p}/chat").json())
+        typer.echo("Ctrl+C to quit.")
         while True:
-            texto = typer.prompt("você")
-            c.post(f"/api/personas/{uuid_p}/chat", json={"texto": texto})
-            limite = time.monotonic() + 600
-            while time.monotonic() < limite:
+            text = typer.prompt("you")
+            c.post(f"/api/agents/{uuid_p}/chat", json={"text": text})
+            limit = time.monotonic() + 600
+            while time.monotonic() < limit:
                 time.sleep(1)
-                conversa = c.get(f"/api/personas/{uuid_p}/chat").json()
-                for m in conversa[vistos:]:
-                    if m["papel"] != "entrada":
-                        typer.echo(f"{'→' if m['papel'] == 'ferramenta' else persona}: {m['texto']}")
-                vistos = len(conversa)
+                conversation = c.get(f"/api/agents/{uuid_p}/chat").json()
+                for m in conversation[seen_items:]:
+                    if m["role"] != "entry":
+                        typer.echo(f"{'→' if m['role'] == 'tool' else agent}: {m['text']}")
+                seen_items = len(conversation)
                 if (
-                    c.get(f"/api/personas/{uuid_p}").json()["estado"].get("status") in ("ociosa", "aguardando_ordens")
-                    and conversa
+                    c.get(f"/api/agents/{uuid_p}").json()["state"].get("status") in ("idle", "awaiting_orders")
+                    and conversation
                 ):
                     break
 
 
 @app.command()
-def conectar(
-    ferramenta: Annotated[str, typer.Argument(help="claude ou cursor.")],
-    projeto: Annotated[
-        Path | None, typer.Option(help="Instala skills e commands só neste projeto, em vez de no seu usuário.")
+def connect(
+    tool: Annotated[str, typer.Argument(help="claude or cursor.")],
+    project: Annotated[
+        Path | None, typer.Option(help="Installs skills and commands only in this project, instead of for your user.")
     ] = None,
-    porta: Annotated[int | None, typer.Option(help="Porta do serve (padrão: a do registro).")] = None,
-    sem_mcp: Annotated[bool, typer.Option("--sem-mcp", help="Não registra o MCP de administração.")] = False,
+    port: Annotated[int | None, typer.Option(help="Port of the serve (default: the registry's).")] = None,
+    no_mcp: Annotated[bool, typer.Option("--no-mcp", help="Does not register the admin MCP.")] = False,
 ) -> None:
-    """Instala as skills e os commands /df-* no Claude Code ou no Cursor e registra o MCP de administração."""
-    from dark_factory.admin.conectar import FERRAMENTAS, instalar_arquivos, registrar_mcp_claude, registrar_mcp_cursor
+    """Installs the skills and the /df-* commands in Claude Code or Cursor and registers the admin MCP."""
+    from dark_factory.admin.connect import TOOLS, install_files, register_mcp_claude, register_mcp_cursor
 
-    if ferramenta not in FERRAMENTAS:
-        typer.secho("use: dark-factory conectar claude | cursor", fg="red", err=True)
+    if tool not in TOOLS:
+        typer.secho("use: dark-factory connect claude | cursor", fg="red", err=True)
         raise typer.Exit(1)
-    alvo = FERRAMENTAS[ferramenta]
-    destino = (projeto.resolve() if projeto else Path.home()) / alvo.pasta_usuario
-    instalados = instalar_arquivos(ferramenta, destino)
-    typer.echo(f"{len(instalados)} skills e commands instalados em {destino}")
-    if not sem_mcp:
-        url = f"{_url_base(porta)}/admin/{token_admin()}"
-        if ferramenta == "cursor":
-            registrar_mcp_cursor(Path.home() / ".cursor" / "mcp.json", url)
-            typer.echo("MCP dark-factory-admin registrado em ~/.cursor/mcp.json")
-        elif shutil.which("claude") and registrar_mcp_claude(url):
-            typer.echo("MCP dark-factory-admin registrado no Claude Code (escopo de usuário)")
+    target = TOOLS[tool]
+    destination = (project.resolve() if project else Path.home()) / target.user_folder
+    installed = install_files(tool, destination)
+    typer.echo(f"{len(installed)} skills and commands installed in {destination}")
+    if not no_mcp:
+        url = f"{_url_base(port)}/admin/{token_admin()}"
+        if tool == "cursor":
+            register_mcp_cursor(Path.home() / ".cursor" / "mcp.json", url)
+            typer.echo("MCP dark-factory-admin registered in ~/.cursor/mcp.json")
+        elif shutil.which("claude") and register_mcp_claude(url):
+            typer.echo("MCP dark-factory-admin registered in Claude Code (user scope)")
         else:
-            typer.secho("Não consegui registrar o MCP; rode o comando de `dark-factory admin-token`.", fg="yellow")
-    typer.echo(f"Reinicie o {alvo.nome}. Experimente /df-status com a fábrica no ar (dark-factory serve).")
+            typer.secho("Could not register the MCP; run the command from `dark-factory admin-token`.", fg="yellow")
+    typer.echo(f"Restart {target.name}. Try /df-status with the factory running (dark-factory serve).")
 
 
 @app.command("admin-token")
 def admin_token(
-    novo: Annotated[bool, typer.Option(help="Gera um token novo (invalida o anterior).")] = False,
-    porta: Annotated[int | None, typer.Option()] = None,
+    new_one: Annotated[
+        bool, typer.Option("--new", help="Generates a new token (invalidates the previous one).")
+    ] = False,
+    port: Annotated[int | None, typer.Option()] = None,
 ) -> None:
-    """Mostra como registrar o MCP de administração no seu Claude Code."""
-    token = token_admin(novo)
-    typer.echo(f"Token em {caminho_token_admin()} (permissão 0600).")
-    typer.echo(f"claude mcp add --transport http dark-factory-admin {_url_base(porta)}/admin/{token}")
+    """Shows how to register the admin MCP in your Claude Code."""
+    token = token_admin(new_one)
+    typer.echo(f"Token in {admin_token_path()} (permission 0600).")
+    typer.echo(f"claude mcp add --transport http dark-factory-admin {_url_base(port)}/admin/{token}")

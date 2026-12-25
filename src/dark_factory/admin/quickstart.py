@@ -1,7 +1,7 @@
-"""Primeira execução: detecta o que dá para detectar e cria uma fábrica pronta para receber demandas.
+"""First run: detects what can be detected and creates a factory ready to take requests.
 
-`detectar` não cria nada: devolve o que um assistente (Claude Code ou Cursor, pelo `/df-iniciar`) precisa para
-conversar com o usuário. `Plano` junta as respostas; `executar` cria a fábrica a partir dele.
+`detect` creates nothing: it returns what an assistant (Claude Code or Cursor, through `/df-start`) needs to talk with
+the user. `Plan` gathers the answers; `run` creates the factory from it.
 """
 
 from __future__ import annotations
@@ -13,16 +13,16 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from dark_factory.admin.fabricas import criar_fabrica
-from dark_factory.admin.modelos import listar_modelos
+from dark_factory.admin.factories import create_factory
 from dark_factory.admin.service import AdminService
-from dark_factory.domain.models import Gate
-from dark_factory.providers.isolamento import Nivel, verificar_sandbox_disponivel
+from dark_factory.admin.team_templates import list_teams
+from dark_factory.domain.models import Checks
+from dark_factory.providers.isolation import IsolationLevel, check_sandbox_available
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore
-from dark_factory.telemetry.pricing import modelos_sugeridos
+from dark_factory.telemetry.pricing import suggested_models
 
-GATES_POR_ARQUIVO = (
+CHECKS_BY_FILE = (
     ("pyproject.toml", ("uv run pytest -q", "pytest -q")),
     ("package.json", ("npm test", "pnpm test")),
     ("go.mod", ("go test ./...",)),
@@ -35,110 +35,110 @@ CLIS = (
     ("opencode", ("opencode", "--version")),
     ("gh", ("gh", "--version")),
 )
-TETO_PADRAO = 20.0
-MODELO_PADRAO = "feature"
-DEMANDA_EXEMPLO = (
-    "Exemplo: explicar no README como rodar os testes",
-    "Acrescente ao README uma seção curta que explique como instalar as dependências e rodar os testes. "
-    "É uma demanda de exemplo para ver a fábrica trabalhar de ponta a ponta.",
+DEFAULT_BUDGET = 20.0
+DEFAULT_TEAM = "feature"
+SAMPLE_REQUEST = (
+    "Sample: explain in the README how to run the tests",
+    "Add a short section to the README that explains how to install the dependencies and run the tests. "
+    "This is a sample request to watch the factory work end to end.",
 )
 
 
 @dataclass(frozen=True, slots=True)
-class Plano:
+class Plan:
     repo: str
-    nome: str
-    pasta: Path
-    modelo: str = MODELO_PADRAO
-    gate: str | None = None
-    teto: float | None = TETO_PADRAO
-    isolamento: str = Nivel.REGRAS.value
+    name: str
+    folder: Path
+    team: str = DEFAULT_TEAM
+    checks: str | None = None
+    budget: float | None = DEFAULT_BUDGET
+    isolation: str = IsolationLevel.RULES.value
     branch: str = "main"
-    conectar: str = "nenhum"
-    demanda_exemplo: bool = False
+    connect: str = "none"
+    sample_request: bool = False
 
 
-def arquivos_da_raiz(repo: str) -> list[str]:
-    """Nomes na raiz do repositório alvo, quando ele é local (pasta comum, clone ou repositório bare)."""
-    pasta = Path(repo).expanduser()
-    if not pasta.is_dir():
+def root_files(repo: str) -> list[str]:
+    """Names at the root of the target repository, when it is local (a plain folder, a clone or a bare repository)."""
+    folder = Path(repo).expanduser()
+    if not folder.is_dir():
         return []
-    saida = subprocess.run(
-        ["git", "-C", str(pasta), "ls-tree", "--name-only", "HEAD"], capture_output=True, text=True, check=False
+    output = subprocess.run(
+        ["git", "-C", str(folder), "ls-tree", "--name-only", "HEAD"], capture_output=True, text=True, check=False
     )
-    return saida.stdout.split() if saida.returncode == 0 else sorted(a.name for a in pasta.iterdir())
+    return output.stdout.split() if output.returncode == 0 else sorted(a.name for a in folder.iterdir())
 
 
-def gates_para(arquivos: list[str]) -> list[str]:
-    """Comandos de teste sugeridos pelos arquivos da raiz; o primeiro é o recomendado."""
-    return [g for arquivo, gates in GATES_POR_ARQUIVO if arquivo in arquivos for g in gates]
+def checks_for(files: list[str]) -> list[str]:
+    """Test commands suggested by the root files; the first one is the recommended one."""
+    return [g for file, checks in CHECKS_BY_FILE if file in files for g in checks]
 
 
-def nome_do_repo(repo: str) -> str:
+def repo_name(repo: str) -> str:
     base = repo.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1].removesuffix(".git")
-    return base or "fabrica"
+    return base or "factory"
 
 
-def pasta_padrao(nome: str) -> Path:
-    return Path.home() / "fabricas" / (re.sub(r"[^a-z0-9]+", "-", nome.lower()).strip("-") or "fabrica")
+def default_folder(name: str) -> Path:
+    return Path.home() / "factories" / (re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "factory")
 
 
-def versao_da_cli(args: tuple[str, ...]) -> str | None:
+def cli_version(args: tuple[str, ...]) -> str | None:
     if not shutil.which(args[0]):
         return None
     try:
-        saida = subprocess.run(list(args), capture_output=True, text=True, timeout=20).stdout.strip()
+        output = subprocess.run(list(args), capture_output=True, text=True, timeout=20).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
-    return saida.splitlines()[0] if saida else args[0]
+    return output.splitlines()[0] if output else args[0]
 
 
-def conectar_padrao(clis: dict[str, str | None]) -> str:
-    return "claude" if clis.get("claude") else "cursor" if clis.get("cursor") else "nenhum"
+def connect_default(clis: dict[str, str | None]) -> str:
+    return "claude" if clis.get("claude") else "cursor" if clis.get("cursor") else "none"
 
 
-def detectar(repo: str | None) -> dict[str, Any]:
-    """Tudo o que o assistente precisa para conversar, sem criar nada."""
-    alvo = repo or (str(Path.cwd()) if (Path.cwd() / ".git").exists() else None)
-    gates = gates_para(arquivos_da_raiz(alvo)) if alvo else []
-    clis = {nome: versao_da_cli(args) for nome, args in CLIS}
-    nome = nome_do_repo(alvo) if alvo else None
+def detect(repo: str | None) -> dict[str, Any]:
+    """Everything the assistant needs for the conversation, without creating anything."""
+    target = repo or (str(Path.cwd()) if (Path.cwd() / ".git").exists() else None)
+    checks = checks_for(root_files(target)) if target else []
+    clis = {name: cli_version(args) for name, args in CLIS}
+    name = repo_name(target) if target else None
     return {
-        "repo": alvo,
-        "gates": gates,
+        "repo": target,
+        "checks": checks,
         "clis": clis,
-        "modelos_de_equipe": [{"nome": m.nome, "descricao": m.descricao} for m in listar_modelos()],
-        "modelos_llm": modelos_sugeridos(),
-        "sandbox": verificar_sandbox_disponivel() or "disponível",
-        "isolamentos": [n.value for n in Nivel],
-        "fabricas": [{"raiz": str(r), "existe": (r / "FACTORY.md").exists()} for r in registry.carregar().fabricas],
-        "padroes": {
-            "nome": nome,
-            "pasta": str(pasta_padrao(nome)) if nome else None,
-            "modelo": MODELO_PADRAO,
-            "gate": gates[0] if gates else None,
-            "teto": TETO_PADRAO,
-            "isolamento": Nivel.REGRAS.value,
-            "conectar": conectar_padrao(clis),
+        "team_templates": [{"name": m.name, "description": m.description} for m in list_teams()],
+        "llm_models": suggested_models(),
+        "sandbox": check_sandbox_available() or "available",
+        "isolation_levels": [n.value for n in IsolationLevel],
+        "factories": [{"root": str(r), "exists": (r / "FACTORY.md").exists()} for r in registry.load().factories],
+        "defaults": {
+            "name": name,
+            "folder": str(default_folder(name)) if name else None,
+            "team": DEFAULT_TEAM,
+            "checks": checks[0] if checks else None,
+            "budget": DEFAULT_BUDGET,
+            "isolation": IsolationLevel.RULES.value,
+            "connect": connect_default(clis),
         },
     }
 
 
-async def executar(plano: Plano) -> FactoryStore:
-    """Cria a fábrica do plano. Sem gate e com o alvo remoto, detecta o gate no clone recém-feito."""
-    store = await criar_fabrica(
-        plano.pasta, plano.nome, plano.repo, plano.branch, (), plano.teto, plano.gate, plano.modelo
+async def run(plan: Plan) -> FactoryStore:
+    """Creates the factory from the plan. Without checks and with a remote target, detects them in the fresh clone."""
+    store = await create_factory(
+        plan.folder, plan.name, plan.repo, plan.branch, (), plan.budget, plan.checks, plan.team
     )
-    f = store.carregar_fabrica()
-    gate = plano.gate or next(iter(gates_para(arquivos_da_raiz(str(store.raiz / "repo")))), None)
-    mudancas: dict[str, Any] = {}
-    if gate and f.gates is None:
-        mudancas["gates"] = Gate(gate)
-    if plano.isolamento != f.isolamento:
-        mudancas["isolamento"] = plano.isolamento
-    if mudancas:
-        store.salvar_fabrica(replace(f, **mudancas))
-        store.commit("quickstart: gate e isolamento")
-    if plano.demanda_exemplo:
-        AdminService(store).registrar_demanda(*DEMANDA_EXEMPLO, origem="quickstart")
+    f = store.load_factory()
+    checks = plan.checks or next(iter(checks_for(root_files(str(store.root / "repo")))), None)
+    changes: dict[str, Any] = {}
+    if checks and f.checks is None:
+        changes["checks"] = Checks(checks)
+    if plan.isolation != f.isolation:
+        changes["isolation"] = plan.isolation
+    if changes:
+        store.save_factory(replace(f, **changes))
+        store.commit("quickstart: checks and isolation")
+    if plan.sample_request:
+        AdminService(store).submit_request(*SAMPLE_REQUEST, source="quickstart")
     return store

@@ -1,13 +1,13 @@
-"""O que vale para qualquer provedor: o ambiente do processo da sessão."""
+"""What holds for every provider: the environment of the session process."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from dark_factory.providers.base import VARIAVEL_PERSONA, ambiente_da_sessao
-from tests.support.sessao import PERSONA_DA_SESSAO, sessao_spec
+from dark_factory.providers.base import AGENT_VARIABLE, session_env
+from tests.support.session import SESSION_AGENT, session_spec
 
 
-def test_ambiente_da_sessao_marca_o_processo_com_o_uuid_da_persona(tmp_path: Path) -> None:
-    """A marca permite achar sessões órfãs e faz a CLI recusar comandos perigosos dentro de uma persona."""
-    assert ambiente_da_sessao(sessao_spec(tmp_path))[VARIAVEL_PERSONA] == PERSONA_DA_SESSAO
+def test_session_environment_marks_the_process_with_the_agent_uuid(tmp_path: Path) -> None:
+    """The mark lets the factory find orphan sessions and makes the CLI refuse dangerous commands inside an agent."""
+    assert session_env(session_spec(tmp_path))[AGENT_VARIABLE] == SESSION_AGENT

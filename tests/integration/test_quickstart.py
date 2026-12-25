@@ -1,4 +1,4 @@
-"""Primeira execução: `quickstart` detecta o gate pela linguagem, pergunta o mínimo e cria a fábrica."""
+"""First run: `quickstart` detects the checks from the language, asks the minimum and creates the factory."""
 
 from __future__ import annotations
 
@@ -8,23 +8,23 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from dark_factory.admin.modelos import carregar_modelo
+from dark_factory.admin.team_templates import load_team_template
 from dark_factory.cli import app
 from dark_factory.store.factory_store import FactoryStore
-from tests.support.projetos import repo_alvo, sem_clis_de_provedor
+from tests.support.projects import target_repo, without_provider_clis
 
 
 @pytest.fixture(autouse=True)
-def sem_clis(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
-    sem_clis_de_provedor(monkeypatch, home)
+def no_clis(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    without_provider_clis(monkeypatch, home)
 
 
-def _repo(tmp_path: Path, arquivo: str) -> Path:
-    return repo_alvo(tmp_path / f"alvo-{arquivo.replace('.', '-')}", arquivo)
+def _repo(tmp_path: Path, file: str) -> Path:
+    return target_repo(tmp_path / f"target-{file.replace('.', '-')}", file)
 
 
 @pytest.mark.parametrize(
-    ("arquivo", "gate"),
+    ("file", "checks"),
     [
         ("pyproject.toml", "uv run pytest -q"),
         ("package.json", "npm test"),
@@ -32,51 +32,52 @@ def _repo(tmp_path: Path, arquivo: str) -> Path:
         ("Cargo.toml", "cargo test"),
     ],
 )
-def test_interativo_detecta_o_gate_de_cada_linguagem(tmp_path: Path, arquivo: str, gate: str) -> None:
-    repo = _repo(tmp_path, arquivo)
-    pasta = tmp_path / "fab"
-    # repo, nome, pasta, modelo, gate (aceita o detectado), teto, isolamento, conectar, demanda de exemplo
-    entradas = f"{repo}\nAlfa\n{pasta}\nbugfix\n\n15\nregras\nnenhum\ny\n"
+def test_interactive_detects_the_checks_of_each_language(tmp_path: Path, file: str, checks: str) -> None:
+    repo = _repo(tmp_path, file)
+    folder = tmp_path / "fac"
+    # repo, name, folder, team, checks (accept the detected one), budget, isolation, connect, sample request
+    entries = f"{repo}\nAlfa\n{folder}\nbugfix\n\n15\nrules\nnone\ny\n"
 
-    r = CliRunner().invoke(app, ["quickstart"], input=entradas)
+    r = CliRunner().invoke(app, ["quickstart"], input=entries)
 
     assert r.exit_code == 0, r.output
-    assert f"[{gate}]" in r.output
-    f = FactoryStore(pasta).carregar_fabrica()
-    assert f.nome == "Alfa" and f.gates is not None and f.gates.comando == gate
-    assert f.teto_gasto_usd == 15 and f.isolamento == "regras"
-    assert {p.nome for p in FactoryStore(pasta).listar_personas()} >= {"Supervisor", "Revisor"}
-    assert len(FactoryStore(pasta).listar_personas()) == len(carregar_modelo("bugfix").personas)
-    assert len(list((pasta / "demandas" / "entrada").glob("*.md"))) == 1
+    assert f"[{checks}]" in r.output
+    f = FactoryStore(folder).load_factory()
+    assert f.name == "Alfa" and f.checks is not None and f.checks.command == checks
+    assert f.budget_usd == 15 and f.isolation == "rules"
+    assert {p.name for p in FactoryStore(folder).list_agents()} >= {"Supervisor", "Reviewer"}
+    assert len(FactoryStore(folder).list_agents()) == len(load_team_template("bugfix").agents)
+    assert len(FactoryStore(folder).pending_requests()) == 1
 
 
-def test_nao_interativo_com_sim_usa_os_padroes(tmp_path: Path, home: Path) -> None:
+def test_non_interactive_with_yes_uses_the_defaults(tmp_path: Path, home: Path) -> None:
     repo = _repo(tmp_path, "pyproject.toml")
-    r = CliRunner().invoke(app, ["quickstart", "--repo", str(repo), "--sim", "--sem-demanda-exemplo"])
+    r = CliRunner().invoke(app, ["quickstart", "--repo", str(repo), "--yes", "--no-sample-request"])
 
     assert r.exit_code == 0, r.output
-    pasta = home / "fabricas" / "alvo-pyproject-toml"
-    f = FactoryStore(pasta).carregar_fabrica()
-    assert f.gates is not None and f.gates.comando == "uv run pytest -q"
-    assert f.teto_gasto_usd == 20 and f.isolamento == "regras"
-    assert not list((pasta / "demandas" / "entrada").glob("*.md"))
-    assert f"dark-factory serve -f {pasta}" in r.output
+    folder = home / "factories" / "target-pyproject-toml"
+    f = FactoryStore(folder).load_factory()
+    assert f.checks is not None and f.checks.command == "uv run pytest -q"
+    assert f.budget_usd == 20 and f.isolation == "rules"
+    assert not FactoryStore(folder).pending_requests()
+    assert f"dark-factory serve -f {folder}" in r.output
 
 
-def test_detectar_em_json_nao_cria_nada(tmp_path: Path, home: Path) -> None:
+def test_detect_as_json_creates_nothing(tmp_path: Path, home: Path) -> None:
     repo = _repo(tmp_path, "package.json")
-    r = CliRunner().invoke(app, ["quickstart", "--detectar", "--json", "--repo", str(repo)])
+    r = CliRunner().invoke(app, ["quickstart", "--detect", "--json", "--repo", str(repo)])
 
     assert r.exit_code == 0, r.output
-    dados = json.loads(r.output)
-    assert dados["gates"] == ["npm test", "pnpm test"]
-    assert dados["clis"] == {"claude": None, "cursor": None, "opencode": None, "gh": None}
-    assert {m["nome"] for m in dados["modelos_de_equipe"]} == {"feature", "bugfix", "refatoracao"}
-    assert dados["padroes"]["conectar"] == "nenhum" and dados["padroes"]["gate"] == "npm test"
-    assert not (home / "fabricas").exists()
+    data = json.loads(r.output)
+    assert data["checks"] == ["npm test", "pnpm test"]
+    assert data["clis"] == {"claude": None, "cursor": None, "opencode": None, "gh": None}
+    assert {m["name"] for m in data["team_templates"]} == {"feature", "bugfix", "refactor"}
+    assert data["defaults"]["connect"] == "none" and data["defaults"]["checks"] == "npm test"
+    assert set(data) >= {"llm_models", "isolation_levels", "sandbox", "factories"}
+    assert not (home / "factories").exists()
 
 
-def test_conectar_invalido_recusa_antes_de_criar(tmp_path: Path) -> None:
+def test_invalid_connect_is_refused_before_creating(tmp_path: Path) -> None:
     repo = _repo(tmp_path, "go.mod")
-    r = CliRunner().invoke(app, ["quickstart", "--repo", str(repo), "--sim", "--conectar", "vim"])
-    assert r.exit_code == 1 and "claude, cursor ou nenhum" in r.output
+    r = CliRunner().invoke(app, ["quickstart", "--repo", str(repo), "--yes", "--connect", "vim"])
+    assert r.exit_code == 1 and "claude, cursor" in r.output

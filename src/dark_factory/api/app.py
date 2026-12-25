@@ -13,86 +13,86 @@ from mcp.server import MCPServer
 
 from dark_factory.api import (
     events,
-    routes_cerebro,
-    routes_fabrica,
-    routes_lineage,
-    routes_personas,
-    routes_quadro,
-    routes_relatorio,
+    routes_agents,
+    routes_board,
+    routes_factory,
+    routes_history,
+    routes_knowledge,
+    routes_report,
 )
-from dark_factory.mcp_server.server import ASGIApp, Escopo, app_mcp
-from dark_factory.orchestrator.runtime import Orquestrador
-from dark_factory.orchestrator.watchdog import vigiar_host, vigiar_turnos
+from dark_factory.mcp_server.server import ASGIApp, Scope, app_mcp
+from dark_factory.orchestrator.runtime import Orchestrator
+from dark_factory.orchestrator.watchdog import watch_host, watch_turns
 
 
-def _pasta_ui() -> Path:
+def _ui_folder() -> Path:
     return Path(str(resources.files("dark_factory").joinpath("ui")))
 
 
-async def _vigiar_demandas(orq: Orquestrador, intervalo: float) -> None:
+async def _watch_requests(orch: Orchestrator, interval: float) -> None:
     while True:
-        orq.intake.entregar_pendentes()
-        await asyncio.sleep(intervalo)
+        orch.intake.deliver_pending()
+        await asyncio.sleep(interval)
 
 
-def criar_app(orq: Orquestrador, mcps: tuple[MCPServer, ...] = (), intervalo_demandas: float = 2.0) -> FastAPI:
-    """API REST + SSE + UI. O lifespan roda o gerenciador de sessões de cada MCP em `mcps`;
-    use `com_mcp` para servir /mcp/<token> e /admin/<token> no mesmo processo."""
+def create_app(orch: Orchestrator, mcps: tuple[MCPServer, ...] = (), requests_interval: float = 2.0) -> FastAPI:
+    """REST API + SSE + UI. The lifespan runs the session manager of each MCP in `mcps`;
+    use `with_mcp` to serve /mcp/<token> and /admin/<token> in the same process."""
 
     @contextlib.asynccontextmanager
-    async def ciclo(_: FastAPI) -> AsyncIterator[None]:
-        vigia = asyncio.create_task(_vigiar_demandas(orq, intervalo_demandas))
-        watchdog = asyncio.create_task(vigiar_turnos(orq.supervisor, orq.ociosidade))
-        host = asyncio.create_task(vigiar_host(orq.fluxo))
-        async with contextlib.AsyncExitStack() as pilha:
+    async def cycle(_: FastAPI) -> AsyncIterator[None]:
+        watches = asyncio.create_task(_watch_requests(orch, requests_interval))
+        watchdog = asyncio.create_task(watch_turns(orch.supervisor, orch.idleness))
+        host = asyncio.create_task(watch_host(orch.flow))
+        async with contextlib.AsyncExitStack() as stack:
             for mcp in mcps:
-                await pilha.enter_async_context(mcp.session_manager.run())
-            orq.agendador.retomar_apos_reinicio()
+                await stack.enter_async_context(mcp.session_manager.run())
+            orch.scheduler.resume_after_restart()
             try:
                 yield
             finally:
-                vigia.cancel()
+                watches.cancel()
                 watchdog.cancel()
                 host.cancel()
-                await orq.parar()
+                await orch.stop()
 
-    app = FastAPI(title="dark_factory", lifespan=ciclo)
-    app.state.orq = orq
-    app.include_router(routes_fabrica.router)
-    app.include_router(routes_personas.router)
-    app.include_router(routes_cerebro.router)
-    app.include_router(routes_quadro.router)
-    app.include_router(routes_lineage.router)
-    app.include_router(routes_relatorio.router)
+    app = FastAPI(title="dark_factory", lifespan=cycle)
+    app.state.orch = orch
+    app.include_router(routes_factory.router)
+    app.include_router(routes_agents.router)
+    app.include_router(routes_knowledge.router)
+    app.include_router(routes_board.router)
+    app.include_router(routes_history.router)
+    app.include_router(routes_report.router)
     app.include_router(events.router)
-    ui = _pasta_ui()
+    ui = _ui_folder()
     if ui.is_dir():
         app.mount("/", StaticFiles(directory=ui, html=True), name="ui")
     return app
 
 
-class Despachante:
-    """Um só servidor: /mcp/... vai para o MCP da fábrica, /admin/... para o MCP de administração e o
-    resto (e o lifespan) para a API."""
+class Dispatcher:
+    """A single server: /mcp/... goes to the factory MCP, /admin/... to the admin MCP and everything else
+    (and the lifespan) to the API."""
 
-    def __init__(self, api: FastAPI, rotas: dict[str, ASGIApp]) -> None:
+    def __init__(self, api: FastAPI, routes: dict[str, ASGIApp]) -> None:
         self.api = api
-        self.rotas = rotas
+        self.routes = routes
 
-    async def __call__(self, scope: Escopo, receive: Any, send: Any) -> None:
+    async def __call__(self, scope: Scope, receive: Any, send: Any) -> None:
         if scope["type"] == "http":
-            for prefixo, app in self.rotas.items():
-                if scope["path"].startswith(prefixo + "/"):
+            for prefix, app in self.routes.items():
+                if scope["path"].startswith(prefix + "/"):
                     await app(scope, receive, send)
                     return
         await self.api(scope, receive, send)
 
 
-def com_mcp(
-    orq: Orquestrador, mcp: MCPServer, admin: MCPServer | None = None, intervalo_demandas: float = 2.0
-) -> Despachante:
-    rotas: dict[str, ASGIApp] = {"/mcp": app_mcp(mcp, "/mcp")[1]}
+def with_mcp(
+    orch: Orchestrator, mcp: MCPServer, admin: MCPServer | None = None, requests_interval: float = 2.0
+) -> Dispatcher:
+    routes: dict[str, ASGIApp] = {"/mcp": app_mcp(mcp, "/mcp")[1]}
     if admin is not None:
-        rotas["/admin"] = app_mcp(admin, "/admin")[1]
-    servidores = (mcp, admin) if admin is not None else (mcp,)
-    return Despachante(criar_app(orq, servidores, intervalo_demandas), rotas)
+        routes["/admin"] = app_mcp(admin, "/admin")[1]
+    servers = (mcp, admin) if admin is not None else (mcp,)
+    return Dispatcher(create_app(orch, servers, requests_interval), routes)

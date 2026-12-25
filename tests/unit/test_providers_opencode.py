@@ -1,4 +1,4 @@
-"""Adaptador do OpenCode (`opencode run --format json`): tradução dos streams gravados e configuração da sessão."""
+"""OpenCode adapter (`opencode run --format json`): translating recorded streams and the session configuration."""
 
 from __future__ import annotations
 
@@ -9,95 +9,95 @@ from pathlib import Path
 import pytest
 
 from dark_factory.providers.base import AdapterEvent
-from dark_factory.providers.isolamento import Fronteira, Nivel
-from dark_factory.providers.opencode import OpenCodeAdapter, traduzir
-from tests.support.sessao import sessao_spec
+from dark_factory.providers.isolation import Boundary, IsolationLevel
+from dark_factory.providers.opencode import OpenCodeAdapter, translate
+from tests.support.session import session_spec
 
-STREAMS_GRAVADOS = Path(__file__).parent.parent / "fixtures" / "streams"
-
-
-def _traduzir_gravado(nome: str) -> list[AdapterEvent]:
-    eventos: list[AdapterEvent] = []
-    custo = 0.0
-    for linha in (STREAMS_GRAVADOS / nome).read_text().splitlines():
-        novos, custo = traduzir(json.loads(linha), custo)
-        eventos += novos
-    return eventos
+RECORDED_STREAMS = Path(__file__).parent.parent / "fixtures" / "streams"
 
 
-def test_turno_gravado_com_ferramenta_soma_o_custo_dos_passos_num_so_fim_de_turno() -> None:
-    eventos = _traduzir_gravado("opencode_simple.jsonl")
-
-    tipos = [e.tipo for e in eventos]
-    assert tipos == ["sessao", "texto", "ferramenta", "uso", "sessao", "texto", "uso", "fim_turno"]
-    fim = eventos[-1]
-    assert fim.custo_usd is not None and abs(fim.custo_usd - (0.002297525 + 0.000231615)) < 1e-9
-    assert fim.dados["sessao_id"] == eventos[0].dados["sessao_id"]
-    assert eventos[2].dados == {"nome": "glob", "entrada": {"pattern": "*"}}
-    assert eventos[3].contexto == 4 + 17829 and eventos[3].tokens_out == 137
+def _translate_recorded(name: str) -> list[AdapterEvent]:
+    events: list[AdapterEvent] = []
+    cost = 0.0
+    for line in (RECORDED_STREAMS / name).read_text().splitlines():
+        new, cost = translate(json.loads(line), cost)
+        events += new
+    return events
 
 
-def test_turno_retomado_continua_na_mesma_sessao_e_o_custo_recomeca() -> None:
-    eventos = _traduzir_gravado("opencode_multiturn.jsonl")
+def test_recorded_turn_with_a_tool_adds_up_the_step_costs_in_a_single_turn_end() -> None:
+    events = _translate_recorded("opencode_simple.jsonl")
 
-    fins = [e for e in eventos if e.tipo == "fim_turno"]
-    assert len(fins) == 2
-    assert fins[0].dados["sessao_id"] == fins[1].dados["sessao_id"]
-    assert fins[0].custo_usd is not None and fins[1].custo_usd is not None
-    assert fins[0].custo_usd == pytest.approx(0.00026695 + 0.000247455)  # os dois passos do 1º turno
-    assert fins[1].custo_usd == pytest.approx(0.00020171)  # o 2º turno recomeça do zero
-    assert any("bloqueado" in str(e.dados.get("texto")) for e in eventos if e.tipo == "texto")
-
-
-def test_erro_do_opencode_vira_evento_de_erro_com_a_mensagem() -> None:
-    evento = {"type": "error", "error": {"name": "APIError", "data": {"message": "Update OpenCode"}}}
-    eventos, _ = traduzir(evento, 0.0)
-    assert [(e.tipo, e.dados) for e in eventos] == [("erro", {"mensagem": "Update OpenCode"})]
+    kinds = [e.kind for e in events]
+    assert kinds == ["session", "text", "tool", "usage", "session", "text", "usage", "turn_end"]
+    end = events[-1]
+    assert end.cost_usd is not None and abs(end.cost_usd - (0.002297525 + 0.000231615)) < 1e-9
+    assert end.data["session_id"] == events[0].data["session_id"]
+    assert events[2].data == {"name": "glob", "input": {"pattern": "*"}}
+    assert events[3].context == 4 + 17829 and events[3].tokens_out == 137
 
 
-def test_retomada_usa_session_e_nunca_pede_permissao(tmp_path: Path) -> None:
+def test_resumed_turn_stays_in_the_same_session_and_the_cost_restarts() -> None:
+    events = _translate_recorded("opencode_multiturn.jsonl")
+
+    ends = [e for e in events if e.kind == "turn_end"]
+    assert len(ends) == 2
+    assert ends[0].data["session_id"] == ends[1].data["session_id"]
+    assert ends[0].cost_usd is not None and ends[1].cost_usd is not None
+    assert ends[0].cost_usd == pytest.approx(0.00026695 + 0.000247455)  # the two steps of the 1st turn
+    assert ends[1].cost_usd == pytest.approx(0.00020171)  # the 2nd turn starts from zero
+    assert any("blocked" in str(e.data.get("text")) for e in events if e.kind == "text")
+
+
+def test_opencode_error_becomes_an_error_event_with_the_message() -> None:
+    event = {"type": "error", "error": {"name": "APIError", "data": {"message": "Update OpenCode"}}}
+    events, _ = translate(event, 0.0)
+    assert [(e.kind, e.data) for e in events] == [("error", {"message": "Update OpenCode"})]
+
+
+def test_resume_uses_session_and_never_asks_for_permission(tmp_path: Path) -> None:
     a = OpenCodeAdapter()
-    a._sessao_id = "ses_1"
-    args = a.argumentos(sessao_spec(tmp_path), "oi")
-    assert args[-4:] == ["--session", "ses_1", "--", "oi"] and "--dangerously-skip-permissions" in args
+    a._session_id = "ses_1"
+    args = a.arguments(session_spec(tmp_path), "hi")
+    assert args[-4:] == ["--session", "ses_1", "--", "hi"] and "--dangerously-skip-permissions" in args
 
 
-def test_configuracao_da_sessao_traz_contexto_mcp_e_comandos_negados(tmp_path: Path) -> None:
-    spec = sessao_spec(tmp_path, negar_comandos=("git push",))
+def test_session_configuration_has_context_mcp_and_denied_commands(tmp_path: Path) -> None:
+    spec = session_spec(tmp_path, deny_commands=("git push",))
     a = OpenCodeAdapter()
-    a.preparar(spec)
+    a.prepare(spec)
 
     config = json.loads((spec.dir_runtime / "opencode.json").read_text())
-    assert config["instructions"] == [str(spec.contexto_md)]
+    assert config["instructions"] == [str(spec.context_md)]
     assert config["mcp"]["dark-factory"] == {"type": "remote", "url": "http://127.0.0.1:1/mcp/tok", "enabled": True}
     assert config["permission"]["bash"] == {"*": "allow", "git push": "deny", "git push *": "deny"}
-    assert "read" not in config["permission"]  # nível nenhum: só os comandos negados
-    assert a.ambiente(spec) == {"OPENCODE_CONFIG": str(spec.dir_runtime / "opencode.json")}
+    assert "read" not in config["permission"]  # level none: only the denied commands
+    assert a.env(spec) == {"OPENCODE_CONFIG": str(spec.dir_runtime / "opencode.json")}
 
 
-def test_no_nivel_regras_nega_caminhos_relativos_a_raiz_e_o_que_fica_fora_dela(tmp_path: Path) -> None:
-    fabrica = tmp_path / "fab"
-    trabalho = fabrica / "worktrees" / "ana"
-    trabalho.mkdir(parents=True)
-    fronteira = Fronteira(Nivel.REGRAS, trabalho, tmp_path / "tmp", (fabrica / "specs", tmp_path / "home" / ".ssh"))
+def test_rules_level_denies_paths_relative_to_the_root_and_what_is_outside_it(tmp_path: Path) -> None:
+    factory = tmp_path / "fac"
+    work = factory / "worktrees" / "ana"
+    work.mkdir(parents=True)
+    boundary = Boundary(IsolationLevel.RULES, work, tmp_path / "tmp", (factory / "specs", tmp_path / "home" / ".ssh"))
 
-    permissoes = fronteira.permissoes_opencode((), fabrica)
+    permissions = boundary.opencode_permissions((), factory)
 
-    assert permissoes["read"]["specs"] == permissoes["read"]["specs/*"] == "deny"
-    assert permissoes["read"][".env*"] == "deny" and permissoes["edit"] == permissoes["read"]
-    assert not any(".ssh" in chave for chave in permissoes["read"])  # fora da raiz: external_directory
-    assert permissoes["external_directory"] == "deny"
+    assert permissions["read"]["specs"] == permissions["read"]["specs/*"] == "deny"
+    assert permissions["read"][".env*"] == "deny" and permissions["edit"] == permissions["read"]
+    assert not any(".ssh" in key for key in permissions["read"])  # outside the root: external_directory
+    assert permissions["external_directory"] == "deny"
 
 
-def test_configuracao_usa_a_raiz_do_git_acima_da_pasta_da_sessao(tmp_path: Path) -> None:
+def test_configuration_uses_the_git_root_above_the_session_folder(tmp_path: Path) -> None:
     import subprocess
 
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    trabalho = tmp_path / "worktrees" / "ana"
-    trabalho.mkdir(parents=True)
+    work = tmp_path / "worktrees" / "ana"
+    work.mkdir(parents=True)
     spec = replace(
-        sessao_spec(trabalho),
-        fronteira=Fronteira(Nivel.REGRAS, trabalho, tmp_path / "tmp", (tmp_path / "specs",)),
+        session_spec(work),
+        boundary=Boundary(IsolationLevel.RULES, work, tmp_path / "tmp", (tmp_path / "specs",)),
     )
-    config = OpenCodeAdapter().configuracao(spec)
+    config = OpenCodeAdapter().configuration(spec)
     assert config["permission"]["read"]["specs/*"] == "deny"

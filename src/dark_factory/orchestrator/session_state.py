@@ -6,51 +6,51 @@ from pathlib import Path
 
 
 @dataclass(frozen=True, slots=True)
-class EstadoSessao:
-    """O que sobrevive à sessão e ao processo: como retomá-la e se a persona está travada."""
+class SessionState:
+    """What outlives the session and the process: how to resume it and whether the agent is stuck."""
 
-    sessao_id: str | None = None
-    ultima_entrada: str | None = None
-    tentativas: int = 0
-    em_turno: bool = False  # True do envio até o fim do turno: se o processo morrer aqui, o turno se perdeu
-    travada: bool = False
-    motivo: str | None = None
+    session_id: str | None = None
+    last_entry: str | None = None
+    attempts: int = 0
+    in_turn: bool = False  # True from sending until the turn ends: if the process dies here, the turn was lost
+    stuck: bool = False
+    reason: str | None = None
 
 
-class EstadoSessoes:
-    """Um estado.json por persona em .runtime/sessoes/<uuid>/."""
+class SessionStates:
+    """One state.json per agent in .runtime/sessions/<uuid>/."""
 
     def __init__(self, runtime: Path) -> None:
-        self.pasta = runtime / "sessoes"
+        self.folder = runtime / "sessions"
 
-    def _arquivo(self, uuid: str) -> Path:
-        return self.pasta / uuid / "estado.json"
+    def _file(self, uuid: str) -> Path:
+        return self.folder / uuid / "state.json"
 
-    def ler(self, uuid: str) -> EstadoSessao:
-        arq = self._arquivo(uuid)
-        if not arq.exists():
-            return EstadoSessao()
-        dados = json.loads(arq.read_text(encoding="utf-8"))
-        return EstadoSessao(**{k: v for k, v in dados.items() if k in EstadoSessao.__dataclass_fields__})
+    def read(self, uuid: str) -> SessionState:
+        file = self._file(uuid)
+        if not file.exists():
+            return SessionState()
+        data = json.loads(file.read_text(encoding="utf-8"))
+        return SessionState(**{k: v for k, v in data.items() if k in SessionState.__dataclass_fields__})
 
-    def gravar(self, uuid: str, estado: EstadoSessao) -> None:
-        arq = self._arquivo(uuid)
-        arq.parent.mkdir(parents=True, exist_ok=True)
-        temporario = arq.with_suffix(".tmp")
-        temporario.write_text(json.dumps(asdict(estado), ensure_ascii=False), encoding="utf-8")
-        temporario.replace(arq)
+    def write(self, uuid: str, state: SessionState) -> None:
+        file = self._file(uuid)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        temp = file.with_suffix(".tmp")
+        temp.write_text(json.dumps(asdict(state), ensure_ascii=False), encoding="utf-8")
+        temp.replace(file)
 
-    def atualizar(self, uuid: str, **mudancas: object) -> EstadoSessao:
-        novo = replace(self.ler(uuid), **mudancas)  # type: ignore[arg-type]
-        self.gravar(uuid, novo)
-        return novo
+    def update(self, uuid: str, **changes: object) -> SessionState:
+        new_one = replace(self.read(uuid), **changes)  # type: ignore[arg-type]
+        self.write(uuid, new_one)
+        return new_one
 
-    def travadas(self) -> dict[str, str]:
-        if not self.pasta.exists():
+    def stuck_items(self) -> dict[str, str]:
+        if not self.folder.exists():
             return {}
-        saida = {}
-        for arq in self.pasta.glob("*/estado.json"):
-            estado = self.ler(arq.parent.name)
-            if estado.travada:
-                saida[arq.parent.name] = estado.motivo or ""
-        return saida
+        output = {}
+        for file in self.folder.glob("*/state.json"):
+            state = self.read(file.parent.name)
+            if state.stuck:
+                output[file.parent.name] = state.reason or ""
+        return output

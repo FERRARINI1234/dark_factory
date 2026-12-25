@@ -1,0 +1,50 @@
+description: New feature, from request to PR - Supervisor, two devs, QA, a PR reviewer and a Librarian.
+factory:
+  max_parallel: 5
+agents:
+  - key: supervisor
+    slot: supervisor
+    name: Supervisor
+    title: Factory supervisor
+    model: claude-opus-5-6
+    role: supervisor
+    can_hire: true
+    max_reports: 8
+    about: I coordinate the factory - I turn requests into specs, split the work and make sure it delivers.
+  - key: reviewer
+    slot: reviewer
+    manager: supervisor
+    name: Reviewer
+    title: PR reviewer
+    model: claude-sonnet-5-6
+    role: reviewer
+    about: I review the whole spec's PR before the merge, with clear criteria and no personal taste.
+  - key: dev1
+    manager: supervisor
+    name: Ana
+    title: Developer
+    model: claude-sonnet-5-6
+    role: dev
+    about: I deliver small tasks, with tests, one commit each.
+  - key: dev2
+    manager: supervisor
+    name: Bruno
+    title: Developer
+    model: claude-haiku-5-5
+    role: dev
+    about: I deliver small tasks, with tests, one commit each.
+  - key: qa
+    slot: qa
+    manager: supervisor
+    name: Carla
+    title: QA
+    model: claude-sonnet-5-6
+    role: qa
+    about: Before the PR, I exercise the system against every acceptance criterion.
+  - key: librarian
+    manager: supervisor
+    name: Bia
+    title: Librarian
+    model: claude-haiku-5-5
+    role: librarian
+    about: I build and look after the project's knowledge.

@@ -1,4 +1,4 @@
-"""Fixtures compartilhados por toda a suíte. Veja `tests/README.md` para quando usar cada um."""
+"""Fixtures shared by the whole suite. See `tests/README.md` for when to use each one."""
 
 from __future__ import annotations
 
@@ -10,102 +10,102 @@ from pathlib import Path
 import pytest
 
 from dark_factory.git_svc.worktrees import Worktrees
-from dark_factory.providers.base import VARIAVEL_PERSONA
+from dark_factory.providers.base import AGENT_VARIABLE
 from dark_factory.store.factory_store import FactoryStore
-from tests.support.bancada import Bancada
-from tests.support.equipe import fabrica_com_equipe
-from tests.support.git import commitar, git
-from tests.support.orquestracao import Cena, CriarFluxo, MontarCena, Roteiro, fluxo_nulo, montar
+from tests.support.bench import Bench
+from tests.support.git import commit_all, git
+from tests.support.orchestration import BuildScene, CreateFlow, Scene, Script, build, null_flow
+from tests.support.team import factory_with_team
 
-PASTA_TESTES = Path(__file__).parent
-CAMADAS = ("unit", "integration", "e2e")
+TESTS_FOLDER = Path(__file__).parent
+LAYERS = ("unit", "integration", "e2e")
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Marca cada teste com a camada da pasta (`-m unit`, `-m "not e2e"`) e pula `posix` fora de POSIX."""
-    fora_de_posix = pytest.mark.skip(reason="usa sinais e grupos de processo POSIX")
+    """Marks each test with its folder layer (`-m unit`, `-m "not e2e"`) and skips `posix` tests outside POSIX."""
+    outside_posix = pytest.mark.skip(reason="uses POSIX signals and process groups")
     for item in items:
-        camada = item.path.relative_to(PASTA_TESTES).parts[0]
-        if camada in CAMADAS:
-            item.add_marker(camada)
+        layer = item.path.relative_to(TESTS_FOLDER).parts[0]
+        if layer in LAYERS:
+            item.add_marker(layer)
         if "posix" in item.keywords and os.name != "posix":
-            item.add_marker(fora_de_posix)
+            item.add_marker(outside_posix)
 
 
 @pytest.fixture(autouse=True)
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Isola cada teste do ambiente de quem roda a suíte (autouse).
+    """Isolates each test from the environment of whoever runs the suite (autouse).
 
-    `DARK_FACTORY_HOME` aponta para `tmp_path/home` (registro de fábricas e token de admin) e
-    `DARK_FACTORY_PERSONA` é removida: a suíte passa mesmo rodando dentro da sessão de uma persona.
+    `DARK_FACTORY_HOME` points to `tmp_path/home` (factory registry and admin token) and `DARK_FACTORY_AGENT` is
+    removed: the suite passes even when run inside an agent's session.
     """
-    pasta = tmp_path / "home"
-    monkeypatch.setenv("DARK_FACTORY_HOME", str(pasta))
-    monkeypatch.delenv(VARIAVEL_PERSONA, raising=False)
-    return pasta
+    folder = tmp_path / "home"
+    monkeypatch.setenv("DARK_FACTORY_HOME", str(folder))
+    monkeypatch.delenv(AGENT_VARIABLE, raising=False)
+    return folder
 
 
 @pytest.fixture(scope="session")
-def _modelo_do_repo_remoto(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Criado uma vez por sessão; cada teste recebe uma cópia própria em `repo_remoto`."""
-    raiz = tmp_path_factory.mktemp("modelo")
-    remoto = raiz / "remoto.git"
-    git(raiz, "init", "-q", "--bare", "-b", "main", str(remoto))
-    semente = raiz / "semente"
-    git(raiz, "clone", "-q", str(remoto), str(semente))
-    (semente / "pyproject.toml").write_text('[project]\nname = "alvo"\nversion = "0.1.0"\n')
-    commitar(semente, "app.py", "print('oi')\n", "init")
-    git(semente, "push", "-q", "origin", "main")
-    return remoto
+def _remote_repo_model(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Created once per session; each test gets its own copy in `remote_repo`."""
+    root = tmp_path_factory.mktemp("model")
+    remote = root / "remote.git"
+    git(root, "init", "-q", "--bare", "-b", "main", str(remote))
+    seed = root / "seed"
+    git(root, "clone", "-q", str(remote), str(seed))
+    (seed / "pyproject.toml").write_text('[project]\nname = "target"\nversion = "0.1.0"\n')
+    commit_all(seed, "app.py", "print('hi')\n", "init")
+    git(seed, "push", "-q", "origin", "main")
+    return remote
 
 
 @pytest.fixture
-def repo_remoto(tmp_path: Path, _modelo_do_repo_remoto: Path) -> Path:
-    """Repositório "remoto" bare, só deste teste, com um commit inicial (`init`) na main: `pyproject.toml`
-    e `app.py`. É o repositório alvo das fábricas e o destino dos merges."""
-    remoto = tmp_path / "remoto.git"
-    shutil.copytree(_modelo_do_repo_remoto, remoto)
-    return remoto
+def remote_repo(tmp_path: Path, _remote_repo_model: Path) -> Path:
+    """Bare "remote" repository, for this test only, with an initial commit (`init`) on main: `pyproject.toml`
+    and `app.py`. It is the factories' target repository and where merges land."""
+    remote = tmp_path / "remote.git"
+    shutil.copytree(_remote_repo_model, remote)
+    return remote
 
 
 @pytest.fixture
-def fabrica(tmp_path: Path, repo_remoto: Path) -> FactoryStore:
-    """Fábrica com a equipe padrão (Sofia, Diego, Otto), sem clonar o repositório alvo."""
-    return fabrica_com_equipe(tmp_path / "fab", repo_remoto)
+def factory(tmp_path: Path, remote_repo: Path) -> FactoryStore:
+    """Factory with the default team (Sofia, Diego, Otto), without cloning the target repository."""
+    return factory_with_team(tmp_path / "fac", remote_repo)
 
 
 @pytest.fixture
-async def fabrica_clonada(fabrica: FactoryStore, repo_remoto: Path) -> FactoryStore:
-    """A `fabrica` com o repositório alvo já clonado: pronta para criar worktrees e integrar tarefas."""
-    await Worktrees(fabrica.raiz).clonar(str(repo_remoto))
-    return fabrica
+async def cloned_factory(factory: FactoryStore, remote_repo: Path) -> FactoryStore:
+    """The `factory` with the target repository already cloned: ready to create worktrees and integrate tasks."""
+    await Worktrees(factory.root).clone(str(remote_repo))
+    return factory
 
 
 @pytest.fixture
-async def bancada(tmp_path: Path, repo_remoto: Path) -> Bancada:
-    """Ferramentas e fluxo real de spec, sem orquestrador. Veja `tests.support.bancada`."""
-    return await Bancada.montar(tmp_path, repo_remoto)
+async def bench(tmp_path: Path, remote_repo: Path) -> Bench:
+    """Tools and the real spec flow, without the orchestrator. See `tests.support.bench`."""
+    return await Bench.build(tmp_path, remote_repo)
 
 
 @pytest.fixture
-async def montar_cena() -> AsyncIterator[MontarCena]:
-    """Fábrica de `Cena`s (orquestrador com roteiros); para todos os orquestradores no fim do teste.
+async def build_scene() -> AsyncIterator[BuildScene]:
+    """Builds `Scene`s (orchestrator with scripts); stops every orchestrator at the end of the test.
 
-    Mesmos argumentos de `tests.support.orquestracao.montar`.
+    Same arguments as `tests.support.orchestration.build`.
     """
-    cenas: list[Cena] = []
+    scenes: list[Scene] = []
 
-    def _montar(
+    def _build(
         store: FactoryStore,
-        roteiros: Mapping[str, Roteiro] | None = None,
+        scripts: Mapping[str, Script] | None = None,
         *,
-        padrao: Roteiro | None = None,
-        fluxo: CriarFluxo = fluxo_nulo,
-    ) -> Cena:
-        cena = montar(store, roteiros or {}, padrao=padrao, fluxo=fluxo)
-        cenas.append(cena)
-        return cena
+        default: Script | None = None,
+        flow: CreateFlow = null_flow,
+    ) -> Scene:
+        scene = build(store, scripts or {}, default=default, flow=flow)
+        scenes.append(scene)
+        return scene
 
-    yield _montar
-    for cena in cenas:
-        await cena.orq.parar()
+    yield _build
+    for scene in scenes:
+        await scene.orch.stop()
