@@ -104,6 +104,11 @@ async def test_duplicating_a_role_creates_a_copy_with_the_suffix(api: httpx.Asyn
 # ---------- requests and chat ----------
 
 
+async def test_request_with_an_unknown_priority_is_refused(api: httpx.AsyncClient) -> None:
+    r = await api.post("/api/requests", json={"title": "Parser", "text": "read YAML", "priority": "urgent"})
+    assert r.status_code == 422
+
+
 async def test_request_reaches_the_supervisor_and_shows_in_her_chat(api: httpx.AsyncClient, scene: Scene) -> None:
     r = await api.post("/api/requests", json={"title": "Parser", "text": "read YAML"})
     assert r.status_code == 201 and r.json()["delivered"] == 1

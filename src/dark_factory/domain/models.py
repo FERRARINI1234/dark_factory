@@ -15,6 +15,12 @@ class Provider(StrEnum):
     OPENCODE = "opencode"
 
 
+class Priority(StrEnum):
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+
+
 class TaskStatus(StrEnum):
     TODO = "todo"
     DOING = "doing"

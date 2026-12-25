@@ -18,7 +18,7 @@ from dark_factory.admin.factories import admin_token_path, create_factory, resol
 from dark_factory.admin.service import AdminService, InvalidManagement
 from dark_factory.catalog.roles import Catalog, RoleNotFound
 from dark_factory.cli_knowledge import knowledge_app
-from dark_factory.domain.models import Provider, RoleCatalog
+from dark_factory.domain.models import Priority, Provider, RoleCatalog
 from dark_factory.git_svc.worktrees import Worktrees
 from dark_factory.providers.base import AGENT_VARIABLE
 from dark_factory.providers.isolation import (
@@ -725,7 +725,7 @@ def request(
     title: Annotated[str, typer.Argument(help="The request in free text; the first line becomes the title.")],
     text: Annotated[str, typer.Option(help="Description, if the request is just the title.")] = "",
     file: Annotated[Path | None, typer.Option(help="Read the description from a file.")] = None,
-    priority: Annotated[str, typer.Option(help="low, normal or high.")] = "normal",
+    priority: Annotated[Priority, typer.Option(help="How urgent the request is.")] = Priority.NORMAL,
     factory: FactoryOption = None,
     new_project: Annotated[
         str | None, typer.Option("--new-project", help="First creates the repository and the factory with this name.")
@@ -772,7 +772,7 @@ def request(
                 title = issue.title[:100] or title
             body = f"{body}\n\nIssue {number}: {issue.url}\n\n{issue.title}\n\n{issue.body}".strip()
     name = store.load_factory().name
-    d = AdminService(store).submit_request(title, body, source="cli", priority=priority, issue=number)
+    d = AdminService(store).submit_request(title, body, source="cli", priority=priority.value, issue=number)
     link_kind = f" (issue {number} linked: the PR will close it)" if number else ""
     typer.echo(f"Request submitted to factory {name}{link_kind}: {d.file}")
 

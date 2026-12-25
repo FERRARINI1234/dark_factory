@@ -101,6 +101,13 @@ def test_request_from_the_cli_stays_pending_with_source_cli(alfa: FactoryStore) 
     assert alfa.pending_requests()[0].source == "cli"
 
 
+def test_request_with_an_unknown_priority_is_refused(alfa: FactoryStore) -> None:
+    assert _cli("request", "Export trace", "--priority", "urgent").exit_code != 0
+    assert alfa.pending_requests() == []
+    assert "submitted" in _ok("request", "Export trace", "--priority", "high")
+    assert alfa.pending_requests()[0].priority == "high"
+
+
 def test_admin_token_shows_the_admin_mcp_setup(alfa: FactoryStore) -> None:
     assert "dark-factory-admin" in _ok("admin-token")
 

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from dark_factory.admin.service import AdminService
 from dark_factory.api.deps import orchestrator
+from dark_factory.domain.models import Priority
 from dark_factory.orchestrator.budget import InvalidBudget
 from dark_factory.orchestrator.runtime import Orchestrator
 from dark_factory.orchestrator.spec_flow import InvalidDecision
@@ -25,7 +26,7 @@ HIDDEN = {".git", ".runtime", "repo", "__pycache__"}
 class NewRequest(BaseModel):
     title: str
     text: str
-    priority: str = "normal"
+    priority: Priority = Priority.NORMAL
 
 
 @router.get("/factory")
@@ -121,7 +122,7 @@ async def resume(orch: Orch) -> dict[str, bool]:
 
 @router.post("/requests", status_code=201)
 async def new_request(orch: Orch, d: NewRequest) -> dict[str, Any]:
-    request = AdminService(orch.store).submit_request(d.title, d.text, source="ui", priority=d.priority)
+    request = AdminService(orch.store).submit_request(d.title, d.text, source="ui", priority=d.priority.value)
     delivered = orch.intake.deliver_pending()
     return {"file": request.file, "delivered": delivered}
 
