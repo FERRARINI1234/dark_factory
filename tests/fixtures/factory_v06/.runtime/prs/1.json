@@ -1,0 +1,16 @@
+{
+  "branch": "factory/spec-001/integracao",
+  "base": "main",
+  "titulo": "SPEC-001: Parser de YAML",
+  "corpo": "## Demanda\n[sistema de o usuário dono da fábrica]\nDemanda: parser de YAML\n\n## Objetivo\nler YAML\n\n## Definição de pronto\ntestes passam\n\n## Tarefas (1 commit cada)\n- T-01: Ler YAML\n- T-02: Validar YAML\n\n🏭 Aberto pelo dark_factory",
+  "revisoes": [
+    {
+      "aprovado": false,
+      "comentarios": "Falta tratar arquivo vazio."
+    },
+    {
+      "aprovado": true,
+      "comentarios": "Tudo certo."
+    }
+  ]
+}
