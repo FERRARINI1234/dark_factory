@@ -50,6 +50,8 @@ class Delivery:
     commits: Mapping[str, Sequence[str]] = field(default_factory=dict)
     """Task → shas of the commits that implemented it (the trace), to find later where X was done."""
     merge_sha: str | None = None
+    squashed: bool = False
+    """The host squashed or rebased the PR: the task commits are not in the base branch, only in the PR."""
 
 
 def _touched_nodes(graph: Graph, files: Sequence[str]) -> list[str]:
@@ -79,7 +81,10 @@ def _pr_line(delivery: Delivery) -> list[str]:
     if not delivery.pr_url:
         return []
     merge = f" (merge `{delivery.merge_sha[:12]}`)" if delivery.merge_sha else ""
-    return ["", f"PR: {delivery.pr_url}{merge}"]
+    squash = (
+        ["The host squashed the PR on merge: the task commits above are kept in the PR."] if delivery.squashed else []
+    )
+    return ["", f"PR: {delivery.pr_url}{merge}", *squash]
 
 
 def record_delivery(factory_root: Path, graph: Graph, delivery: Delivery) -> tuple[str, list[str]]:

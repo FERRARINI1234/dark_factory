@@ -104,6 +104,27 @@ class AzureDevOpsHost:
             raise HostError(f"az repos pr show returned something unexpected: {out[:200]}") from exc
         return {"completed": "merged", "abandoned": "closed"}.get(status, "open")
 
+    async def merge_commit(self, pr: PullRequest) -> str | None:
+        code, out, err = await run(
+            self.cwd,
+            "az",
+            "repos",
+            "pr",
+            "show",
+            "--id",
+            pr_number(pr.url),
+            "--query",
+            "lastMergeCommit.commitId",
+            *self._common(),
+        )
+        if code != 0:
+            raise HostError(f"az repos pr show: {err or out}")
+        try:
+            sha = json.loads(out or "null")
+        except ValueError as exc:
+            raise HostError(f"az repos pr show returned something unexpected: {out[:200]}") from exc
+        return str(sha) if sha else None
+
     async def merge(self, pr: PullRequest) -> bool:
         code, _, _ = await run(
             self.cwd,

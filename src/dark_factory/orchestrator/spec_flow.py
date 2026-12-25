@@ -395,7 +395,8 @@ class SpecFlow:
         await self._finish_merge(spec, delivery)
 
     async def _finish_merge(self, spec: Spec, delivery: Delivery) -> None:
-        delivery = replace(delivery, merge_sha=await self._record_merge_commits(spec))
+        merge_sha, squashed = await self._record_merge_commits(spec)
+        delivery = replace(delivery, merge_sha=merge_sha, squashed=squashed)
         spec = self._change(replace(spec, pr=replace(spec.pr, status="merged")), SpecStatus.MERGED)
         await self.worktrees.remove_spec(spec.id)
         spec = self._change(spec, SpecStatus.ARCHIVED)
@@ -404,18 +405,23 @@ class SpecFlow:
             spec.supervisor, spec, f"{spec.id} merged and archived. Worktrees and branches removed.{about_knowledge}"
         )
 
-    async def _record_merge_commits(self, spec: Spec) -> str | None:
-        """Final snapshot of the commits, saved before the worktrees go away, with the base merge commit when it can
-        be found (and returns it). Nothing here blocks the merge: it is only a record."""
+    async def _record_merge_commits(self, spec: Spec) -> tuple[str | None, bool]:
+        """Final snapshot of the commits, saved before the worktrees go away, with the base merge commit (and returns
+        it). When the base does not contain the integration, the host squashed or rebased the PR: the merge commit
+        comes from the host and the task commits stay only in the PR (`squashed`). Nothing here blocks the merge:
+        it is only a record."""
         base = self.store.load_factory().base_branch
-        merge_sha = None
+        merge_sha, squashed = None, False
         try:
             await self.integration.update_base(base)
             merge_sha = await self.integration.base_merge(spec.id, base)
+            if merge_sha is None:
+                merge_sha = await self.host.merge_commit(spec.pr)
+                squashed = merge_sha is not None
         except Exception:
             log.warning("history: could not find the merge commit of %s", spec.id, exc_info=True)
-        await self._publish_snapshot(spec.id, "merged", merge_sha=merge_sha)
-        return merge_sha
+        await self._publish_snapshot(spec.id, "merged", merge_sha=merge_sha, squashed=squashed)
+        return merge_sha, squashed
 
     async def _publish_snapshot(self, spec_id: str, action: str, **extras: object) -> None:
         """The spec's commits in the integration, on the timeline. A failure does not stop the flow: it is a record."""

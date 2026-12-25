@@ -88,7 +88,8 @@ function traceHTML(d, esc) {
   const prHTML = !pr.url ? `<span class="mut">PR not opened yet</span>`
     : (/^https?:/.test(pr.url) ? `<a href="${esc(pr.url)}" target="_blank" rel="noopener noreferrer">${name}</a>` : `<b>${name}</b>`)
       + (pr.status ? ` <span class="tag${pr.status === "merged" ? " ok" : ""}">${esc(PR_STATUS[pr.status] || pr.status)}</span>` : "")
-      + (r.merge_sha ? ` <span class="mut">merge <code>${esc(r.merge_sha.slice(0, 7))}</code></span>` : "");
+      + (r.merge_sha ? ` <span class="mut">merge <code>${esc(r.merge_sha.slice(0, 7))}</code></span>` : "")
+      + (r.squashed ? ` <span class="tag" title="The host squashed the PR on merge: the task commits below are kept in the PR, not in the base branch">squashed</span>` : "");
   const tasks = r.tasks.map((t) => {
     const shas = t.commits.map((c) => `<button class="h-sha" data-commit="${index.get(c.sha)}" title="Commit details"><code>${esc(c.short)}</code></button>`
       + (c.url ? ` <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(c.short)} on the host">↗</a>` : "")

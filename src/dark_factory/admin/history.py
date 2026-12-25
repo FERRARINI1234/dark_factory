@@ -54,7 +54,7 @@ def build_history(e: HistoryEntry, now: datetime) -> dict[str, Any]:
         "end": end.isoformat(),
         "closed": closed,
         "numbers": _numbers(e, commits, _duration(e, end)),
-        "trace": _trace(e, commits, merge_sha),
+        "trace": {**_trace(e, commits, merge_sha), "squashed": _squashed(e)},
         "stages": _stages(e, merge_sha),
         "tasks": _tasks(e),
         "commits": commits,
@@ -303,6 +303,11 @@ def _pr_name(url: str | None) -> str:
 # ---------- tasks over time ----------
 
 
+def _squashed(e: HistoryEntry) -> bool:
+    """The host squashed or rebased the PR on merge: the task commits are kept only in the PR."""
+    return any(ev["kind"] == "commit" and ev.get("squashed") for ev in e.events)
+
+
 def _trace(e: HistoryEntry, commits: Sequence[dict[str, Any]], merge_sha: str | None) -> dict[str, Any]:
     """The big picture: the spec became these tasks, each implemented in these commit(s), inside this PR.
     Only current commits (and those under review); replaced ones stay in the history. A system task without a
@@ -426,8 +431,10 @@ def _trace_text(d: Mapping[str, Any]) -> list[str]:
     situation = {"open": "open", "merged": "merged", "closed": "closed without merge"}.get(pr["status"] or "", "")
     if pr["url"]:
         name = f"PR #{pr['number']}" if pr["number"] else "PR"
-        head = f"{name}{f' · {situation}' if situation else ''}" + (
-            f" (merge {r['merge_sha'][:7]})" if r["merge_sha"] else ""
+        head = (
+            f"{name}{f' · {situation}' if situation else ''}"
+            + (f" (merge {r['merge_sha'][:7]})" if r["merge_sha"] else "")
+            + (" · squashed: the task commits are kept in the PR" if r.get("squashed") else "")
         )
     else:
         head = "PR not opened yet"
