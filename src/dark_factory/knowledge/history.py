@@ -17,8 +17,7 @@ EMPTY_KNOWLEDGE_WARNING = (
     "map yourself (MAP, components, glossary) with knowledge_save."
 )
 
-GOAL_HEADINGS = ("## Goal", "## Objetivo")
-"""Spec goal headings; `## Objetivo` is kept for specs written by older factories."""
+GOAL_HEADINGS = ("## Goal",)
 
 
 def empty_knowledge(graph: Graph) -> bool:

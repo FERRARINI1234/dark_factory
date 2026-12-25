@@ -25,7 +25,8 @@ from dark_factory.orchestrator.budget import InvalidBudget
 from dark_factory.orchestrator.runtime import Orchestrator
 from dark_factory.orchestrator.spec_flow import InvalidDecision
 from dark_factory.store import registry
-from dark_factory.store.factory_store import FactoryStore, NotFound, now
+from dark_factory.store.factory_store import NotFound, now
+from dark_factory.store.migration import open_factory
 from dark_factory.telemetry.metrics import Metrics, interval, report
 
 
@@ -57,7 +58,7 @@ def create_admin_mcp(orch: Orchestrator, token: str) -> MCPServer:
         lines = []
         for root in registry.load().factories:
             if (root / "FACTORY.md").exists():
-                f = FactoryStore(root).load_factory()
+                f = open_factory(root).load_factory()
                 current = " (being served)" if root == orch.store.root else ""
                 lines.append(f"- {f.name}{current}: {root} → {f.target_repo}")
         return "\n".join(lines) or "No factories registered."

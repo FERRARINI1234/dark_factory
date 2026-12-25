@@ -10,6 +10,7 @@ from pathlib import Path
 from dark_factory.admin.factories import resolve_factory
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore
+from dark_factory.store.migration import open_factory
 
 
 class AmbiguousFactory(LookupError):
@@ -21,7 +22,7 @@ class AmbiguousFactory(LookupError):
 
 
 def registered() -> list[FactoryStore]:
-    return [FactoryStore(p) for p in registry.load().factories if (p / "FACTORY.md").exists()]
+    return [open_factory(p) for p in registry.load().factories if (p / "FACTORY.md").exists()]
 
 
 def _normalize(url: str) -> str:

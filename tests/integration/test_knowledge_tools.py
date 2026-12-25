@@ -13,7 +13,6 @@ from dark_factory.mcp_server.server import Tokens, app_mcp, create_mcp_server
 from dark_factory.mcp_server.tools import FactoryTools, Refusal
 from dark_factory.orchestrator.events import EventBus
 from dark_factory.store.factory_store import FactoryStore
-from dark_factory.store.frontmatter_io import read_md
 from tests.support.doubles import InMemoryMail, NullFlow
 from tests.support.git import git
 from tests.support.knowledge import note
@@ -67,29 +66,6 @@ async def test_missing_node_suggests_similar_ones(url_diego: str) -> None:
     await call_tool(url_diego, "knowledge_save", kind="entity", title="Customer", description="Who buys.")
     error, text = await call_tool(url_diego, "knowledge_read", node="customers registration")
     assert error and "Maybe: business/entities/customer" in text
-
-
-async def test_old_factory_migrates_adr_notes_and_knowledgebase_on_start(
-    factory: FactoryStore, build_scene: BuildScene
-) -> None:
-    root = factory.root
-    (root / "knowledge" / "MAP.md").unlink()
-    for folder, file, text in [
-        ("adr", "ADR-0001-uv.md", "---\nnumber: 1\n---\n# Use uv\n"),
-        ("notes", "2026-01-01-note.md", "# Note\n"),
-        ("knowledgebase", "testing.md", "# Testing\n"),
-    ]:
-        (root / folder).mkdir()
-        (root / folder / file).write_text(text)
-    factory.commit("old layout")
-
-    build_scene(factory, default=echo)
-
-    assert not (root / "adr").exists() and not (root / "notes").exists() and not (root / "knowledgebase").exists()
-    meta, _ = read_md(root / "knowledge" / "architecture" / "decisions" / "ADR-0001-uv.md")
-    assert meta["kind"] == "decision" and meta["number"] == 1
-    assert (root / "knowledge" / "notes" / "testing.md").exists() and (root / "knowledge" / "MAP.md").exists()
-    assert git(root, "log", "--format=%s", "-1").startswith("knowledge: move adr/")
 
 
 async def test_manager_assigns_builtin_skill_even_with_a_closed_skill_catalog(

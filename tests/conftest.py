@@ -36,11 +36,13 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Isolates each test from the environment of whoever runs the suite (autouse).
 
-    `DARK_FACTORY_HOME` points to `tmp_path/home` (factory registry and admin token) and `DARK_FACTORY_AGENT` is
-    removed: the suite passes even when run inside an agent's session.
+    `DARK_FACTORY_HOME` and `HOME` point to `tmp_path/home` (factory registry, admin token, and the user's
+    .claude/.cursor that connect and the migration write to) and `DARK_FACTORY_AGENT` is removed: the suite passes
+    even when run inside an agent's session, and never touches the real home folder.
     """
     folder = tmp_path / "home"
     monkeypatch.setenv("DARK_FACTORY_HOME", str(folder))
+    monkeypatch.setenv("HOME", str(folder))
     monkeypatch.delenv(AGENT_VARIABLE, raising=False)
     return folder
 

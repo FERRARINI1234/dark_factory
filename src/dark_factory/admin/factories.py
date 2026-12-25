@@ -12,6 +12,8 @@ from dark_factory.domain.models import Checks, Factory, Provider, RoleCatalog
 from dark_factory.git_svc.worktrees import Worktrees
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore
+from dark_factory.store.frontmatter_io import read_md
+from dark_factory.store.migration import open_factory
 
 SUPERVISOR_MODEL = "claude-opus-5-6"
 REVIEWER_MODEL = "claude-sonnet-5-6"
@@ -116,16 +118,22 @@ def _minimal_team(store: FactoryStore) -> None:
     store.commit("factory: Supervisor and PR reviewer")
 
 
-def resolve_factory(reference: str | None) -> FactoryStore:
-    """By path, by registered name, or the only one registered."""
+def factory_root(reference: str | None) -> Path:
+    """Folder of a factory by path, by registered name, or the only one registered. Opens nothing."""
     if reference and (Path(reference).expanduser() / "FACTORY.md").exists():
-        return FactoryStore(Path(reference).expanduser().resolve())
-    registered = [FactoryStore(p) for p in registry.load().factories if (p / "FACTORY.md").exists()]
+        return Path(reference).expanduser().resolve()
+    registered = [p for p in registry.load().factories if (p / "FACTORY.md").exists()]
     if reference:
-        for s in registered:
-            if s.load_factory().name.lower() == reference.lower():
-                return s
+        for root in registered:
+            meta = read_md(root / "FACTORY.md")[0]
+            if str(meta.get("name") or meta.get("nome") or "").lower() == reference.lower():
+                return root
         raise LookupError(f"factory '{reference}' not found")
     if len(registered) == 1:
         return registered[0]
     raise LookupError("pass --factory (no factory or several factories are registered)")
+
+
+def resolve_factory(reference: str | None) -> FactoryStore:
+    """The factory by path, by registered name, or the only one registered (migrated when still in the old format)."""
+    return open_factory(factory_root(reference))

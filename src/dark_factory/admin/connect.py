@@ -10,26 +10,11 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+from dark_factory.store.migration import CONNECT_OLD_NAMES
+
 MCP_NAME = "dark-factory-admin"
 
-OLD_NAMES = {
-    "commands": (
-        "df-demanda.md",
-        "df-diagnostico.md",
-        "df-equipe.md",
-        "df-falar.md",
-        "df-iniciar.md",
-        "df-pausar.md",
-        "df-retomar.md",
-    ),
-    "skills": (
-        "dark-factory-configurar",
-        "dark-factory-diagnosticar",
-        "dark-factory-equipe",
-        "dark-factory-operar",
-    ),
-}
-"""Commands and skills installed by v0.6 and earlier, under their old names. Removed on every install."""
+OLD_NAMES = CONNECT_OLD_NAMES
 
 
 @dataclass(frozen=True, slots=True)

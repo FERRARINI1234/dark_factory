@@ -30,6 +30,7 @@ from dark_factory.providers.isolation import (
 )
 from dark_factory.store import registry
 from dark_factory.store.factory_store import FactoryStore, NotFound, now
+from dark_factory.store.migration import open_factory
 
 app = typer.Typer(
     help="dark_factory: a factory of AI coding agents with a hierarchy, worktrees and git.", no_args_is_help=True
@@ -250,7 +251,7 @@ def factory_list() -> None:
     """Factories registered on this machine."""
     for root in registry.load().factories:
         if (root / "FACTORY.md").exists():
-            f = FactoryStore(root).load_factory()
+            f = open_factory(root).load_factory()
             typer.echo(f"{f.name}\t{root}\t{f.target_repo}")
 
 
@@ -525,6 +526,33 @@ def dashboard(port: Annotated[int, typer.Option(help="Local port of the dashboar
     uvicorn.run(create_dashboard_app(), host="127.0.0.1", port=port, log_level="warning")
 
 
+@app.command()
+def migrate(
+    factory: FactoryOption = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Lists what would change, without changing it.")] = False,
+) -> None:
+    """Moves a factory from the 0.6 format (Portuguese names) to the 0.7 format. Opening a factory does it too."""
+    from dark_factory.admin.factories import factory_root
+    from dark_factory.store.migration import MigrationError
+    from dark_factory.store.migration import migrate as run_migration
+
+    try:
+        report = run_migration(factory_root(factory), dry_run=dry_run)
+    except (LookupError, MigrationError) as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(1) from exc
+    if not report.changed:
+        typer.echo("Nothing to migrate: the factory is already in the 0.7 format.")
+        return
+    for line in report.moved + [f"rewrite {f}" for f in report.rewritten]:
+        typer.echo(f"  {line}")
+    for folder in report.connections:
+        typer.echo(f"  reinstall skills and commands in {folder}")
+    for notice in report.notices:
+        typer.secho(f"  ! {notice}", fg="yellow")
+    typer.echo("Dry run: nothing changed." if dry_run else "✓ migrated (commit: migrate to 0.7 format)")
+
+
 @app.command("notify-test")
 def notify_test(factory: FactoryOption = None) -> None:
     """Sends a sample notice to each notification destination of the factory and reports what happened to each."""
@@ -653,7 +681,7 @@ def doctor(factory: FactoryOption = None) -> None:
     typer.echo(f"{'✓' if admin_token_path().exists() else '✗'} admin token ({admin_token_path()})")
     sandbox = check_sandbox_available()
     typer.echo(f"{'✓' if sandbox is None else '·'} system sandbox: {sandbox or 'available'}")
-    stores = [_factory(factory)] if factory else [FactoryStore(p) for p in registry.load().factories]
+    stores = [_factory(factory)] if factory else [open_factory(p) for p in registry.load().factories]
     for store in stores:
         if not (store.root / "FACTORY.md").exists():
             typer.echo(f"✗ registered factory is missing: {store.root}")

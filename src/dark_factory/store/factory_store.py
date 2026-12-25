@@ -17,12 +17,6 @@ MEMORY_SECTIONS = ("About the project", "Owner preferences", "Learnings", "Mista
 TASKS_HEADING = "Completed tasks"
 ABOUT = "About"
 PERSONALITY = "Personality"
-OLD_FOLDERS = {
-    "adr": "knowledge/architecture/decisions",
-    "notes": "knowledge/notes",
-    "knowledgebase": "knowledge/notes",
-}
-"""Factories created before the knowledge base: these folders move into it (`migrate_to_knowledge`)."""
 INITIAL_MAP = """# Project map
 
 Still empty. The factory's first request builds the knowledge base: overview, components, patterns, business rules.
@@ -253,35 +247,6 @@ class FactoryStore:
         """Body of knowledge/MAP.md (without the front matter), or empty."""
         path = self.root / "knowledge" / "MAP.md"
         return read_md(path)[1] if path.exists() else ""
-
-    def migrate_to_knowledge(self) -> list[str]:
-        """Factory from before the knowledge base: moves adr/, notes/ and knowledgebase/ into knowledge/ (with the kind
-        in the front matter) and creates MAP.md. Idempotent. Returns what was moved (empty if nothing)."""
-        moved: list[str] = []
-        for old, new in OLD_FOLDERS.items():
-            source = self.root / old
-            if not source.is_dir():
-                continue
-            for file in sorted(source.glob("*.md")):
-                meta, body = read_md(file)
-                meta.setdefault("kind", "decision" if old == "adr" else "note")
-                destination = self.root / new / file.name
-                if destination.exists():
-                    destination = destination.with_name(f"{file.stem}-{old}.md")
-                write_md(destination, meta, body)
-                file.unlink()
-                moved.append(f"{old}/{file.name} → {destination.relative_to(self.root)}")
-            for rest in source.iterdir():
-                if rest.name == ".gitkeep":
-                    rest.unlink()
-            if not any(source.iterdir()):
-                source.rmdir()
-        map_data = self.root / "knowledge" / "MAP.md"
-        if not map_data.exists():
-            name = self.load_factory().name
-            write_md(map_data, {"kind": "map", "title": f"Map of {name}"}, INITIAL_MAP)
-            moved.append("knowledge/MAP.md created")
-        return moved
 
     # ---------- requests ----------
     def submit_request(self, request: Request) -> Request:

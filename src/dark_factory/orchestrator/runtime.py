@@ -55,8 +55,6 @@ class Orchestrator:
         create_adapter: Callable[[Agent], ProviderAdapter],
         flow: Callable[[Orchestrator], SpecFlowPort],
     ) -> Orchestrator:
-        if store.migrate_to_knowledge():
-            store.commit("knowledge: move adr/, notes/ and knowledgebase/ into knowledge")
         factory = store.load_factory()
         events = EventBus()
         events.listen(Timeline(store.runtime).write)
