@@ -688,8 +688,9 @@ and commands. Your factories move over on their own:
 - **Skills and commands.** The old Claude Code and Cursor skills and commands in `~/.claude` and `~/.cursor`
   are replaced by the new ones: commands `df-request`, `df-diagnose`, `df-team`, `df-message`, `df-start`,
   `df-pause`, `df-resume` and `df-status`; skills `dark-factory-setup`, `dark-factory-diagnose`,
-  `dark-factory-team` and `dark-factory-operate`. For a per-project install (`connect --project`), run
-  `dark-factory connect claude --project .` (or `cursor`) again.
+  `dark-factory-team` and `dark-factory-operate`. A per-project install (`connect --project`) in the
+  factory's target repository is not touched: the migration names it and the command to run,
+  `dark-factory connect claude --project <repo>` (or `cursor`), which replaces the old names.
 - **Scripts.** The old command names, flags, API routes and MCP tool names are gone, with no aliases; see the
   [CHANGELOG](CHANGELOG.md).
 

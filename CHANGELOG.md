@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- A request with an unknown priority is refused: the CLI lists `low`, `normal` and `high`, the API answers 422
+  and the admin MCP returns the error.
+- `dark-factory migrate` reports an old per-project install (`connect --project`) in the target repository and
+  the command that replaces it.
+
 ## [0.7.0] - 2026-12-25
 
 ### Changed
@@ -151,6 +159,7 @@ All notable changes to this project are documented here. The format follows
   flow up to the merge with local, GitHub and Azure DevOps hosts, REST + SSE API, the browser UI, the CLI and
   the admin MCP.
 
+[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.7.0...HEAD
 [0.7.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.4.0...v0.5.0
