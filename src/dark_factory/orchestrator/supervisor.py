@@ -125,6 +125,7 @@ class SessionSupervisor:
                 reports=tuple(p for p in self.store.list_agents() if p.manager == agent.uuid and p.active),
                 handoff=handoff,
                 map_data=self.store.read_map(),
+                language=factory.language,
             )
         )
         context_file = session_dir / "context.md"

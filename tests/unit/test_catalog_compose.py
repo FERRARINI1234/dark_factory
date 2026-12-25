@@ -9,7 +9,7 @@ import pytest
 
 from dark_factory.catalog.roles import Catalog, RoleNotFound
 from dark_factory.domain.models import Agent, Factory, Provider, RoleCatalog
-from dark_factory.prompting.compose import SessionContext, compose_context
+from dark_factory.prompting.compose import SessionContext, compose_context, factory_rules
 
 ROLE = "---\nname: python-developer\ndescription: Python dev\n---\n# Python Developer\nWrite tests.\n"
 
@@ -154,3 +154,10 @@ def test_team_section_names_the_manager_the_reports_and_the_hiring_limit(catalog
 def test_librarian_is_built_in_and_cites_its_skills(catalog: Catalog) -> None:
     role = catalog.resolver("librarian")
     assert "knowledge-map-code" in role.body and "knowledge-curate" in role.body
+
+
+@pytest.mark.parametrize(
+    ("code", "name"), [("pt-BR", "Brazilian Portuguese"), ("en", "English"), ("es-AR", "Spanish"), ("de", "de")]
+)
+def test_rules_ask_for_the_factory_language(code: str, name: str) -> None:
+    assert f"every message in {name}." in factory_rules(code)

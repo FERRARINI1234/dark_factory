@@ -96,6 +96,7 @@ def factory_to_meta(f: Factory) -> dict[str, Any]:
         "provider_retries": list(f.provider_retries),
         "memory_max_lines": f.memory_max_lines,
         "idle_max_hours": f.idle_max_hours,
+        "language": f.language,
         "checks": None
         if f.checks is None
         else {
@@ -171,6 +172,7 @@ def factory_from_meta(root: Path, meta: dict[str, Any], description: str = "") -
         provider_retries=tuple(float(x) for x in meta.get("provider_retries", (10, 60, 300))),
         memory_max_lines=int(meta.get("memory_max_lines", 200)),
         idle_max_hours=_optional_float(meta.get("idle_max_hours", 4)),
+        language=str(meta.get("language") or "en"),
         description=description,
     )
 

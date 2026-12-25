@@ -6,6 +6,7 @@ the user. `Plan` gathers the answers; `run` creates the factory from it.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -53,6 +54,7 @@ class Plan:
     checks: str | None = None
     budget: float | None = DEFAULT_BUDGET
     isolation: str = IsolationLevel.RULES.value
+    language: str = "en"
     branch: str = "main"
     connect: str = "none"
     sample_request: bool = False
@@ -97,6 +99,15 @@ def connect_default(clis: dict[str, str | None]) -> str:
     return "claude" if clis.get("claude") else "cursor" if clis.get("cursor") else "none"
 
 
+def system_language() -> str:
+    """Language code from the system locale (`pt_BR.UTF-8` -> `pt-BR`); English when there is none."""
+    raw = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    lang, _, region = raw.split(".")[0].partition("_")
+    if not lang or lang in ("C", "POSIX", "en"):
+        return "en"
+    return f"{lang}-{region}" if region else lang
+
+
 def detect(repo: str | None) -> dict[str, Any]:
     """Everything the assistant needs for the conversation, without creating anything."""
     target = repo or (str(Path.cwd()) if (Path.cwd() / ".git").exists() else None)
@@ -119,6 +130,7 @@ def detect(repo: str | None) -> dict[str, Any]:
             "checks": checks[0] if checks else None,
             "budget": DEFAULT_BUDGET,
             "isolation": IsolationLevel.RULES.value,
+            "language": system_language(),
             "connect": connect_default(clis),
         },
     }
@@ -127,7 +139,7 @@ def detect(repo: str | None) -> dict[str, Any]:
 async def run(plan: Plan) -> FactoryStore:
     """Creates the factory from the plan. Without checks and with a remote target, detects them in the fresh clone."""
     store = await create_factory(
-        plan.folder, plan.name, plan.repo, plan.branch, (), plan.budget, plan.checks, plan.team
+        plan.folder, plan.name, plan.repo, plan.branch, (), plan.budget, plan.checks, plan.team, plan.language
     )
     f = store.load_factory()
     checks = plan.checks or next(iter(checks_for(root_files(str(store.root / "repo")))), None)

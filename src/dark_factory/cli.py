@@ -118,14 +118,23 @@ def factory_new(
         str | None,
         typer.Option(help="Team template: feature, bugfix or refactor (see dark-factory factory teams)."),
     ] = None,
+    language: Annotated[
+        str | None, typer.Option(help="Language the agents write in, e.g. en, pt-BR (default: the system's).")
+    ] = None,
 ) -> None:
     """Creates a factory: a folder with its own git, a clone of the target, a Supervisor and a Reviewer."""
+    from dark_factory.admin.quickstart import system_language
+
     catalogs = []
     for item in catalog or []:
         provider, _, path = item.partition(":")
         catalogs.append(RoleCatalog(Provider(provider), path))
     try:
-        store = asyncio.run(create_factory(folder, name, repo, branch, tuple(catalogs), budget, checks, team))
+        store = asyncio.run(
+            create_factory(
+                folder, name, repo, branch, tuple(catalogs), budget, checks, team, language or system_language()
+            )
+        )
     except (FileExistsError, OSError, RuntimeError, ValueError, InvalidManagement) as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
@@ -141,6 +150,9 @@ def quickstart(
     checks: Annotated[str | None, typer.Option(help="Test command that must pass.")] = None,
     budget: Annotated[float | None, typer.Option(help="Budget in US$.")] = None,
     isolation: Annotated[str | None, typer.Option(help="none, rules or sandbox.")] = None,
+    language: Annotated[
+        str | None, typer.Option(help="Language the agents write in, e.g. en, pt-BR (default: the system's).")
+    ] = None,
     connect_to: Annotated[
         str | None, typer.Option("--connect", help="claude, cursor or none: where to install the skills and the MCP.")
     ] = None,
@@ -194,6 +206,7 @@ def quickstart(
         checks=choose(checks, "Test command (empty: no checks)", detected_checks[0] if detected_checks else "") or None,
         budget=choose(budget, "Budget in US$", qs.DEFAULT_BUDGET, type=float) or None,
         isolation=choose(isolation, "Isolation (none, rules, sandbox)", "rules"),
+        language=choose(language, "Language the agents write in", detected["defaults"]["language"]),
         connect=choose(connect_to, "Connect to which tool (claude, cursor, none)", detected["defaults"]["connect"]),
         sample_request=bool(choose(sample_request, "Submit a sample request?", True, type=bool)),
     )
@@ -204,6 +217,7 @@ def quickstart(
         f"\nCreating '{plan.name}' in {plan.folder}\n  target: {plan.repo}\n  team: {plan.team}"
         f"\n  checks: {plan.checks or 'detect in the clone'}\n  budget: "
         f"{'no budget' if plan.budget is None else f'US$ {plan.budget:g}'}\n  isolation: {plan.isolation}"
+        f"\n  language: {plan.language}"
     )
     try:
         store = asyncio.run(qs.run(plan))

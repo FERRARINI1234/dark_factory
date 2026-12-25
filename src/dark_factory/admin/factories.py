@@ -52,6 +52,7 @@ async def create_factory(
     budget_usd: float | None = None,
     checks: str | None = None,
     model: str | None = None,
+    language: str = "en",
 ) -> FactoryStore:
     """File structure + its own git, a bare clone of the target and the team: the one from a team template (feature,
     bugfix, refactor) or, without a template, just the Supervisor and the PR Reviewer."""
@@ -68,6 +69,7 @@ async def create_factory(
             base_branch=base_branch,
             role_catalogs=catalogs,
             budget_usd=budget_usd,
+            language=language,
         )
     )
     _copy_role_templates(root / "roles")

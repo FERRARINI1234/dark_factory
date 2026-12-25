@@ -17,6 +17,7 @@ class SessionContext:
     reports: tuple[Agent, ...]
     handoff: str | None = None
     map_data: str = ""
+    language: str = "en"
 
 
 MAP_LIMIT = 6000
@@ -27,8 +28,20 @@ def _templates() -> Traversable:
     return resources.files("dark_factory.prompting").joinpath("templates")
 
 
-def factory_rules() -> str:
-    return _templates().joinpath("factory_rules.md").read_text(encoding="utf-8")
+LANGUAGE_NAMES = {"pt-BR": "Brazilian Portuguese", "en": "English", "es": "Spanish"}
+
+
+def language_name(code: str) -> str:
+    """Readable name of a language code; an unknown code is used as it is."""
+    return LANGUAGE_NAMES.get(code) or LANGUAGE_NAMES.get(code.split("-")[0], code)
+
+
+def factory_rules(language: str = "en") -> str:
+    rules = _templates().joinpath("factory_rules.md").read_text(encoding="utf-8").rstrip()
+    return (
+        f"{rules}\n\n## Language\nWrite specs, tasks, commit messages, pull request titles and descriptions, "
+        f"knowledge notes and every message in {language_name(language)}.\n"
+    )
 
 
 def builtin_skills() -> dict[str, str]:
@@ -59,7 +72,7 @@ def _team(ctx: SessionContext) -> str:
 def compose_context(ctx: SessionContext) -> str:
     p = ctx.agent
     parts = [
-        factory_rules(),
+        factory_rules(ctx.language),
         f"# Who you are\n\nYou are **{p.name}**, {p.title}. Your identifier is `{p.uuid}`.\n\n{p.about}".rstrip()
         + (f"\n\n## Your personality\n{p.personality.strip()}" if p.personality.strip() else ""),
         f"## Your team\n{_team(ctx)}",

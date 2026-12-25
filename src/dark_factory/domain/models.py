@@ -153,6 +153,7 @@ class Factory:
     provider_retries: tuple[float, ...] = (10, 60, 300)
     memory_max_lines: int = 200
     idle_max_hours: float | None = 4
+    language: str = "en"
     description: str = ""
 
 

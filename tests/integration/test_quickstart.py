@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from dark_factory.admin.quickstart import system_language
 from dark_factory.admin.team_templates import load_team_template
 from dark_factory.cli import app
 from dark_factory.store.factory_store import FactoryStore
@@ -35,8 +36,9 @@ def _repo(tmp_path: Path, file: str) -> Path:
 def test_interactive_detects_the_checks_of_each_language(tmp_path: Path, file: str, checks: str) -> None:
     repo = _repo(tmp_path, file)
     folder = tmp_path / "fac"
-    # repo, name, folder, team, checks (accept the detected one), budget, isolation, connect, sample request
-    entries = f"{repo}\nAlfa\n{folder}\nbugfix\n\n15\nrules\nnone\ny\n"
+    # repo, name, folder, team, checks (accept the detected one), budget, isolation, language, connect,
+    # sample request
+    entries = f"{repo}\nAlfa\n{folder}\nbugfix\n\n15\nrules\npt-BR\nnone\ny\n"
 
     r = CliRunner().invoke(app, ["quickstart"], input=entries)
 
@@ -44,7 +46,7 @@ def test_interactive_detects_the_checks_of_each_language(tmp_path: Path, file: s
     assert f"[{checks}]" in r.output
     f = FactoryStore(folder).load_factory()
     assert f.name == "Alfa" and f.checks is not None and f.checks.command == checks
-    assert f.budget_usd == 15 and f.isolation == "rules"
+    assert f.budget_usd == 15 and f.isolation == "rules" and f.language == "pt-BR"
     assert {p.name for p in FactoryStore(folder).list_agents()} >= {"Supervisor", "Reviewer"}
     assert len(FactoryStore(folder).list_agents()) == len(load_team_template("bugfix").agents)
     assert len(FactoryStore(folder).pending_requests()) == 1
@@ -81,3 +83,13 @@ def test_invalid_connect_is_refused_before_creating(tmp_path: Path) -> None:
     repo = _repo(tmp_path, "go.mod")
     r = CliRunner().invoke(app, ["quickstart", "--repo", str(repo), "--yes", "--connect", "vim"])
     assert r.exit_code == 1 and "claude, cursor" in r.output
+
+
+@pytest.mark.parametrize(
+    ("env", "code"), [("pt_BR.UTF-8", "pt-BR"), ("en_US.UTF-8", "en"), ("C", "en"), ("", "en"), ("es", "es")]
+)
+def test_language_comes_from_the_system_locale(monkeypatch: pytest.MonkeyPatch, env: str, code: str) -> None:
+    for var in ("LC_ALL", "LC_MESSAGES"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("LANG", env)
+    assert system_language() == code
