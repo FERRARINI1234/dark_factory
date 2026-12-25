@@ -75,7 +75,7 @@ async def test_merged_spec_becomes_history_linked_to_the_rule_it_touched(
     graph = Knowledge(store.root).reload()
     history = graph.nodes["history/spec-001"]
     assert history.kind == "spec" and "shipping.py" in history.body and "T-01 Compute shipping" in history.body
-    assert [(a.source, a.kind) for a in graph.entry["history/spec-001"]] == [
+    assert [(a.source, a.kind) for a in graph.incoming["history/spec-001"]] == [
         ("business/rules/free-shipping", "changed_in")
     ]
     assert "History in knowledge: `history/spec-001`" in team.messages["Sofia"][-1]

@@ -72,7 +72,7 @@ def check(graph: Graph, repo_bare: Path | None = None, branch: str = "main") -> 
             r.unconfirmed.append(f"`{id}` {n.title}")
         if not n.description and n.kind != "map":
             r.no_description.append(f"`{id}`")
-        for a in graph.output.get(id, ()):
+        for a in graph.outgoing.get(id, ()):
             if a.kind == "contradicts":
                 r.contradictions.append(f"`{id}` contradicts `{a.destination}`")
         if repo_bare is not None and n.updated_at:

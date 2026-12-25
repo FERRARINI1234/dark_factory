@@ -127,7 +127,7 @@ def neighbors(graph: Graph, id: str, *, relation: str | None = None, depth: int 
         current, dist = queue.popleft()
         if dist == depth:
             continue
-        edges = [*graph.output.get(current, ()), *graph.entry.get(current, ())]
+        edges = [*graph.outgoing.get(current, ()), *graph.incoming.get(current, ())]
         for a in edges:
             if relation and a.kind != relation:
                 continue
@@ -149,7 +149,7 @@ def path(graph: Graph, sender: str, until: str) -> list[Edge] | None:
         current = queue.popleft()
         if current == until:
             break
-        for a in [*graph.output.get(current, ()), *graph.entry.get(current, ())]:
+        for a in [*graph.outgoing.get(current, ()), *graph.incoming.get(current, ())]:
             other = a.destination if a.source == current else a.source
             if other not in previous:
                 previous[other] = (current, a)
@@ -174,8 +174,8 @@ def describe(graph: Graph, id: str, *, body: bool = True, body_limit: int = 1200
     parts = [head]
     if n.description:
         parts.append(n.description)
-    exits = [f"- {a.kind} → `{a.destination}`" for a in graph.output.get(id, ()) if a.kind != "mentions"]
-    enters = [f"- `{a.source}` {a.kind} →" for a in graph.entry.get(id, ()) if a.kind != "mentions"]
+    exits = [f"- {a.kind} → `{a.destination}`" for a in graph.outgoing.get(id, ()) if a.kind != "mentions"]
+    enters = [f"- `{a.source}` {a.kind} →" for a in graph.incoming.get(id, ()) if a.kind != "mentions"]
     if exits or enters:
         parts.append("Relations:\n" + "\n".join([*exits, *enters]))
     if n.sources:

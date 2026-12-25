@@ -121,8 +121,8 @@ export async function knowledgeScreen({ app, api, esc, arg }) {
       ${n.description ? `<p><b>${esc(n.description)}</b></p>` : ""}
       ${n.sources.length ? `<div class="mut">Sources: ${n.sources.map((f) => `<code>${esc(f)}</code>`).join(" ")}</div>` : ""}
       <pre class="kn-body">${linkify(n.body)}</pre>
-      ${n.output.length ? `<h4>Links to</h4><ul class="kn-rel">${rel(n.output, "→")}</ul>` : ""}
-      ${n.entry.length ? `<h4>Linked from</h4><ul class="kn-rel">${rel(n.entry, "←")}</ul>` : ""}`;
+      ${n.outgoing.length ? `<h4>Links to</h4><ul class="kn-rel">${rel(n.outgoing, "→")}</ul>` : ""}
+      ${n.incoming.length ? `<h4>Linked from</h4><ul class="kn-rel">${rel(n.incoming, "←")}</ul>` : ""}`;
     document.querySelectorAll("#kn-note .kn-link").forEach((a) => (a.onclick = (e) => { e.preventDefault(); open(a.dataset.id); }));
     if (state.graph?.nodes.some((x) => x.id === n.id)) draw();
   };

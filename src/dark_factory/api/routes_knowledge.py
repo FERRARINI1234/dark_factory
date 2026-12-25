@@ -30,7 +30,7 @@ async def graph(orch: Orch, region: str | None = None) -> dict[str, Any]:
         "edges": [
             {"source": a.source, "kind": a.kind, "destination": a.destination}
             for source in ids
-            for a in g.output.get(source, ())
+            for a in g.outgoing.get(source, ())
             if a.destination in ids
         ],
         "total": len(nodes),
@@ -59,11 +59,13 @@ async def node(orch: Orch, id: str) -> dict[str, Any]:
         "updated_at": n.updated_at,
         "author": n.author,
         "read_only": n.read_only,
-        "output": [
+        "outgoing": [
             {"kind": a.kind, "id": a.destination, "title": g.nodes[a.destination].title}
-            for a in g.output.get(target, ())
+            for a in g.outgoing.get(target, ())
         ],
-        "entry": [{"kind": a.kind, "id": a.source, "title": g.nodes[a.source].title} for a in g.entry.get(target, ())],
+        "incoming": [
+            {"kind": a.kind, "id": a.source, "title": g.nodes[a.source].title} for a in g.incoming.get(target, ())
+        ],
     }
 
 

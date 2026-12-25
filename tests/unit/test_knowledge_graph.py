@@ -63,10 +63,10 @@ def test_graph_resolves_path_unique_name_and_case_and_records_backlinks() -> Non
         ("business/metrics/average-ticket", "# Ticket"),
     )
     assert not g.broken_links
-    destinations = {(a.kind, a.destination) for a in g.output["business/rules/BR-0001"]}
+    destinations = {(a.kind, a.destination) for a in g.outgoing["business/rules/BR-0001"]}
     assert ("decided_in", "architecture/decisions/ADR-0004-pricing") in destinations
     assert ("contradicts", "business/rules/BR-0002") in destinations
-    assert [a.source for a in g.entry["business/entities/order"]] == ["business/rules/BR-0001"]
+    assert [a.source for a in g.incoming["business/entities/order"]] == ["business/rules/BR-0001"]
 
 
 def test_graph_reports_broken_links_and_ambiguous_names() -> None:
@@ -108,7 +108,7 @@ def test_knowledge_reads_notes_agents_and_external_knowledge_base_in_domain_layo
     assert g.nodes["kb:dax/index"].description == "The Power BI DAX language"
     assert g.nodes["kb:dax/index"].read_only
     assert not g.broken_links  # the relative link inside the knowledge base resolves to kb:dax/concepts/calculate
-    assert [a.destination for a in g.output["kb:dax/index"]] == ["kb:dax/concepts/calculate"]
+    assert [a.destination for a in g.outgoing["kb:dax/index"]] == ["kb:dax/concepts/calculate"]
 
 
 def test_reload_rereads_only_the_changed_file(tmp_path: Path) -> None:
@@ -125,7 +125,7 @@ def test_reload_rereads_only_the_changed_file(tmp_path: Path) -> None:
 
     assert after.nodes["a"].title == "New A"
     assert after.nodes["b"] is b_before  # not reread
-    assert [x.source for x in after.entry["b"]] == ["a"]
+    assert [x.source for x in after.incoming["b"]] == ["a"]
 
 
 def test_knowledge_with_a_thousand_notes_builds_in_under_a_second(tmp_path: Path) -> None:

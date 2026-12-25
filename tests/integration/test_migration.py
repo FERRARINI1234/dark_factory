@@ -52,6 +52,7 @@ def test_open_factory_migrates_and_commits(old_factory: Path) -> None:
     assert not git(old_factory, "status", "--porcelain")
     f = store.load_factory()
     assert (f.name, f.language, f.approval, f.isolation) == ("Teste", "pt-BR", "auto", "rules")
+    assert f.prices_usd_per_mtok == {"modelo-x": {"input": 1.0, "output": 5.0}}
     assert f.supervisor == "aaaaaaaa-0000-0000-0000-000000000001" and f.reviewer is not None
     assert {a.name for a in store.list_agents()} == {"Sofia", "Diego", "Otto"}
     diego = store.get_agent("bbbbbbbb-0000-0000-0000-000000000002")
@@ -75,7 +76,7 @@ def test_specs_tasks_and_requests_keep_their_state(old_factory: Path) -> None:
     )
     assert "## Definition of done" in blocked.body
     [request] = store.pending_requests()
-    assert (request.title, request.priority, request.source) == ("Exportar CSV", "urgent", "cli")
+    assert (request.title, request.priority, request.source) == ("Exportar CSV", "high", "cli")
 
 
 def test_knowledge_links_and_relations_move_with_the_folders(old_factory: Path) -> None:

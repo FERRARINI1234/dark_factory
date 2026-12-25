@@ -212,7 +212,7 @@ async def test_knowledge_graph_node_search_and_gaps(api: httpx.AsyncClient, scen
     assert all(n["region"] == "knowledge" for n in graph["nodes"])
 
     node = (await api.get("/api/knowledge/node", params={"id": "order"})).json()
-    assert node["id"] == "business/entities/order" and node["entry"][0]["id"] == "business/rules/shipping"
+    assert node["id"] == "business/entities/order" and node["incoming"][0]["id"] == "business/rules/shipping"
     assert (await api.get("/api/knowledge/node", params={"id": "ghost"})).status_code == 404
 
     findings = (await api.get("/api/knowledge/search", params={"q": "free"})).json()

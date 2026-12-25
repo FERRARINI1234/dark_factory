@@ -33,13 +33,13 @@ def estimate(
     tokens_cache: int,
     overwritten: Mapping[str, Mapping[str, float]] | None = None,
 ) -> float:
-    """overwritten: {model: {entry, output, cache}} in USD per million tokens."""
+    """overwritten: {model: {input, output, cache}} in USD per million tokens."""
     own = (overwritten or {}).get(model)
     if own:
-        entry, output = own.get("entry", 0.0), own.get("output", 0.0)
-        cache = own.get("cache", entry / 10)
+        input_price, output = own.get("input", 0.0), own.get("output", 0.0)
+        cache = own.get("cache", input_price / 10)
     elif model in DEFAULT:
-        entry, output, cache = DEFAULT[model]
+        input_price, output, cache = DEFAULT[model]
     else:
         return 0.0
-    return (tokens_in * entry + tokens_out * output + tokens_cache * cache) / 1_000_000
+    return (tokens_in * input_price + tokens_out * output + tokens_cache * cache) / 1_000_000

@@ -244,8 +244,11 @@ KEYS = {
 }
 """Old key -> new key, in front matter and in .runtime JSON at any depth."""
 
-OPAQUE_KEYS = frozenset({"available_mcps", "prices_usd_per_mtok", "env"})
-"""Keys whose values belong to the user (MCP servers, model names, environment): left as they are."""
+OPAQUE_KEYS = frozenset({"available_mcps", "env"})
+"""Keys whose values belong to the user (MCP servers, environment): left as they are."""
+
+PRICE_KEYS = {"entrada": "input", "saida": "output"}
+"""Keys inside each model of `prices_usd_per_mtok` (the model names are the user's and stay)."""
 
 STATUS = {
     "rascunho": "draft",
@@ -358,7 +361,7 @@ VALUES: dict[str, dict[str, str]] = {
     "system": {"sincronizacao": "sync", "gate_merge": "merge_checks"},
     "approval": {"automatica": "auto", "dono": "owner"},
     "isolation": {"nenhum": "none", "regras": "rules"},
-    "priority": {"urgente": "urgent", "baixa": "low", "alta": "high"},
+    "priority": {"urgente": "high", "baixa": "low", "alta": "high"},
     "confidence": {"verificada": "verified", "inferida": "inferred", "a_confirmar": "unconfirmed"},
     "events": {
         "persona_travada": "stuck_agent",
@@ -627,6 +630,8 @@ def _runtime_files(root: Path) -> list[Path]:
 
 def convert(data: Any, key: str | None = None) -> Any:
     """Old keys and values -> new ones, at any depth; values are looked up by their new key."""
+    if isinstance(data, dict) and key == "prices_usd_per_mtok":
+        return {model: {PRICE_KEYS.get(k, k): v for k, v in (p or {}).items()} for model, p in data.items()}
     if isinstance(data, dict):
         out: dict[Any, Any] = {}
         for k, v in data.items():

@@ -29,8 +29,8 @@ class BrokenLink:
 @dataclass
 class Graph:
     nodes: dict[str, Note] = field(default_factory=dict)
-    output: dict[str, list[Edge]] = field(default_factory=lambda: defaultdict(list))
-    entry: dict[str, list[Edge]] = field(default_factory=lambda: defaultdict(list))
+    outgoing: dict[str, list[Edge]] = field(default_factory=lambda: defaultdict(list))
+    incoming: dict[str, list[Edge]] = field(default_factory=lambda: defaultdict(list))
     broken_links: list[BrokenLink] = field(default_factory=list)
 
     @classmethod
@@ -45,15 +45,15 @@ class Graph:
                     g.broken_links.append(BrokenLink(note.id, rel.kind, rel.target))
                 elif destination != note.id:
                     edge = Edge(note.id, rel.kind, destination)
-                    g.output[note.id].append(edge)
-                    g.entry[destination].append(edge)
+                    g.outgoing[note.id].append(edge)
+                    g.incoming[destination].append(edge)
         return g
 
     def resolver(self, target: str) -> str | None:
         return _Resolver(self.nodes).resolve(target, None)
 
     def degree(self, id: str) -> int:
-        return len(self.output.get(id, ())) + len(self.entry.get(id, ()))
+        return len(self.outgoing.get(id, ())) + len(self.incoming.get(id, ()))
 
     def orphans(self) -> list[str]:
         """Knowledge notes with no links at all (maps are left out: they are roots)."""

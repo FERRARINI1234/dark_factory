@@ -52,7 +52,7 @@ def test_writes_linked_notes_and_keeps_hand_written_ones(tmp_path: Path) -> None
 
     assert (r.created_items, r.updated_items, r.preserved) == (1, 0, 1)
     g = Knowledge(root).reload()
-    assert [(a.kind, a.destination) for a in g.output["code/shop-shipping"]] == [("depends_on", "code/shop-order")]
+    assert [(a.kind, a.destination) for a in g.outgoing["code/shop-shipping"]] == [("depends_on", "code/shop-order")]
     assert g.nodes["code/shop-shipping"].sources == ("repo:shop/shipping.py",)
     assert "Written by the Librarian" in g.nodes["code/shop-order"].body
 

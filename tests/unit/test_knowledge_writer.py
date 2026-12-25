@@ -35,7 +35,7 @@ def test_save_creates_the_note_in_its_taxonomy_folder_with_resolved_relations(fa
     g = c.reload()
     n = g.nodes[id]
     assert (n.kind, n.confidence, n.author, n.sources) == ("rule", "inferred", "Sofia", ("repo:src/pricing.py#L40",))
-    assert {(a.kind, a.destination) for a in g.output[id]} == {
+    assert {(a.kind, a.destination) for a in g.outgoing[id]} == {
         ("applies_to", "business/entities/order"),
         ("implemented_in", "code/sales-pricing"),
     }
@@ -57,7 +57,7 @@ def test_saving_again_updates_and_keeps_the_old_relations(fac: Path) -> None:
     )
     g = c.reload()
     assert not created and g.nodes[id].description == "v2" and "New text." in g.nodes[id].body
-    assert len(g.output[id]) == 2
+    assert len(g.outgoing[id]) == 2
 
 
 @pytest.mark.parametrize(
@@ -83,7 +83,7 @@ def test_link_adds_the_relation_only_once(fac: Path) -> None:
     e.link(c.reload(), "code/sales-pricing", "uses", "order")
     e.link(c.reload(), "code/sales-pricing", "uses", "order")
     g = c.reload()
-    assert [(a.kind, a.destination) for a in g.output["code/sales-pricing"]] == [("uses", "business/entities/order")]
+    assert [(a.kind, a.destination) for a in g.outgoing["code/sales-pricing"]] == [("uses", "business/entities/order")]
 
 
 def test_external_region_is_read_only(tmp_path: Path, fac: Path) -> None:
@@ -108,4 +108,4 @@ def test_promote_moves_to_the_knowledge_base_and_rewrites_the_links(tmp_path: Pa
     assert (kb / "names.md").exists() and not (fac / "knowledge" / "patterns" / "names.md").exists()
     g = c.reload()
     assert not g.broken_links
-    assert {a.destination for a in g.output["code/sales-pricing"]} == {"kb:shared/names"}
+    assert {a.destination for a in g.outgoing["code/sales-pricing"]} == {"kb:shared/names"}

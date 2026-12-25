@@ -14,7 +14,10 @@ compactacao_pct: 80
 paralelismo_max: 6
 teto_gasto_usd: null
 teto_por_spec_usd: null
-precos_usd_por_mtok: {}
+precos_usd_por_mtok:
+  modelo-x:
+    entrada: 1.0
+    saida: 5.0
 mcps_disponiveis: {}
 skills_disponiveis: []
 sandbox:

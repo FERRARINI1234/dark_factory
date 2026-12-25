@@ -33,7 +33,7 @@ def test_target_repository_docs_come_in_as_a_read_only_region(tmp_path: Path, re
     assert {"repo:CLAUDE", "repo:docs/architecture"} <= set(g.nodes)
     assert "repo:app.py" not in g.nodes and "repo:pyproject.toml" not in g.nodes
     assert g.nodes["repo:CLAUDE"].read_only
-    assert [a.source for a in g.entry["repo:docs/architecture"]] == ["architecture/components/api"]
+    assert [a.source for a in g.incoming["repo:docs/architecture"]] == ["architecture/components/api"]
 
 
 def test_without_a_target_clone_knowledge_works_without_the_repo_region(tmp_path: Path) -> None:
