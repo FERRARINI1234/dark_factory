@@ -3,12 +3,14 @@ because after the merge the spec's worktrees and branches are deleted."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from dark_factory.domain.models import SpecStatus
+from dark_factory.domain.models import PullRequest, SpecStatus
 from dark_factory.git_svc.integration import read_log
+from dark_factory.host_svc.base import HostPR
 from dark_factory.telemetry.timeline import Timeline
 from tests.support.bench import Bench
 from tests.support.git import commit_all, git
@@ -115,3 +117,45 @@ async def test_failure_to_read_the_commits_does_not_block_the_merge(b: Bench, mo
 def test_read_log_with_several_factory_task_trailers_keeps_the_first() -> None:
     (c,) = read_log("\x1eabc\x1fDiego\x1fx\x1fT-01,T-02\n")
     assert c.task == "T-01"
+
+
+class SquashingHost:
+    """Wraps the local host but merges like GitHub's "Squash and merge": one new commit on the base branch."""
+
+    def __init__(self, real: HostPR, remote: Path, work: Path) -> None:
+        self.real, self.remote, self.work = real, remote, work
+        self.name = "squash"
+        self.squash_sha: str | None = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.real, name)
+
+    async def merge(self, pr: PullRequest) -> bool:
+        git(self.work.parent, "clone", "-q", str(self.remote), str(self.work))
+        branch = git(self.work, "branch", "-r", "--format=%(refname:short)").split()
+        spec_branch = next(b for b in branch if "integration" in b)
+        git(self.work, "merge", "-q", "--squash", spec_branch)
+        git(self.work, "-c", "user.name=Host", "-c", "user.email=host@example.com", "commit", "-q", "-m", "squash")
+        git(self.work, "push", "-q", "origin", "HEAD:main")
+        self.squash_sha = git(self.work, "rev-parse", "HEAD").strip()
+        return True
+
+    async def merge_commit(self, pr: PullRequest) -> str | None:
+        return self.squash_sha
+
+
+async def test_a_squash_merge_takes_the_merge_commit_from_the_host(b: Bench) -> None:
+    host = SquashingHost(b.flow.host, b.remote, b.tmp / "host-clone")
+    b.flow.host = host
+    s = b.spec("Squashed")
+    t = b.task(s, "One")
+    await b.run(s, t, "one.py", "one = 1\n")
+    await b.f.review_pr(b.otto, s, "approve", "ok")
+    assert b.store.get_spec(s).status is SpecStatus.ARCHIVED
+
+    final = _commits(b, s)[-1]
+    assert final["action"] == "merged" and final["squashed"] is True
+    assert final["merge_sha"] == host.squash_sha == git(b.remote, "rev-parse", "main").strip()
+    assert [c["task"] for c in final["commits"]] == [t]
+    note = (b.store.root / "knowledge" / "history" / f"{s.lower()}.md").read_text()
+    assert f"merge `{host.squash_sha[:12]}`" in note and "squashed the PR" in note

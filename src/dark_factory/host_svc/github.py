@@ -83,6 +83,24 @@ class GitHubHost:
             raise HostError(f"gh pr view: {err or out}")
         return {"MERGED": "merged", "CLOSED": "closed"}.get(out.strip(), "open")
 
+    async def merge_commit(self, pr: PullRequest) -> str | None:
+        code, out, err = await run(
+            self.cwd,
+            "gh",
+            "pr",
+            "view",
+            pr_number(pr.url),
+            "--repo",
+            self.repo,
+            "--json",
+            "mergeCommit",
+            "-q",
+            '.mergeCommit.oid // ""',
+        )
+        if code != 0:
+            raise HostError(f"gh pr view: {err or out}")
+        return out.strip() or None
+
     async def merge(self, pr: PullRequest) -> bool:
         code, _, _ = await run(self.cwd, "gh", "pr", "merge", pr_number(pr.url), "--repo", self.repo, "--merge")
         return code == 0

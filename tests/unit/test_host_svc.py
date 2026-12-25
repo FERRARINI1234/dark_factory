@@ -11,7 +11,7 @@ from dark_factory.domain.models import Factory, PullRequest
 from dark_factory.host_svc import choose_host
 from dark_factory.host_svc.azure_devops import AzureDevOpsHost, azure_parts
 from dark_factory.host_svc.base import HostError, InvalidIssue, issue_number, pr_number
-from dark_factory.host_svc.github import repo_github
+from dark_factory.host_svc.github import GitHubHost, repo_github
 
 
 @pytest.mark.parametrize("url", ["https://github.com/acme/app.git", "git@github.com:acme/app"])
@@ -74,3 +74,30 @@ def test_issue_number_accepts_only_digits(value: str | None, number: str | None)
 def test_issue_number_refuses_everything_else(value: str) -> None:
     with pytest.raises(InvalidIssue):
         issue_number(value)
+
+
+@pytest.mark.parametrize(("output", "sha"), [('"abc123"\n', "abc123"), ("null", None), ("", None)])
+async def test_azure_merge_commit_reads_the_last_merge_commit(
+    output: str, sha: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def az(cwd: Path, *args: str) -> tuple[int, str, str]:
+        assert "lastMergeCommit.commitId" in args
+        return 0, output, ""
+
+    monkeypatch.setattr("dark_factory.host_svc.azure_devops.run", az)
+    host = AzureDevOpsHost("https://dev.azure.com/org/Proj/_git/repo", tmp_path)
+    pr = PullRequest(url="https://dev.azure.com/org/Proj/_git/repo/pullrequest/7", status="merged")
+    assert await host.merge_commit(pr) == sha
+
+
+@pytest.mark.parametrize(("output", "sha"), [("abc123\n", "abc123"), ("\n", None)])
+async def test_github_merge_commit_reads_the_pr_merge_commit(
+    output: str, sha: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def gh(cwd: Path, *args: str) -> tuple[int, str, str]:
+        assert "mergeCommit" in args
+        return 0, output, ""
+
+    monkeypatch.setattr("dark_factory.host_svc.github.run", gh)
+    host = GitHubHost("https://github.com/acme/app", tmp_path)
+    assert await host.merge_commit(PullRequest(url="https://github.com/acme/app/pull/3", status="merged")) == sha

@@ -85,6 +85,9 @@ class FakeHost:
             return False
         return await self._host().merge(pr)
 
+    async def merge_commit(self, pr: PullRequest) -> str | None:
+        return await self._host().merge_commit(pr)
+
     async def state(self, pr: PullRequest) -> str:
         if self.state_error is not None:
             raise self.state_error

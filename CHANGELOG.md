@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - A request with an unknown priority is refused: the CLI lists `low`, `normal` and `high`, the API answers 422
   and the admin MCP returns the error.
+- A PR the host squashed or rebased on merge keeps its history: the merge commit comes from the host (GitHub
+  `mergeCommit`, Azure DevOps `lastMergeCommit`), and the trace, the history API (`trace.squashed`), the UI and
+  the knowledge note say that the task commits are kept in the PR.
 - `dark-factory migrate` reports an old per-project install (`connect --project`) in the target repository and
   the command that replaces it.
 

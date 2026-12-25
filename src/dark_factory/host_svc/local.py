@@ -34,6 +34,10 @@ class LocalHost:
         data["reviews"].append({"approved": approved, "comments": comments})
         self._file(pr).write_text(json.dumps(data, ensure_ascii=False, indent=2))
 
+    async def merge_commit(self, pr: PullRequest) -> str | None:
+        """The local merge is a fast-forward made by the factory: git finds it, there is nothing to ask."""
+        return None
+
     async def read_issue(self, number: str) -> Issue:
         raise HostError("the local host has no issues")
 
