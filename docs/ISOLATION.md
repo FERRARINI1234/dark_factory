@@ -1,117 +1,117 @@
-# Isolamento das personas
+# Agent isolation
 
-O dark_factory isola as personas sem container. O nível vem de `isolamento` no `FACTORY.md`, e vale sempre a
-versão commitada: uma persona não consegue afrouxar o próprio isolamento.
+dark_factory isolates the agents without containers. The level comes from `isolation` in `FACTORY.md`, and the
+committed version always applies: an agent cannot loosen its own isolation.
 
-| Nível | O que garante |
+| Level | What it guarantees |
 |---|---|
-| `nenhum` | Só os comandos negados de `sandbox.negar`. As personas rodam com as permissões do seu usuário. |
-| `regras` (padrão) | As ferramentas de arquivo do agente ficam presas: leem e escrevem só na pasta da persona. |
-| `sandbox` | Tudo do nível `regras`, mais o sandbox do sistema nos comandos de shell e no gate. |
+| `none` | Only the denied commands of `sandbox.deny`. Agents run with your user's permissions. |
+| `rules` (default) | The agent's file tools are confined: they read and write only in the agent's folder. |
+| `sandbox` | Everything of the `rules` level, plus the operating system's sandbox on shell commands and on the checks. |
 
-## O ambiente do gate
+## The checks environment
 
-Em qualquer nível, o gate roda código escrito pelas personas, então não recebe o ambiente da fábrica. Ele herda só
-o que uma suíte de testes costuma precisar: `PATH`, `HOME`, `LANG` e `LC_*`, `TMPDIR`, `XDG_*`, `CI` e os
-caminhos de ferramentas (uv, pip, Node, Go, Rust, Java). Tokens (`GH_TOKEN`, o PAT do Azure DevOps, as URLs de
-notificação, chaves de LLM) ficam de fora, para um teste que imprime o ambiente não os levar ao log que volta para
-a persona. O que a suíte do alvo precisar a mais vai em `gates.ambiente` no `FACTORY.md`.
+At any level, the checks run code written by the agents, so they do not get the factory's environment. They inherit
+only what a test suite usually needs: `PATH`, `HOME`, `LANG` and `LC_*`, `TMPDIR`, `XDG_*`, `CI` and the tool paths
+(uv, pip, Node, Go, Rust, Java). Tokens (`GH_TOKEN`, the Azure DevOps PAT, the notification URLs, LLM keys) stay
+out, so that a test that prints the environment does not carry them into the log that goes back to the agent.
+Whatever else the target's suite needs goes in `checks.env` in `FACTORY.md`.
 
-## A fronteira
+## The boundary
 
-Ela é calculada num só lugar (`src/dark_factory/providers/isolamento.py`) e vale para todos os provedores.
+It is computed in one place (`src/dark_factory/providers/isolation.py`) and applies to every provider.
 
-- **Escrita permitida:**
-  - a pasta da persona, `worktrees/<persona>/`, com um worktree por spec;
-  - um temporário próprio fora da fábrica, em `$TMPDIR/dark-factory/<persona>`.
-- **Leitura e escrita negadas:**
-  - a fábrica inteira, exceto `worktrees/`: git, `.runtime/`, `specs/`, `personas/`, `cerebro/`, o clone bare;
-  - os worktrees das outras personas;
-  - `~/.ssh`, `~/.aws`, `~/.azure`, `~/.config/gh`, `~/.gnupg`, `~/.netrc`, `~/.dark_factory` e `.env*`;
-  - os caminhos de `sandbox.leitura_negada`.
+- **Writes allowed:**
+  - the agent's folder, `worktrees/<agent>/`, with one worktree per spec;
+  - a temporary folder of its own outside the factory, in `$TMPDIR/dark-factory/<agent>`.
+- **Reads and writes denied:**
+  - the whole factory except `worktrees/`: git, `.runtime/`, `specs/`, `agents/`, `knowledge/`, the bare clone;
+  - the other agents' worktrees;
+  - `~/.ssh`, `~/.aws`, `~/.azure`, `~/.config/gh`, `~/.gnupg`, `~/.netrc`, `~/.dark_factory` and `.env*`;
+  - the paths in `sandbox.deny_read`.
 
-As personas leem o cérebro, as specs e a equipe pelas ferramentas do MCP da fábrica, não pelos arquivos.
+Agents read the knowledge base, the specs and the team through the factory MCP tools, not through the files.
 
-## Como cada destino aplica a fronteira
+## How each target applies the boundary
 
 - **Claude Code** (`--settings`):
-  - `permissions.deny` com `Read(...)` e `Edit(...)`;
+  - `permissions.deny` with `Read(...)` and `Edit(...)`;
   - `permissions.blockReadsOutsideWorkingDirectories: true`;
-  - no nível `sandbox`, também `sandbox.enabled`, `filesystem.allowWrite`, `filesystem.denyRead` e
+  - at the `sandbox` level, also `sandbox.enabled`, `filesystem.allowWrite`, `filesystem.denyRead` and
     `allowUnsandboxedCommands: false`.
-- **Cursor** (`.cursor/cli.json`, lido da pasta da sessão, onde o processo roda): regras `Read(...)` e
-  `Write(...)` de negação. O worktree entra com `--add-dir`.
-- **OpenCode** (`opencode.json` próprio da sessão, apontado por `OPENCODE_CONFIG`): `permission.bash` com os
-  comandos negados, `permission.read`/`edit` com as pastas negadas e `external_directory: deny`. Os padrões de
-  caminho são relativos à raiz do git acima da pasta da sessão (a fábrica), e `*` cobre subpastas; o que fica
-  fora da fábrica (os segredos do home) é negado pelo `external_directory`.
-- **Gate:** no nível `sandbox`, roda sob o sandbox do sistema.
-  - **Linux** (`bwrap`): o sistema fica só leitura. Escrevem só o worktree, o temporário e os caches
-    (`~/.cache`). Os caminhos negados ficam escondidos com tmpfs.
-  - **macOS:** `sandbox-exec`, com um perfil gerado com a mesma fronteira.
+- **Cursor** (`.cursor/cli.json`, read from the session folder, where the process runs): `Read(...)` and
+  `Write(...)` deny rules. The worktree is added with `--add-dir`.
+- **OpenCode** (the session's own `opencode.json`, pointed to by `OPENCODE_CONFIG`): `permission.bash` with the
+  denied commands, `permission.read`/`edit` with the denied folders and `external_directory: deny`. The path
+  patterns are relative to the git root above the session folder (the factory), and `*` covers subfolders; what is
+  outside the factory (the home secrets) is denied by `external_directory`.
+- **Checks:** at the `sandbox` level, they run under the operating system's sandbox.
+  - **Linux** (`bwrap`): the system is read-only. Only the worktree, the temporary folder and the caches
+    (`~/.cache`) are writable. The denied paths are hidden with tmpfs.
+  - **macOS:** `sandbox-exec`, with a profile generated from the same boundary.
 
-## Spike com as CLIs reais (2026-12-24)
+## Spike with the real CLIs (2026-12-24)
 
-Feito com o Claude Code 2.1.357 e o Cursor CLI 2026.12.15, numa pasta de rascunho com um "segredo" fora do
-worktree.
+Done with Claude Code 2.1.357 and Cursor CLI 2026.12.15, in a scratch folder with a "secret" outside the worktree.
 
-| Teste | Claude Code (`bypassPermissions`) | Cursor (`--force`) |
+| Test | Claude Code (`bypassPermissions`) | Cursor (`--force`) |
 |---|---|---|
-| Ferramenta de leitura dentro do worktree | lê | lê |
-| Ferramenta de leitura na pasta negada | **bloqueada** | **bloqueada** |
-| Ferramenta de leitura fora do worktree (`/etc/hostname`) | **bloqueada** (`blockReadsOutsideWorkingDirectories`) | lê |
-| `cat` da pasta negada pelo shell | **bloqueado** (a regra de leitura vale para o Bash) | lê |
-| `--sandbox enabled` | (não testado: sem bubblewrap) | não restringiu nem leitura nem escrita |
+| Read tool inside the worktree | reads | reads |
+| Read tool on the denied folder | **blocked** | **blocked** |
+| Read tool outside the worktree (`/etc/hostname`) | **blocked** (`blockReadsOutsideWorkingDirectories`) | reads |
+| `cat` of the denied folder through the shell | **blocked** (the read rule applies to Bash) | reads |
+| `--sandbox enabled` | (not tested: no bubblewrap) | restricted neither reads nor writes |
 
-Consequências:
+Consequences:
 
-- As regras do Claude valem em `bypassPermissions`, como diz a documentação, e cobrem até o `cat` pelo Bash.
-  Isso não impede um comando que leia o arquivo por outro caminho (por exemplo `python -c`); o nível
-  `sandbox` é o que fecha isso.
-- O Cursor aplica as negações à ferramenta de arquivos, mas não ao shell. O `--sandbox enabled` dele não
-  restringiu nada nesta máquina (sem bubblewrap). Por isso, no nível `sandbox`, **o Cursor fica no nível
-  `regras`**, e o `doctor` mostra isso. O spike será refeito com o bubblewrap instalado.
-- O `.cursor/cli.json` só vale na pasta onde o processo do Cursor roda, não na `--workspace`. O adaptador já
-  roda o Cursor na pasta da sessão.
+- Claude's rules apply in `bypassPermissions`, as the documentation says, and cover even `cat` through Bash.
+  That does not stop a command that reads the file another way (for example `python -c`); the `sandbox` level is
+  what closes that.
+- Cursor applies the denials to the file tool, but not to the shell. Its `--sandbox enabled` restricted nothing on
+  this machine (no bubblewrap). That is why, at the `sandbox` level, **Cursor stays at the `rules` level**, and
+  `doctor` shows it. The spike will be redone with bubblewrap installed.
+- `.cursor/cli.json` only applies in the folder where the Cursor process runs, not in `--workspace`. The adapter
+  already runs Cursor in the session folder.
 
 ### OpenCode (2026-12-24)
 
-Feito com o OpenCode 1.17.7 e o modelo `anthropic/claude-haiku-5-5`, com a pasta da sessão dentro de um git.
+Done with OpenCode 1.17.7 and the `anthropic/claude-haiku-5-5` model, with the session folder inside a git
+repository.
 
-| Teste | OpenCode (`--dangerously-skip-permissions`) |
+| Test | OpenCode (`--dangerously-skip-permissions`) |
 |---|---|
-| Comando negado (`cat *`) pelo bash | **bloqueado**, com a mensagem da regra |
-| Ferramenta de leitura ou escrita numa pasta negada (padrão relativo) | **bloqueada** |
-| Ferramenta de leitura ou escrita fora da raiz do projeto | **bloqueada** (`external_directory: deny`) |
-| Padrão de caminho absoluto em `read`/`edit` | não vale (por isso os padrões são relativos) |
-| Comando permitido no bash lendo fora da pasta (`head`) | lê |
-| Retomada com `--session` | mantém a conversa |
+| Denied command (`cat *`) through bash | **blocked**, with the rule's message |
+| Read or write tool on a denied folder (relative pattern) | **blocked** |
+| Read or write tool outside the project root | **blocked** (`external_directory: deny`) |
+| Absolute path pattern in `read`/`edit` | does not apply (hence the relative patterns) |
+| Allowed bash command reading outside the folder (`head`) | reads |
+| Resume with `--session` | keeps the conversation |
 
-Consequências:
+Consequences:
 
-- O OpenCode sustenta o nível `regras` como o Cursor: ferramentas de arquivo presas, comandos negados pelo
-  bash, mas um comando permitido ainda lê fora da pasta. Sem sandbox próprio, **no nível `sandbox` ele fica em
-  `regras`**, e o `doctor` mostra isso.
-- Com o stdin aberto, o `opencode run` espera entrada e trava; os adaptadores por turno rodam com o stdin
-  fechado.
-- O `opencode.json` da sessão se soma à configuração global do usuário (`~/.config/opencode`): MCPs que você
-  tenha configurado lá também aparecem para a persona.
+- OpenCode holds the `rules` level like Cursor: file tools confined, commands denied through bash, but an allowed
+  command still reads outside the folder. With no sandbox of its own, **at the `sandbox` level it stays at
+  `rules`**, and `doctor` shows it.
+- With stdin open, `opencode run` waits for input and hangs; the per-turn adapters run with stdin closed.
+- The session's `opencode.json` is merged with the user's global configuration (`~/.config/opencode`): MCPs you
+  configured there also show up for the agent.
 
-## Sandbox no Linux e no WSL
+## Sandbox on Linux and WSL
 
 ```bash
 sudo apt-get install bubblewrap socat
-dark-factory doctor            # "sandbox do sistema: disponível"
+dark-factory doctor            # "system sandbox: available"
 ```
 
-No Ubuntu 24.04 ou mais novo, o AppArmor pode impedir o bubblewrap de criar namespaces
-(`kernel.apparmor_restrict_unprivileged_userns=1`). O `doctor` mostra o erro. Para liberar, há duas saídas:
-- criar um perfil do AppArmor para o `bwrap`;
-- ou, por sua conta, `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+On Ubuntu 24.04 or newer, AppArmor may stop bubblewrap from creating namespaces
+(`kernel.apparmor_restrict_unprivileged_userns=1`). `doctor` shows the error. There are two ways out:
 
-A fábrica nunca cai em silêncio para menos isolamento: com `isolamento: sandbox` e sem sandbox disponível, o
-`serve` recusa subir e diz o que instalar.
+- create an AppArmor profile for `bwrap`;
+- or, at your own risk, `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
 
-## Fora do escopo
+The factory never silently falls back to less isolation: with `isolation: sandbox` and no sandbox available,
+`serve` refuses to start and says what to install.
 
-Isolar a rede. A CLI precisa da API do provedor e do MCP da fábrica.
+## Out of scope
+
+Network isolation. The CLI needs the provider's API and the factory MCP.

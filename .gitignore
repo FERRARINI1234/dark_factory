@@ -8,5 +8,5 @@ dist/
 .coverage
 .hypothesis/
 
-# anotações locais de investigação dos provedores (não fazem parte do produto)
+# local notes from provider investigations (not part of the product)
 spikes/

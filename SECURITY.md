@@ -13,7 +13,7 @@ week. Once a fix is released, the advisory is published with credit to you, unle
 
 dark_factory runs agent CLIs on your machine with your credentials. Relevant reports include:
 
-- a persona escaping its isolation level (reading or writing outside its worktree, or running a denied command);
+- an agent escaping its isolation level (reading or writing outside its worktree, or running a denied command);
 - the API, the UI or the MCP servers being reachable from outside 127.0.0.1, or usable without the token;
 - secrets written to files, logs or commits by the factory itself.
 

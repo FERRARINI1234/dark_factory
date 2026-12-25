@@ -4,30 +4,42 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Added
-- Delivery report compares each number with the previous period of the same length (▲/▼ on the cards, an
-  `anterior` field in `GET /api/relatorio` and a line in the Markdown export). "Tudo" has no previous period.
+## [0.7.0] - 2026-12-25
 
 ### Changed
+- **Breaking:** everything is in English with simple business names: code, file format, CLI, MCP tools, API,
+  UI, skills and commands. The glossary: factory, agent (was persona), role (was base agent), manager and
+  reports, request (was demand), spec, task, checks (was gate), Reviewer, owner approval, budget (was cap),
+  board, history and trace (was lineage), report, runs, team, knowledge (was brain), Librarian, pause and
+  resume. The old command names, flags, API routes, MCP tools and fields are gone, with no aliases.
+- A 0.6 factory migrates automatically when it is opened (folders, files, front matter, knowledge links and
+  relations, `.runtime` files and the old Claude Code and Cursor skills and commands), with the commit
+  `migrate to 0.7 format`; `dark-factory migrate [--factory] [--dry-run]` does it by hand. The factory
+  repository must have no uncommitted changes.
+- Task status `block` is now `blocked` (also the folder `tasks/blocked/`).
+- `README.pt-BR.md` and `tests/README.pt-BR.md` were removed; the documentation is in English only.
 - Delivery report counts every pull request opening (a new PR, or the same one reopened after being closed) and
   every close without merge; going back to review with the same PR open is not a new opening.
-- Delivery report takes the requester's time zone (`fuso`, an IANA name; the UI sends the browser's) for
+- Delivery report takes the requester's time zone (`tz`, an IANA name; the UI sends the browser's) for
   date-only bounds and for weeks, instead of the server's.
 - Exporting the report checks the response first: an error is shown on the page instead of being saved as the
   file.
-- The brain's history note of a merged spec (`historico/<spec>.md`) lists the commit of each task, the PR and
-  the merge commit, so a persona can find where something was done.
-- `dark_factory.isolamento` moved to `dark_factory.providers.isolamento`; the old path still imports, with a
-  `DeprecationWarning`, until 0.8.0.
-- Lineage opens with a **Rastro** (trace): the spec, its pull request and, for each task, the commit that
-  implemented it, with links. The full commit list, superseded attempts included, moves to a collapsed
-  "Todos os commits" section. `GET /api/specs/{id}/lineage` gains a `rastro` field and
-  `dark-factory spec lineage` prints the trace as a tree.
-- Board: a task is stalled when neither the task nor its owner shows activity past the limit (a turn in
-  progress or a finished turn counts) and never while its gate runs; long silent work no longer shows as
+- The history note of a merged spec (`knowledge/history/<spec>.md`) lists the commit of each task, the PR and
+  the merge commit, so an agent can find where something was done.
+- The spec's History page opens with a **Trace**: the spec, its pull request and, for each task, the commit
+  that implemented it, with links. The full commit list, superseded attempts included, moves to a collapsed
+  "All commits" section. `GET /api/specs/{id}/history` gains a `trace` field and `dark-factory spec history`
+  prints the trace as a tree.
+- Board: a task is stalled when neither the task nor its assignee shows activity past the limit (a turn in
+  progress or a finished turn counts) and never while its checks run; long silent work no longer shows as
   stalled.
+
+### Added
+- Factory `language` (e.g. `en`, `pt-BR`): the agents write specs, tasks, commit messages, pull requests,
+  knowledge notes and messages in it. New factories take it from the system locale
+  (`quickstart --language`, `factory new --language`); migrated factories get `pt-BR`.
+- Delivery report compares each number with the previous period of the same length (▲/▼ on the cards, a
+  `previous` field in `GET /api/report` and a line in the Markdown export). "All" has no previous period.
 
 ## [0.6.0] - 2026-12-24
 
@@ -139,7 +151,7 @@ All notable changes to this project are documented here. The format follows
   flow up to the merge with local, GitHub and Azure DevOps hosts, REST + SSE API, the browser UI, the CLI and
   the admin MCP.
 
-[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.6.0...HEAD
+[0.7.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.3.0...v0.4.0

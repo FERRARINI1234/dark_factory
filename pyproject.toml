@@ -1,6 +1,6 @@
 [project]
 name = "dark-factory"
-version = "0.6.0"
+version = "0.7.0"
 description = "Local factory of hierarchical AI agents (Claude Code and Cursor) with file-based state"
 readme = "README.md"
 requires-python = ">=3.12"
