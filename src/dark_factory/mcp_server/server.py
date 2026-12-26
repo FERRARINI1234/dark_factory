@@ -132,6 +132,12 @@ def create_mcp_server(tools: FactoryTools, tokens: Tokens) -> MCPServer:
         return await f.report_done(who(ctx), spec_id, task_id, summary)
 
     @mcp.tool()
+    async def task_diff(spec_id: str, task_id: str, ctx: Context) -> str:
+        """Reviewer or assignee: what the assignee's branch adds to the spec branch (stat and patch). Use it to review
+        before integrate_task or return_task."""
+        return await f.task_diff(who(ctx), spec_id, task_id)
+
+    @mcp.tool()
     def return_task(spec_id: str, task_id: str, reason: str, ctx: Context) -> str:
         """Reviewer: returns the task to its assignee with the reason."""
         return f.return_task(who(ctx), spec_id, task_id, reason)
@@ -147,9 +153,11 @@ def create_mcp_server(tools: FactoryTools, tokens: Tokens) -> MCPServer:
         return await f.unblock_task(who(ctx), spec_id, task_id)
 
     @mcp.tool()
-    async def integrate_task(spec_id: str, task_id: str, ctx: Context) -> str:
-        """Reviewer: integrates the task, squashing the assignee's branch into 1 commit on the spec branch."""
-        return await f.integrate_task(who(ctx), spec_id, task_id)
+    async def integrate_task(spec_id: str, task_id: str, ctx: Context, without_changes: bool = False) -> str:
+        """Reviewer: integrates the task, squashing the assignee's branch into 1 commit on the spec branch. With
+        `without_changes`, accepts a task whose work is not in the repository (a knowledge map, an analysis): done
+        without a commit, refused if the assignee's worktree has changes."""
+        return await f.integrate_task(who(ctx), spec_id, task_id, without_changes)
 
     @mcp.tool()
     async def finish_integration(spec_id: str, task_id: str, ctx: Context) -> str:

@@ -56,10 +56,19 @@ class Boundary:
     temp: Path
     denied: tuple[Path, ...]
     git: Path | None = None
+    integration: Path | None = None
+    """The specs' integration worktrees: readable by every agent; writable only with `integration_writable`
+    (managers, QA and the PR reviewer, who run tests and resolve conflicts there)."""
+    integration_writable: bool = False
 
     @property
     def sandbox_writable(self) -> list[Path]:
-        return [self.work, self.temp, *([self.git] if self.git else [])]
+        extra = [self.integration] if self.integration and self.integration_writable else []
+        return [self.work, self.temp, *([self.git] if self.git else []), *extra]
+
+    @property
+    def read_only(self) -> list[Path]:
+        return [self.integration] if self.integration and not self.integration_writable else []
 
     @property
     def sandbox_denied(self) -> list[Path]:
@@ -82,8 +91,12 @@ class Boundary:
                 # In Claude Code an Edit deny also becomes a sandbox write deny, stronger than allowWrite: it would
                 # stop git from committing in the worktree. Read still keeps the file tools and named paths out.
                 deny += [f"Edit(/{p}/**)", f"Edit(/{p})"]
+        for p in self.read_only:
+            deny += [f"Edit(/{p}/**)", f"Edit(/{p})"]
         deny += [f"Read({ENV_DEFAULT})", f"Edit({ENV_DEFAULT})"]
         permissions["blockReadsOutsideWorkingDirectories"] = True
+        if self.integration:
+            permissions["additionalDirectories"] = [str(self.integration)]
         if self.level is IsolationLevel.SANDBOX:
             settings["sandbox"] = {
                 "enabled": True,
@@ -110,7 +123,12 @@ class Boundary:
             if p.is_relative_to(project_root):
                 relative = p.relative_to(project_root).as_posix()
                 paths[relative] = paths[f"{relative}/*"] = "deny"
-        permissions.update(read=paths, edit=dict(paths), external_directory="deny")
+        edit = dict(paths)
+        for p in self.read_only:
+            if p.is_relative_to(project_root):
+                relative = p.relative_to(project_root).as_posix()
+                edit[relative] = edit[f"{relative}/*"] = "deny"
+        permissions.update(read=paths, edit=edit, external_directory="deny")
         return permissions
 
     def cursor_rules(self, deny_commands: tuple[str, ...]) -> dict[str, Any]:
@@ -119,6 +137,7 @@ class Boundary:
         if self.active:
             for p in self.denied:
                 deny += [f"Read({p}/**)", f"Write({p}/**)"]
+            deny += [f"Write({p}/**)" for p in self.read_only]
             deny += [f"Read({ENV_DEFAULT})", f"Write({ENV_DEFAULT})"]
         return {"permissions": {"allow": [], "deny": deny}}
 
@@ -130,21 +149,27 @@ def boundary(
     temp: Path,
     extras: tuple[str, ...] = (),
     home: Path | None = None,
+    integration_writable: bool = False,
 ) -> Boundary:
-    """Denies the whole factory (git, runtime, specs, agents, bare clone) except the agent's work folder, plus the
-    other agents' worktrees, the home secrets and the factory's extra list."""
+    """Denies the whole factory (git, runtime, specs, agents, bare clone) except the agent's work folder and the
+    specs' integration worktrees (read only unless `integration_writable`), plus the other agents' worktrees, the
+    home secrets and the factory's extra list."""
     home = home or Path.home()
     denied: list[Path] = []
-    if level is not IsolationLevel.NONE:
-        denied += [p for p in sorted(factory_root.iterdir()) if p.name != "worktrees"] if factory_root.exists() else []
-        worktrees = factory_root / "worktrees"
-        if worktrees.exists():
-            mine = work.resolve()
-            denied += [p for p in sorted(worktrees.iterdir()) if not mine.is_relative_to(p.resolve())]
-        denied += [home / s for s in HOME_SECRETS]
-        denied += [Path(e).expanduser() for e in extras]
-    git = factory_root / "repo" if level is not IsolationLevel.NONE else None
-    return Boundary(level, work, temp, tuple(denied), git)
+    if level is IsolationLevel.NONE:
+        return Boundary(level, work, temp, ())
+    denied += [p for p in sorted(factory_root.iterdir()) if p.name != "worktrees"] if factory_root.exists() else []
+    worktrees = factory_root / "worktrees"
+    integration = worktrees / "integration"
+    mine = work.resolve()
+    if worktrees.exists():
+        denied += [p for p in sorted(worktrees.iterdir()) if not mine.is_relative_to(p.resolve()) and p != integration]
+    denied += [home / s for s in HOME_SECRETS]
+    denied += [Path(e).expanduser() for e in extras]
+    inside = mine.is_relative_to(integration.resolve()) if integration.exists() else False
+    return Boundary(
+        level, work, temp, tuple(denied), factory_root / "repo", None if inside else integration, integration_writable
+    )
 
 
 def temp_of(key: str) -> Path:

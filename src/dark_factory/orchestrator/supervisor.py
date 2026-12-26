@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -10,7 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from dark_factory.catalog.roles import Catalog
-from dark_factory.domain.models import Agent, Message, MessageKind, worktree_name
+from dark_factory.domain.models import Agent, Factory, Message, MessageKind, worktree_name
 from dark_factory.mcp_server.server import Tokens
 from dark_factory.orchestrator.context_guard import RESUMED, ContextGuard
 from dark_factory.orchestrator.events import Event, EventBus
@@ -140,6 +140,7 @@ class SessionSupervisor:
             cwd,
             temp,
             committed.sandbox.deny_read,
+            integration_writable=_works_in_integration(agent, committed, self.store.list_agents()),
         )
         token = self.tokens.emit(agent.uuid)
         servers: dict[str, dict[str, Any]] = {
@@ -427,3 +428,11 @@ class SessionSupervisor:
     async def close_all(self) -> None:
         for uuid in list(self.sessions):
             await self.close(uuid)
+
+
+def _works_in_integration(agent: Agent, factory: Factory, team: Sequence[Agent]) -> bool:
+    """Managers (they integrate and resolve conflicts), QA and the PR reviewer run things in the integration
+    worktrees; the other agents only read them."""
+    return agent.uuid in (factory.supervisor, factory.qa, factory.reviewer) or any(
+        a.manager == agent.uuid and a.active for a in team
+    )

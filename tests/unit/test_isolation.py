@@ -32,6 +32,7 @@ def fac(tmp_path: Path) -> Path:
         "repo",
         "worktrees/diego-1/spec-001",
         "worktrees/otto-2",
+        "worktrees/integration/spec-001",
     ):
         (root / p).mkdir(parents=True)
     (root / "FACTORY.md").write_text("x")
@@ -156,3 +157,28 @@ def test_checks_environment_round_trips_through_factory_md() -> None:
     checks = Checks(command="pytest", env=("DATABASE_URL",))
     f = Factory(root=Path("/tmp/df"), name="t", target_repo="/tmp/df/target", checks=checks)
     assert factory_from_meta(f.root, factory_to_meta(f)).checks == checks
+
+
+def test_every_agent_reads_the_integration_and_only_some_write_it(fac: Path) -> None:
+    integration = fac / "worktrees" / "integration"
+    reader = _limits(fac, IsolationLevel.SANDBOX)
+    writer = boundary(
+        IsolationLevel.SANDBOX, fac, fac / "worktrees" / "otto-2", fac.parent / "tmp", integration_writable=True
+    )
+    for limits in (reader, writer):
+        assert integration not in limits.denied
+        assert limits.settings_claude(())["permissions"]["additionalDirectories"] == [str(integration)]
+
+    reader_settings = reader.settings_claude(())
+    assert f"Edit(/{integration}/**)" in reader_settings["permissions"]["deny"]
+    assert str(integration) not in reader_settings["sandbox"]["filesystem"]["allowWrite"]
+    assert f"Write({integration}/**)" in reader.cursor_rules(())["permissions"]["deny"]
+
+    writer_settings = writer.settings_claude(())
+    assert f"Edit(/{integration}/**)" not in writer_settings["permissions"]["deny"]
+    assert str(integration) in writer_settings["sandbox"]["filesystem"]["allowWrite"]
+
+
+def test_checks_inside_the_integration_keep_it_writable(fac: Path) -> None:
+    limits = boundary(IsolationLevel.SANDBOX, fac, fac / "worktrees" / "integration" / "spec-001", fac.parent / "tmp")
+    assert limits.integration is None and limits.read_only == []
