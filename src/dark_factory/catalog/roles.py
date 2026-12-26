@@ -57,7 +57,7 @@ class Catalog:
         yield self.factory_folder, "factory (roles/)"
         for cat in self.factory.role_catalogs:
             yield Path(cat.path).expanduser(), f"{cat.provider.value} catalog ({cat.path})"
-        yield BUILTIN_FOLDER, "built-in (dark_factory)"
+        yield BUILTIN_FOLDER, "built-in (Dark Factory)"
 
     def list_all(self) -> list[Role]:
         seen: dict[str, Role] = {}

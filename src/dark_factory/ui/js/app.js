@@ -1,4 +1,4 @@
-// dark_factory UI: the validated mock screens, fed by /api and live events from /api/events.
+// Dark Factory UI: the validated mock screens, fed by /api and live events from /api/events.
 import { knowledgeScreen } from "./knowledge.js";
 import { metricsScreen } from "./metrics.js";
 import { historyScreen } from "./history.js";

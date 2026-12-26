@@ -57,7 +57,7 @@ class Refusal(ToolError):
 
 
 def _author(p: Agent) -> Author:
-    return Author(f"{p.name} (dark_factory)", f"{p.uuid}@dark-factory.local")
+    return Author(f"{p.name} (Dark Factory)", f"{p.uuid}@dark-factory.local")
 
 
 class FactoryTools:

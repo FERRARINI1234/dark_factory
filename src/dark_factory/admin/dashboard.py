@@ -117,7 +117,7 @@ def create_dashboard_app() -> Any:
     from fastapi import FastAPI
     from fastapi.responses import HTMLResponse
 
-    app = FastAPI(title="dark_factory · dashboard")
+    app = FastAPI(title="Dark Factory · dashboard")
 
     @app.get("/", response_class=HTMLResponse)
     def start() -> str:

@@ -33,7 +33,7 @@ from dark_factory.store.factory_store import FactoryStore, NotFound, now
 from dark_factory.store.migration import open_factory
 
 app = typer.Typer(
-    help="dark_factory: a factory of AI coding agents with a hierarchy, worktrees and git.", no_args_is_help=True
+    help="Dark Factory: a factory of AI coding agents with a hierarchy, worktrees and git.", no_args_is_help=True
 )
 factory_app = typer.Typer(help="Create and list factories.", no_args_is_help=True)
 agent_app = typer.Typer(help="Manage agents.", no_args_is_help=True)
@@ -79,7 +79,7 @@ def _refuse_inside_agent(ctx: typer.Context) -> None:
 
 @app.callback()
 def principal(ctx: typer.Context) -> None:
-    """dark_factory: a local factory of AI coding agents."""
+    """Dark Factory: a local factory of AI coding agents."""
     _refuse_inside_agent(ctx)
 
 
@@ -1002,7 +1002,7 @@ def chat(
     if admin:
         config = {"mcpServers": {"dark-factory-admin": {"type": "http", "url": f"{base}/admin/{token_admin()}"}}}
         instruction = (
-            "You are administering dark_factory. Use the dark-factory-admin MCP tools to list, create and edit "
+            "You are administering Dark Factory. Use the dark-factory-admin MCP tools to list, create and edit "
             "factories, agents and roles, and to submit requests. Confirm changes with the user."
         )
         os.execvp("claude", ["claude", "--mcp-config", json.dumps(config), "--append-system-prompt", instruction])

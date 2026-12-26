@@ -96,7 +96,7 @@ class Scheduler:
                         sender=SENDER,
                         recipient=p.uuid,
                         kind=MessageKind.SYSTEM,
-                        text="[dark_factory] The factory restarted. Pick up where you left off. Your pending work:\n"
+                        text="[Dark Factory] The factory restarted. Pick up where you left off. Your pending work:\n"
                         + items_list,
                         created_at=now(),
                     )

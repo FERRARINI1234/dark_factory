@@ -123,7 +123,7 @@ async def check(provider: Provider, folder: Path, binary: str | None = None, mod
     v = Check(provider, installed_version(binary))
     folder.mkdir(parents=True, exist_ok=True)
     context = folder / "context.md"
-    context.write_text("dark_factory contract check. Keep your answer short.\n", encoding="utf-8")
+    context.write_text("Dark Factory contract check. Keep your answer short.\n", encoding="utf-8")
     spec = SessionSpec("contract-check", folder, model, context, folder / "rt", {})
     first = await _turn(_adapter(provider, binary), spec, model)
     v.problems += _verify(first, "1st turn")

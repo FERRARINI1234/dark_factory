@@ -1,11 +1,11 @@
 ---
 name: dark-factory-operate
-description: Follows and drives a running dark_factory factory. Shows the overview and the board, submits requests, messages agents, pauses and resumes, shows a spec's tasks and history, and reports what was delivered. Use when the user asks how the factory is doing, wants to give it new work, wants to talk to an agent, or wants to pause or resume it.
+description: Follows and drives a running Dark Factory factory. Shows the overview and the board, submits requests, messages agents, pauses and resumes, shows a spec's tasks and history, and reports what was delivered. Use when the user asks how the factory is doing, wants to give it new work, wants to talk to an agent, or wants to pause or resume it.
 ---
 
-# Operate a dark_factory factory
+# Operate a Dark Factory factory
 
-dark_factory is a local factory of AI agents organized in a hierarchy. A request reaches the Supervisor, who
+Dark Factory is a local factory of AI agents organized in a hierarchy. A request reaches the Supervisor, who
 turns it into a spec with tasks and assigns them to its reports. Each task becomes a commit, and the spec
 becomes a PR reviewed by an agent. You **manage** the factory: you do not do the agents' work.
 

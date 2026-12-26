@@ -1,4 +1,4 @@
-# View or change the team of a dark_factory factory (agents, managers, models, roles)
+# View or change the team of a Dark Factory factory (agents, managers, models, roles)
 
 Use the `dark-factory-team` skill.
 

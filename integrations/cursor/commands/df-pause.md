@@ -1,4 +1,4 @@
-# Pause a dark_factory factory (no agent is woken up until you resume)
+# Pause a Dark Factory factory (no agent is woken up until you resume)
 
 Use the `dark-factory-operate` skill.
 

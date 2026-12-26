@@ -1,5 +1,5 @@
 ---
-description: "Submit a request to the Supervisor of a dark_factory factory"
+description: "Submit a request to the Supervisor of a Dark Factory factory"
 argument-hint: "<what you need>"
 ---
 

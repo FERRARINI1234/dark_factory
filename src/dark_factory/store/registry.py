@@ -36,7 +36,7 @@ def save(record: Registry) -> None:
         "mcp_port": record.mcp_port,
         "factories": [str(p) for p in record.factories],
     }
-    write_md(home() / "FACTORIES.md", meta, "# Factories registered in dark_factory\n")
+    write_md(home() / "FACTORIES.md", meta, "# Factories registered in Dark Factory\n")
 
 
 def register_factory(root: Path) -> Registry:

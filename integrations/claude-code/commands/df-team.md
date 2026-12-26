@@ -1,5 +1,5 @@
 ---
-description: "View or change the team of a dark_factory factory (agents, managers, models, roles)"
+description: "View or change the team of a Dark Factory factory (agents, managers, models, roles)"
 argument-hint: "[what to change]"
 ---
 

@@ -33,7 +33,7 @@ from dark_factory.telemetry.metrics import Metrics, interval, report
 def create_admin_mcp(orch: Orchestrator, token: str) -> MCPServer:
     """MCP that lets the user's Claude Code manage the factory by conversation (agents, roles, requests)."""
     mcp = MCPServer(
-        "dark-factory-admin", instructions="dark_factory administration: factories, agents, roles and requests."
+        "dark-factory-admin", instructions="Dark Factory administration: factories, agents, roles and requests."
     )
     admin = AdminService(orch.store)
 

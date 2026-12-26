@@ -282,7 +282,7 @@ class FactoryStore:
             return False
         identity: list[str] = []
         if not self._git_optional("config", "user.name"):
-            identity = ["-c", "user.name=dark_factory", "-c", "user.email=dark_factory@localhost"]
+            identity = ["-c", "user.name=Dark Factory", "-c", "user.email=dark_factory@localhost"]
         self._git(*identity, "commit", "-q", "-m", message)
         return True
 

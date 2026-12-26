@@ -516,7 +516,7 @@ def migrate(root: Path, dry_run: bool = False, home: Path | None = None) -> Migr
 def _commit(root: Path) -> None:
     has_name = subprocess.run(["git", "-C", str(root), "config", "user.name"], capture_output=True, text=True)
     identity = (
-        [] if has_name.stdout.strip() else ["-c", "user.name=dark_factory", "-c", "user.email=dark_factory@localhost"]
+        [] if has_name.stdout.strip() else ["-c", "user.name=Dark Factory", "-c", "user.email=dark_factory@localhost"]
     )
     subprocess.run(
         ["git", "-C", str(root), *identity, "commit", "-q", "-m", COMMIT_MESSAGE], check=True, capture_output=True

@@ -1,5 +1,5 @@
 ---
-description: "Send your own message to an agent of a dark_factory factory"
+description: "Send your own message to an agent of a Dark Factory factory"
 argument-hint: "<agent> <message>"
 ---
 

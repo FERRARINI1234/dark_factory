@@ -1,5 +1,5 @@
 ---
-description: "Overview of a dark_factory factory: state, team, specs and requests"
+description: "Overview of a Dark Factory factory: state, team, specs and requests"
 argument-hint: "[SPEC-NNN]"
 ---
 

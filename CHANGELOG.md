@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format follows
 - The product is named **Dark Factory** in the UI, the dashboard, the `serve` banner and the PRs it opens; the
   package, the command and the repository keep their names. The README opens with a banner, shows the flow and the
   hierarchy as images (they also render on PyPI, unlike the Mermaid diagrams) and has screenshots of a real run.
+- Every other label says **Dark Factory** too: the notices agents receive (`[Dark Factory] ...`), the commit author,
+  the CLI help, the dashboard title, the agents' rules, the admin MCP and the Claude Code and Cursor commands and skills.
+  Internal ids (the `dark_factory` sender in message files, the module and the package) stay as they are.
 
 ### Fixed
 - A Claude Code manager could not read the integration worktree at the `rules` and `sandbox` levels, so every

@@ -1,5 +1,5 @@
 ---
-description: "Resume a dark_factory factory, or unstick a stuck agent"
+description: "Resume a Dark Factory factory, or unstick a stuck agent"
 argument-hint: "[agent]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: dark-factory-team
-description: Builds and adjusts the team of a dark_factory factory. Hires, edits and disables agents; sets their manager, provider (Claude Code or Cursor), model, skills, MCPs and context window; and edits, duplicates or assigns roles. Use when the user wants to create or change agents, reorganize the hierarchy, or switch models to spend less.
+description: Builds and adjusts the team of a Dark Factory factory. Hires, edits and disables agents; sets their manager, provider (Claude Code or Cursor), model, skills, MCPs and context window; and edits, duplicates or assigns roles. Use when the user wants to create or change agents, reorganize the hierarchy, or switch models to spend less.
 ---
 
 # Factory team: agents and roles
