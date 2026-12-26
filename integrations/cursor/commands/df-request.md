@@ -1,4 +1,4 @@
-# Submit a request to the Supervisor of a dark_factory factory
+# Submit a request to the Supervisor of a Dark Factory factory
 
 Use the `dark-factory-operate` skill.
 

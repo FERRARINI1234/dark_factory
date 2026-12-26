@@ -37,7 +37,7 @@ def _agent(name: str, role: str = "python-developer", **kw: Any) -> Agent:
 
 def test_lists_only_files_with_a_name_in_the_front_matter_plus_the_built_in_ones(catalog: Catalog) -> None:
     roles = {a.name: a.source for a in catalog.list_all()}
-    assert roles == {"python-developer": roles["python-developer"], "librarian": "built-in (dark_factory)"}
+    assert roles == {"python-developer": roles["python-developer"], "librarian": "built-in (Dark Factory)"}
 
 
 def test_resolves_a_catalog_role_by_name(catalog: Catalog) -> None:
@@ -90,7 +90,7 @@ def test_session_context_gathers_agent_manager_role_memory_and_handoff(catalog: 
         )
     )
     for excerpt in (
-        "dark_factory",
+        "Dark Factory",
         "You are **Diego**",
         "Manager: Sofia",
         "# Your role: python-developer",

@@ -1,5 +1,5 @@
 ---
-description: "Create your first dark_factory factory by chatting, without opening a terminal"
+description: "Create your first Dark Factory factory by chatting, without opening a terminal"
 argument-hint: "[repository]"
 ---
 

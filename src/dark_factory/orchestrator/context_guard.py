@@ -3,12 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 HANDOFF_REQUEST = (
-    "[dark_factory] Your context window has reached {pct}% of the limit. Before going on, call the save_handoff "
+    "[Dark Factory] Your context window has reached {pct}% of the limit. Before going on, call the save_handoff "
     "tool with a summary for your next session: current task, what you have done, what is left, decisions and "
     "relevant files. Also save any learnings worth keeping. Then stop."
 )
 RESUMED = (
-    "[dark_factory] Session renewed. Read the Continuation section of your context and pick up where you left off."
+    "[Dark Factory] Session renewed. Read the Continuation section of your context and pick up where you left off."
 )
 
 

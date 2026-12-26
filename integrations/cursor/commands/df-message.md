@@ -1,4 +1,4 @@
-# Send your own message to an agent of a dark_factory factory
+# Send your own message to an agent of a Dark Factory factory
 
 Use the `dark-factory-operate` skill.
 

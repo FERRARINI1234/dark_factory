@@ -1,5 +1,5 @@
 ---
-description: "Find out what is stuck or wrong in a dark_factory factory"
+description: "Find out what is stuck or wrong in a Dark Factory factory"
 argument-hint: "[symptom, agent or spec]"
 ---
 

@@ -209,7 +209,7 @@ class Integration:
     async def _identity(folder: Path) -> list[str]:
         if (await git(folder, "config", "user.name", check=False)).strip():
             return []
-        return ["-c", "user.name=dark_factory", "-c", "user.email=dark_factory@localhost"]
+        return ["-c", "user.name=Dark Factory", "-c", "user.email=dark_factory@localhost"]
 
     async def discard_integration(self, spec_id: str) -> None:
         async with self._locks[spec_id]:

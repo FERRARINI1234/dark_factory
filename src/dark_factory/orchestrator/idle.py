@@ -71,7 +71,7 @@ class Idleness:
 
     def _notify(self, p: Agent, hours: float) -> None:
         text = (
-            f"[dark_factory] {p.name} has been awaiting orders for {hours:.0f} h, with no task. "
+            f"[Dark Factory] {p.name} has been awaiting orders for {hours:.0f} h, with no task. "
             f"Assign a task to {p.name} or dismiss them with dismiss_agent."
         )
         self.events.publish("agent", agent=p.uuid, status=WAITING, notice="idleness", hours=round(hours, 1))

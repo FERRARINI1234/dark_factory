@@ -1,4 +1,4 @@
-# Resume a dark_factory factory, or unstick a stuck agent
+# Resume a Dark Factory factory, or unstick a stuck agent
 
 Use the `dark-factory-operate` skill.
 

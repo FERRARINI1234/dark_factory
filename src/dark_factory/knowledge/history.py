@@ -116,7 +116,7 @@ def record_delivery(factory_root: Path, graph: Graph, delivery: Delivery) -> tup
         "description": (delivery.goal.strip().splitlines() or [delivery.title])[0][:200],
         "sources": [f"spec:{delivery.spec_id}", *([delivery.pr_url] if delivery.pr_url else [])],
         "updated_at": date.today().isoformat(),
-        "author": "dark_factory",
+        "author": "Dark Factory",
     }
     writer = KnowledgeWriter(factory_root)
     write_md(writer.path(id), meta, "\n".join(lines) + "\n")

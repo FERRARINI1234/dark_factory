@@ -1,4 +1,4 @@
-# Find out what is stuck or wrong in a dark_factory factory
+# Find out what is stuck or wrong in a Dark Factory factory
 
 Use the `dark-factory-diagnose` skill.
 

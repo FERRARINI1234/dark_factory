@@ -1,9 +1,9 @@
 ---
 name: dark-factory-diagnose
-description: Diagnoses and unblocks a dark_factory factory. Covers stuck agents, failing checks, integration or base-branch conflicts, stalled PRs, a reached budget, a factory that will not start and leftover processes. Use when something in the factory looks stuck or wrong.
+description: Diagnoses and unblocks a Dark Factory factory. Covers stuck agents, failing checks, integration or base-branch conflicts, stalled PRs, a reached budget, a factory that will not start and leftover processes. Use when something in the factory looks stuck or wrong.
 ---
 
-# Diagnose a dark_factory factory
+# Diagnose a Dark Factory factory
 
 Start with `admin_status` (or `dark-factory status`) and `admin_get_spec` on the suspect spec. Then follow the
 symptom.

@@ -1,9 +1,9 @@
 ---
 name: dark-factory-setup
-description: Installs, creates, configures, starts and stops dark_factory factories. Covers the checks (test command), the budget, denied shell commands (sandbox), parallelism, role catalogs, available MCPs and skills, connecting Claude Code or Cursor, and the doctor. Use when the user wants to start using dark_factory, create a factory for a repository, or change a factory's configuration.
+description: Installs, creates, configures, starts and stops Dark Factory factories. Covers the checks (test command), the budget, denied shell commands (sandbox), parallelism, role catalogs, available MCPs and skills, connecting Claude Code or Cursor, and the doctor. Use when the user wants to start using Dark Factory, create a factory for a repository, or change a factory's configuration.
 ---
 
-# Set up dark_factory
+# Set up Dark Factory
 
 ## Install and connect (once per machine)
 

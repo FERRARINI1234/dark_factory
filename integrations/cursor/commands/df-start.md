@@ -1,4 +1,4 @@
-# Create your first dark_factory factory by chatting, without opening a terminal
+# Create your first Dark Factory factory by chatting, without opening a terminal
 
 Use the `dark-factory-setup` skill, section "First factory from the chat".
 

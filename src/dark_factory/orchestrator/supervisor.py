@@ -25,10 +25,10 @@ from dark_factory.telemetry import pricing
 from dark_factory.telemetry.index import Telemetry
 
 SENDER = "dark_factory"
-CRASH_NOTICE = "[dark_factory] Your session crashed and was resumed. Pick up where you left off."
-UNSTUCK_NOTICE = "[dark_factory] The factory owner unstuck you. Pick up where you left off."
+CRASH_NOTICE = "[Dark Factory] Your session crashed and was resumed. Pick up where you left off."
+UNSTUCK_NOTICE = "[Dark Factory] The factory owner unstuck you. Pick up where you left off."
 STATUS_REQUEST = (
-    "[dark_factory] Your turn has run past the time limit. Stop what you are doing and answer in one sentence: "
+    "[Dark Factory] Your turn has run past the time limit. Stop what you are doing and answer in one sentence: "
     "where you are and what is left."
 )
 

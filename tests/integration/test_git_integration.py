@@ -10,7 +10,7 @@ from dark_factory.git_svc.integration import Author, Integration
 from dark_factory.git_svc.worktrees import GitError, Worktrees
 from tests.support.git import commit_all, git
 
-AUTHOR = Author("Sofia (dark_factory)", "sofia@dark-factory.local")
+AUTHOR = Author("Sofia (Dark Factory)", "sofia@dark-factory.local")
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ async def test_task_becomes_a_single_commit_even_with_many_executor_commits(wt: 
     assert r.ok and r.conflicts == ()
     assert await integ.spec_commits("SPEC-001", "main") == ["T-01: Agent parser"]
     author = git(wt.folder("SPEC-001", "integration"), "log", "-1", "--format=%an|%B")
-    assert author.startswith("Sofia (dark_factory)|") and "Factory-Task: T-01" in author
+    assert author.startswith("Sofia (Dark Factory)|") and "Factory-Task: T-01" in author
 
 
 async def test_new_executor_worktree_starts_from_what_was_already_integrated(wt: Worktrees) -> None:
