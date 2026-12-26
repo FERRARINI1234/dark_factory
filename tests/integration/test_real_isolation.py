@@ -12,7 +12,7 @@ import pytest
 from typer.testing import CliRunner
 
 from dark_factory import cli
-from dark_factory.domain.models import Checks
+from dark_factory.domain.models import Checks, Provider
 from dark_factory.git_svc.worktrees import Worktrees
 from dark_factory.providers.isolation import IsolationLevel, boundary, bwrap_arguments, check_sandbox_available
 from dark_factory.quality.checks import ChecksRunner
@@ -128,3 +128,18 @@ def test_the_integration_is_readable_by_all_and_writable_by_some(tmp_path: Path)
     assert inside(False, f"echo y > {spec / 'app.py'}").returncode != 0
     assert inside(True, f"echo y > {spec / 'app.py'}").returncode == 0
     assert (spec / "app.py").read_text() == "y\n"
+
+
+def test_serve_at_rules_level_needs_the_system_sandbox_for_an_antigravity_agent(
+    factory: FactoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gemini = next(p for p in factory.list_agents() if p.active and p.uuid != factory.load_factory().supervisor)
+    factory.save_agent(replace(gemini, provider=Provider.ANTIGRAVITY, model="gemini-4-hydrogen-low"))
+    factory.save_factory(replace(factory.load_factory(), isolation="rules"))
+    factory.commit("antigravity at rules")
+    monkeypatch.setattr(
+        "dark_factory.providers.isolation.check_sandbox_available", lambda: "bubblewrap is not installed"
+    )
+    r = CliRunner().invoke(cli.app, ["serve", "-f", str(factory.root)])
+    assert r.exit_code == 1 and "'sandbox' isolation is unavailable" in r.output
+    assert f"needed by {gemini.name} (antigravity)" in r.output

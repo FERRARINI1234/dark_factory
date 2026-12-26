@@ -280,15 +280,25 @@ def serve(factory: FactoryOption = None, port: Annotated[int | None, typer.Optio
     if orphans := close_orphan_sessions(store.runtime):
         typer.echo(f"Closed {len(orphans)} sessions left over from a previous serve.")
     level = IsolationLevel(store.load_committed_factory().isolation)
+    team = [p for p in store.list_agents() if p.active]
+    raised = [p for p in team if effective_level(level, p.provider.value) is IsolationLevel.SANDBOX]
     try:
         require(level)
+        if raised and level is not IsolationLevel.SANDBOX:
+            require(IsolationLevel.SANDBOX)
     except IsolationUnavailable as exc:
-        typer.secho(str(exc), fg="red", err=True)
+        names = ", ".join(f"{p.name} ({p.provider.value})" for p in raised)
+        why = (
+            f" (needed by {names}: the provider's file tools ignore rules)"
+            if level is not IsolationLevel.SANDBOX
+            else ""
+        )
+        typer.secho(f"{exc}{why}", fg="red", err=True)
         raise typer.Exit(1) from exc
     if downgraded := [
         f"{p.name} ({p.provider.value})"
-        for p in store.list_agents()
-        if p.active and effective_level(level, p.provider.value) is not level
+        for p in team
+        if effective_level(level, p.provider.value) is IsolationLevel.RULES and level is IsolationLevel.SANDBOX
     ]:
         typer.secho(
             f"Warning: {', '.join(downgraded)} run at level 'rules', not '{level.value}': the provider has no sandbox "

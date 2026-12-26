@@ -1,8 +1,8 @@
 """Agent isolation without containers: what each session and each checks run may read and write.
 
 The boundary is computed in one place and translated for each target: Claude Code's `--settings`, Cursor's
-`.cursor/cli.json`, and the operating system's native sandbox for the checks (bubblewrap on Linux, Seatbelt on
-macOS). See docs/ISOLATION.md.
+`.cursor/cli.json`, OpenCode's permissions, and the operating system's native sandbox (bubblewrap on Linux,
+Seatbelt on macOS) for the checks and for whole provider processes (Antigravity). See docs/ISOLATION.md.
 """
 
 from __future__ import annotations
@@ -33,11 +33,16 @@ class IsolationLevel(StrEnum):
 RULES_ONLY_PROVIDERS = ("cursor", "opencode")
 """CLIs without a sandbox of their own that restricts reads (spikes in docs/ISOLATION.md): at the `sandbox` level
 they stay at `rules`."""
+SANDBOX_ONLY_PROVIDERS = ("antigravity",)
+"""CLIs whose file tools ignore rules (spike in docs/ISOLATION.md): at the `rules` level the whole process runs in
+the system sandbox."""
 
 
 def effective_level(level: IsolationLevel, provider: str) -> IsolationLevel:
     if level is IsolationLevel.SANDBOX and provider in RULES_ONLY_PROVIDERS:
         return IsolationLevel.RULES
+    if level is IsolationLevel.RULES and provider in SANDBOX_ONLY_PROVIDERS:
+        return IsolationLevel.SANDBOX
     return level
 
 
@@ -183,16 +188,22 @@ def checks_command(f: Boundary, command: str) -> list[str]:
     """The checks command, wrapped in the system sandbox when the level is `sandbox`."""
     if f.level is not IsolationLevel.SANDBOX:
         return ["sh", "-c", command]
+    return sandboxed(f, ["sh", "-c", command])
+
+
+def sandboxed(f: Boundary, command: list[str], writable_home: tuple[str, ...] = ()) -> list[str]:
+    """`command` inside the system sandbox, which may also write `writable_home` (folders under the home that the
+    program keeps its own state in, such as a CLI's login and conversations)."""
     if sys.platform == "darwin":
-        return ["sandbox-exec", "-p", seatbelt_profile(f), "sh", "-c", command]
-    return [*bwrap_arguments(f), "sh", "-c", command]
+        return ["sandbox-exec", "-p", seatbelt_profile(f, writable_home=writable_home), *command]
+    return [*bwrap_arguments(f, writable_home=writable_home), *command]
 
 
-def bwrap_arguments(f: Boundary, home: Path | None = None) -> list[str]:
+def bwrap_arguments(f: Boundary, home: Path | None = None, writable_home: tuple[str, ...] = ()) -> list[str]:
     """Whole system read-only; writes to the worktree, the temp folder and the caches; denied paths hidden."""
     home = home or Path.home()
     args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent", "--unshare-pid"]
-    writable = [*f.sandbox_writable, *(home / c for c in CACHES_HOME)]
+    writable = [*f.sandbox_writable, *(home / c for c in (*CACHES_HOME, *writable_home))]
     for p in writable:
         if p.exists():
             args += ["--bind", str(p), str(p)]
@@ -204,10 +215,11 @@ def bwrap_arguments(f: Boundary, home: Path | None = None) -> list[str]:
     return [*args, "--chdir", str(f.work), "--"]
 
 
-def seatbelt_profile(f: Boundary, home: Path | None = None) -> str:
+def seatbelt_profile(f: Boundary, home: Path | None = None, writable_home: tuple[str, ...] = ()) -> str:
     """macOS `sandbox-exec` profile, with the same boundary as bubblewrap."""
     home = home or Path.home()
-    writable = [*f.sandbox_writable, *(home / c for c in CACHES_HOME), Path("/private/tmp"), Path("/dev")]
+    caches = (home / c for c in (*CACHES_HOME, *writable_home))
+    writable = [*f.sandbox_writable, *caches, Path("/private/tmp"), Path("/dev")]
     lines = ["(version 1)", "(allow default)", '(deny file-write* (subpath "/"))']
     lines += [f'(allow file-write* (subpath "{p.resolve() if p.exists() else p}"))' for p in writable]
     lines += [f'(deny file-read* file-write* (subpath "{p}"))' for p in f.sandbox_denied]

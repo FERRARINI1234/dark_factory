@@ -182,3 +182,21 @@ def test_every_agent_reads_the_integration_and_only_some_write_it(fac: Path) -> 
 def test_checks_inside_the_integration_keep_it_writable(fac: Path) -> None:
     limits = boundary(IsolationLevel.SANDBOX, fac, fac / "worktrees" / "integration" / "spec-001", fac.parent / "tmp")
     assert limits.integration is None and limits.read_only == []
+
+
+def test_antigravity_runs_in_the_system_sandbox_from_the_rules_level() -> None:
+    assert effective_level(IsolationLevel.RULES, "antigravity") is IsolationLevel.SANDBOX
+    assert effective_level(IsolationLevel.SANDBOX, "antigravity") is IsolationLevel.SANDBOX
+    assert effective_level(IsolationLevel.NONE, "antigravity") is IsolationLevel.NONE
+    assert effective_level(IsolationLevel.RULES, "claude") is IsolationLevel.RULES
+
+
+def test_the_sandbox_lets_a_cli_write_its_own_state_under_the_home(fac: Path) -> None:
+    home = fac.parent / "home"
+    (home / ".gemini").mkdir(parents=True)
+    args = bwrap_arguments(_limits(fac, IsolationLevel.SANDBOX), home=home, writable_home=(".gemini", ".missing"))
+    gemini = str(home / ".gemini")
+    assert args[args.index(gemini) - 1 : args.index(gemini) + 2] == ["--bind", gemini, gemini]
+    assert str(home / ".missing") not in args
+    profile = seatbelt_profile(_limits(fac, IsolationLevel.SANDBOX), home=home, writable_home=(".gemini",))
+    assert f'(allow file-write* (subpath "{home / ".gemini"}"))' in profile

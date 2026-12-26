@@ -13,6 +13,7 @@ class Provider(StrEnum):
     CLAUDE = "claude"
     CURSOR = "cursor"
     OPENCODE = "opencode"
+    ANTIGRAVITY = "antigravity"
 
 
 class Priority(StrEnum):
