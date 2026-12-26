@@ -179,6 +179,16 @@ def test_every_agent_reads_the_integration_and_only_some_write_it(fac: Path) -> 
     assert str(integration) in writer_settings["sandbox"]["filesystem"]["allowWrite"]
 
 
+def test_the_integration_folder_exists_before_the_first_session(tmp_path: Path) -> None:
+    # Claude Code ignores an additional directory that is missing when the session starts
+    root = tmp_path / "fresh"
+    (root / "worktrees" / "ana-1").mkdir(parents=True)
+    limits = boundary(IsolationLevel.RULES, root, root / "worktrees" / "ana-1", tmp_path / "tmp")
+    integration = root / "worktrees" / "integration"
+    assert integration.is_dir()
+    assert limits.settings_claude(())["permissions"]["additionalDirectories"] == [str(integration)]
+
+
 def test_checks_inside_the_integration_keep_it_writable(fac: Path) -> None:
     limits = boundary(IsolationLevel.SANDBOX, fac, fac / "worktrees" / "integration" / "spec-001", fac.parent / "tmp")
     assert limits.integration is None and limits.read_only == []

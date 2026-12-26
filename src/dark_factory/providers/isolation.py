@@ -166,6 +166,10 @@ def boundary(
     denied += [p for p in sorted(factory_root.iterdir()) if p.name != "worktrees"] if factory_root.exists() else []
     worktrees = factory_root / "worktrees"
     integration = worktrees / "integration"
+    if factory_root.exists():
+        # Claude Code drops an additional directory that does not exist when the session starts, and the first
+        # spec's integration worktree only appears later: without the folder, no conflict could ever be read.
+        integration.mkdir(parents=True, exist_ok=True)
     mine = work.resolve()
     if worktrees.exists():
         denied += [p for p in sorted(worktrees.iterdir()) if not mine.is_relative_to(p.resolve()) and p != integration]
