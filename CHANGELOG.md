@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A Claude Code manager could not read the integration worktree at the `rules` and `sandbox` levels, so every
+  conflict on the sync with the base got stuck: Claude Code ignores an additional directory that does not exist
+  when the session starts, and the first spec's integration worktree only appears later. The folder now exists
+  before any session opens.
+
 ## [0.8.1] - 2026-12-26
 
 ### Fixed
