@@ -47,12 +47,23 @@ class IsolationUnavailable(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class Boundary:
-    """What a session may touch: writes to `work` and `temp`; neither reads nor writes `denied`."""
+    """What a session may touch: writes to `work` and `temp`; neither reads nor writes `denied`. `git` is the
+    factory's shared clone: the rules keep the Read/Edit tools out of it, but inside the system sandbox git must read
+    and write it, because a worktree keeps its objects, refs and index there."""
 
     level: IsolationLevel
     work: Path
     temp: Path
     denied: tuple[Path, ...]
+    git: Path | None = None
+
+    @property
+    def sandbox_writable(self) -> list[Path]:
+        return [self.work, self.temp, *([self.git] if self.git else [])]
+
+    @property
+    def sandbox_denied(self) -> list[Path]:
+        return [p for p in self.denied if p != self.git]
 
     @property
     def active(self) -> bool:
@@ -66,7 +77,11 @@ class Boundary:
         if not self.active:
             return settings
         for p in self.denied:
-            deny += [f"Read(/{p}/**)", f"Edit(/{p}/**)", f"Read(/{p})", f"Edit(/{p})"]
+            deny += [f"Read(/{p}/**)", f"Read(/{p})"]
+            if not (self.level is IsolationLevel.SANDBOX and p == self.git):
+                # In Claude Code an Edit deny also becomes a sandbox write deny, stronger than allowWrite: it would
+                # stop git from committing in the worktree. Read still keeps the file tools and named paths out.
+                deny += [f"Edit(/{p}/**)", f"Edit(/{p})"]
         deny += [f"Read({ENV_DEFAULT})", f"Edit({ENV_DEFAULT})"]
         permissions["blockReadsOutsideWorkingDirectories"] = True
         if self.level is IsolationLevel.SANDBOX:
@@ -74,8 +89,8 @@ class Boundary:
                 "enabled": True,
                 "allowUnsandboxedCommands": False,
                 "filesystem": {
-                    "allowWrite": [str(self.work), str(self.temp)],
-                    "denyRead": [str(p) for p in self.denied],
+                    "allowWrite": [str(p) for p in self.sandbox_writable],
+                    "denyRead": [str(p) for p in self.sandbox_denied],
                 },
             }
         return settings
@@ -128,7 +143,8 @@ def boundary(
             denied += [p for p in sorted(worktrees.iterdir()) if not mine.is_relative_to(p.resolve())]
         denied += [home / s for s in HOME_SECRETS]
         denied += [Path(e).expanduser() for e in extras]
-    return Boundary(level, work, temp, tuple(denied))
+    git = factory_root / "repo" if level is not IsolationLevel.NONE else None
+    return Boundary(level, work, temp, tuple(denied), git)
 
 
 def temp_of(key: str) -> Path:
@@ -151,11 +167,11 @@ def bwrap_arguments(f: Boundary, home: Path | None = None) -> list[str]:
     """Whole system read-only; writes to the worktree, the temp folder and the caches; denied paths hidden."""
     home = home or Path.home()
     args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent", "--unshare-pid"]
-    writable = [f.work, f.temp, *(home / c for c in CACHES_HOME)]
+    writable = [*f.sandbox_writable, *(home / c for c in CACHES_HOME)]
     for p in writable:
         if p.exists():
             args += ["--bind", str(p), str(p)]
-    for p in f.denied:
+    for p in f.sandbox_denied:
         if p.is_dir():
             args += ["--tmpfs", str(p)]
         elif p.exists():
@@ -166,10 +182,10 @@ def bwrap_arguments(f: Boundary, home: Path | None = None) -> list[str]:
 def seatbelt_profile(f: Boundary, home: Path | None = None) -> str:
     """macOS `sandbox-exec` profile, with the same boundary as bubblewrap."""
     home = home or Path.home()
-    writable = [f.work, f.temp, *(home / c for c in CACHES_HOME), Path("/private/tmp"), Path("/dev")]
+    writable = [*f.sandbox_writable, *(home / c for c in CACHES_HOME), Path("/private/tmp"), Path("/dev")]
     lines = ["(version 1)", "(allow default)", '(deny file-write* (subpath "/"))']
     lines += [f'(allow file-write* (subpath "{p.resolve() if p.exists() else p}"))' for p in writable]
-    lines += [f'(deny file-read* file-write* (subpath "{p}"))' for p in f.denied]
+    lines += [f'(deny file-read* file-write* (subpath "{p}"))' for p in f.sandbox_denied]
     return "\n".join(lines)
 
 

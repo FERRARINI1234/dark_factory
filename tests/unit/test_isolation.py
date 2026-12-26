@@ -77,8 +77,14 @@ def test_claude_settings_at_sandbox_level_turn_on_the_strict_sandbox(fac: Path) 
     s = _limits(fac, IsolationLevel.SANDBOX).settings_claude(())
     sb = s["sandbox"]
     assert sb["enabled"] is True and sb["allowUnsandboxedCommands"] is False
-    assert sb["filesystem"]["allowWrite"] == [str(fac / "worktrees" / "diego-1"), str(fac.parent / "tmp")]
+    writable = [str(fac / "worktrees" / "diego-1"), str(fac.parent / "tmp"), str(fac / "repo")]
+    assert sb["filesystem"]["allowWrite"] == writable
     assert str(fac / ".git") in sb["filesystem"]["denyRead"]
+    assert str(fac / "repo") not in sb["filesystem"]["denyRead"]  # git in the worktree needs the shared clone
+    deny = s["permissions"]["deny"]
+    assert f"Read(/{fac}/repo/**)" in deny  # the Read tool and commands naming the path stay out of it
+    assert f"Edit(/{fac}/repo/**)" not in deny  # in Claude Code an Edit deny becomes a sandbox write deny
+    assert f"Edit(/{fac}/.runtime/**)" in deny
 
 
 def test_claude_settings_without_isolation_only_have_the_commands(fac: Path) -> None:

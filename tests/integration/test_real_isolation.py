@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 from dark_factory import cli
 from dark_factory.domain.models import Checks
 from dark_factory.git_svc.worktrees import Worktrees
-from dark_factory.providers.isolation import IsolationLevel, check_sandbox_available
+from dark_factory.providers.isolation import IsolationLevel, boundary, bwrap_arguments, check_sandbox_available
 from dark_factory.quality.checks import ChecksRunner
 from dark_factory.store.factory_store import FactoryStore
 
@@ -79,3 +79,31 @@ def test_serve_refuses_to_start_at_sandbox_level_without_the_system_sandbox(
     )
     r = CliRunner().invoke(cli.app, ["serve", "-f", str(factory.root)])
     assert r.exit_code == 1 and "'sandbox' isolation is unavailable" in r.output and "bubblewrap" in r.output
+
+
+@pytest.mark.skipif(no_sandbox is not None, reason=f"system sandbox unavailable: {no_sandbox}")
+async def test_git_works_in_the_worktree_inside_the_sandbox(cloned_factory: FactoryStore, tmp_path: Path) -> None:
+    """A worktree keeps its objects, refs and index in the shared clone (repo/): without it, no agent can commit."""
+    wt = Worktrees(cloned_factory.root)
+    await wt.prepare_integration("SPEC-001", "main")
+    work = await wt.prepare_executor("SPEC-001", "diego-bbbbbbbb")
+    (cloned_factory.root / ".runtime").mkdir(exist_ok=True)
+    temp = tmp_path / "tmp"
+    temp.mkdir()
+    jail = bwrap_arguments(boundary(IsolationLevel.SANDBOX, cloned_factory.root, work, temp))
+    env = {**os.environ, "GIT_AUTHOR_NAME": "Diego", "GIT_AUTHOR_EMAIL": "d@x", "GIT_COMMITTER_NAME": "Diego"}
+    env["GIT_COMMITTER_EMAIL"] = "d@x"
+
+    def inside(command: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([*jail, "sh", "-c", command], capture_output=True, text=True, env=env, check=False)
+
+    done = inside("echo new > new.py && git add new.py && git commit -q -m 'T-01: new' && git status --short")
+    assert done.returncode == 0, done.stderr
+    assert (
+        "T-01: new"
+        in subprocess.run(
+            ["git", "-C", str(work), "log", "-1", "--format=%s"], capture_output=True, text=True, check=True
+        ).stdout
+    )
+    assert inside(f"ls {cloned_factory.root / '.runtime'} | wc -l").stdout.strip() == "0"
+    assert inside(f"echo x > {cloned_factory.root / 'FACTORY.md'}").returncode != 0
