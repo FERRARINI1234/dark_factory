@@ -1,7 +1,7 @@
 # Adding a provider
 
-A provider is an agent CLI that runs one agent's session: Claude Code (`claude`), Cursor (`agent`) and OpenCode
-(`opencode`) today. Adding one means writing an adapter, recording its stream, and passing the contract check.
+A provider is an agent CLI that runs one agent's session: Claude Code (`claude`), Cursor (`agent`), OpenCode
+(`opencode`) and Antigravity (`agy`) today. Adding one means writing an adapter, recording its stream, and passing the contract check.
 
 ## 1. Start with a spike
 
@@ -36,7 +36,8 @@ class ProviderAdapter(Protocol):
 Keep the translation of one raw event into `AdapterEvent`s in a pure function (`translate`, as in `claude.py`
 and `cursor.py`) so it can be tested from the fixtures without a process. Use the helpers in `base.py`:
 `start_process` (process group, environment), `read_ndjson`, `EventQueue` and `stop_process`. A CLI that runs one
-process per turn can build on `per_turn.py`, as Cursor and OpenCode do.
+process per turn can build on `per_turn.py`, as Cursor and OpenCode do. A CLI that speaks the Agent Client
+Protocol can use the client in `acp.py`, as Antigravity does.
 
 `SessionSpec` carries what the session must respect: the working directory (the agent's worktree), the model,
 the composed context file, the MCP servers, the denied commands and the isolation boundary (`boundary`).
@@ -49,6 +50,8 @@ Translate them into the CLI's own flags or settings files.
 - Add suggested models to `telemetry/pricing.py` (with prices, if the CLI does not report cost).
 - If it has no sandbox of its own that restricts reads, add it to `RULES_ONLY_PROVIDERS` in
   `providers/isolation.py`: `effective_level` then keeps it at `rules` when the factory asks for `sandbox`.
+- If its file tools ignore deny rules, add it to `SANDBOX_ONLY_PROVIDERS` and run its process through
+  `sandboxed()`: from the `rules` level it then runs in the system sandbox.
 
 ## 4. Test it
 

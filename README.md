@@ -6,7 +6,7 @@
 
 You describe what you need. A Supervisor writes the spec, breaks it into tasks, hires specialists,
 delegates, reviews and integrates. A Reviewer approves the PR and the merge lands on `main`.
-It works with **Claude Code**, **Cursor** and **OpenCode**. Each agent works in its own worktree, and **git is the source of truth**.
+It works with **Claude Code**, **Cursor**, **OpenCode** and **Antigravity**. Each agent works in its own worktree, and **git is the source of truth**.
 
 The product (CLI, UI, prompts, skills) is in English; the agents write their work in the factory's
 [language](#language).
@@ -71,7 +71,7 @@ dark_factory builds that organization out of AI agents:
 | | |
 |---|---|
 | **Agent hierarchy** | Any depth (Manager → PO → Supervisor → Devs → QA). The manager delegates, follows up, sends work back and steps in. |
-| **Multi-provider** | Claude Code, Cursor and OpenCode in the same factory, each agent with its own model (e.g. Opus for the Supervisor, Haiku for the devs, Composer in Cursor). |
+| **Multi-provider** | Claude Code, Cursor, OpenCode and Antigravity in the same factory, each agent with its own model (e.g. Opus for the Supervisor, Haiku for the devs, Composer in Cursor, Gemini in Antigravity). |
 | **Autonomous hiring** | With "can hire" turned on, an agent hires reports as the request requires, up to a limit per manager. |
 | **Skills and MCPs assigned by the manager** | A manager grants or removes skills and MCPs for their reports, from a factory catalog. |
 | **One worktree per agent** | Each agent works in isolation; the manager integrates with a squash. |
@@ -175,6 +175,9 @@ repeats until approval.
   - [Cursor CLI](https://cursor.com/cli) (`agent`, already logged in with `agent login`) for agents on Cursor
   - [OpenCode](https://opencode.ai) (`opencode`, with the LLM provider's credentials configured) for agents
     on OpenCode
+  - [Antigravity CLI](https://antigravity.google) (`agy`, signed in once by running `agy`) for agents on
+    Antigravity (Gemini models); at the `rules` and `sandbox` levels it needs the system sandbox (bubblewrap on
+    Linux)
   - `gh`, authenticated, for PRs on GitHub
   - `az` with the `azure-devops` extension for PRs on Azure DevOps
 
@@ -194,7 +197,7 @@ git clone https://github.com/FERRARINI1234/dark_factory.git
 cd dark_factory
 uv tool install .        # installs the dark-factory command
 dark-factory init        # prepares ~/.dark_factory
-dark-factory doctor      # checks git, claude, cursor, opencode, gh and az
+dark-factory doctor      # checks git, claude, cursor, opencode, agy, gh and az
 dark-factory check-providers   # a minimal real turn on each CLI: checks the stream (a few cents)
 dark-factory connect claude    # optional: skills, /df-* commands and MCP in your Claude Code (or: cursor)
 ```
@@ -628,6 +631,7 @@ Every state change becomes a commit in the factory's git (`SPEC-001/T-01: starte
 | **Claude Code** | Long-lived process in headless mode (`stream-json` over stdin), resumable with `--resume` | Window measured every turn; automatic renewal through a handoff; cost in US$ reported by Claude Code itself |
 | **Cursor** | One `agent -p` process per turn, with `--resume` | Cursor manages its own window; cost US$ 0 (subscription) or estimated through `prices_usd_per_mtok` |
 | **OpenCode** | One `opencode run --format json` process per turn, with `--session`; model in the `provider/model` format | Window measured at every step; cost in US$ reported by OpenCode |
+| **Antigravity** | Long-lived `agy acp` process (Agent Client Protocol): MCPs and context per session, resumable with `session/load`; from the `rules` level, inside the system sandbox | Window measured every turn; cost US$ 0 (Google plan) or estimated through `prices_usd_per_mtok` |
 
 **PR hosts** (`host: auto` picks based on the target's remote)
 
@@ -661,7 +665,8 @@ Every state change becomes a commit in the factory's git (`SPEC-001/T-01: starte
 - **Systems:** Linux (including WSL) and macOS. CI runs Linux on every PR and macOS weekly. On Windows, use WSL.
 - **Isolation:** at the `rules` level (the default), file tools are confined to the agent's folder,
   but a shell command can still read outside it by another route. The `sandbox` level closes that with the
-  operating system's sandbox; at that level, Cursor and OpenCode still stay at `rules`. The network is not isolated.
+  operating system's sandbox; at that level, Cursor and OpenCode still stay at `rules`. Antigravity works the other
+  way: its file tools ignore rules, so from the `rules` level it runs in the system sandbox. The network is not isolated.
   Details in [docs/ISOLATION.md](docs/ISOLATION.md).
 - **CLI versions:** the stream format changes between versions. `dark-factory check-providers` runs a
   minimal real turn on each installed CLI (a few cents), resumes the session and checks text, usage,
@@ -724,7 +729,7 @@ src/dark_factory/
 ├── git_svc/       bare clone, worktrees, integration with squash
 ├── catalog/       roles
 ├── prompting/     composition of each session's context
-├── providers/     Claude, Cursor, OpenCode and Fake adapters, isolation
+├── providers/     Claude, Cursor, OpenCode, Antigravity (ACP) and Fake adapters, isolation
 ├── mcp_server/    factory MCP (the agents' tools)
 ├── orchestrator/  sessions, watchdog, resume, inboxes, scheduler, brakes, spec flow
 ├── quality/       deterministic checks

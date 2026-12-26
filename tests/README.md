@@ -11,7 +11,7 @@ checks, the HTTP server and MCP are the real ones, running in temporary director
 | `integration/` | Real pieces together: git and worktrees, checks, processes, CLI, API, MCP, the 0.6 migration, orchestrator with scripted agents | The LLM is always the `FakeAdapter`; everything else is production code |
 | `e2e/` | The whole cycle, from request to merge, with several specs, failures and a restart | Production orchestrator, spec flow and local host |
 | `support/` | Shared builders, test doubles and helpers | A `test_*.py` never imports from another `test_*.py` |
-| `fixtures/streams/` | Recorded `claude` and `opencode` streams | Used by the adapters' translation tests |
+| `fixtures/streams/` | Recorded `claude`, `opencode` and `antigravity` (ACP) streams | Used by the adapters' translation tests |
 | `fixtures/factory_v06/` | A factory in the 0.6 format (Portuguese names) | Used by the migration tests; the only place, with `store/migration.py`, where the old names live |
 
 Files in `unit/` and `integration/` are named after the part of the code they test (`test_providers_claude.py`,
