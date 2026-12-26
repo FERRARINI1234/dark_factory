@@ -43,6 +43,12 @@ def test_suggested_models_include_the_factory_prices() -> None:
     assert "gpt-x" in suggested["cursor"] and "claude-new" in suggested["claude"]
 
 
+def test_gemini_models_are_suggested_for_antigravity_only() -> None:
+    suggested = suggested_models({"gemini-new": {}})
+    assert "gemini-4-hydrogen-low" in suggested["antigravity"] and "gemini-new" in suggested["antigravity"]
+    assert not any(m.startswith("gemini-") for m in suggested["cursor"])
+
+
 async def test_form_hires_with_a_reports_limit(client: Client) -> None:
     c, orch = client
     r = await c.post(

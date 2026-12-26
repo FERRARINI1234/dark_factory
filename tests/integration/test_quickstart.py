@@ -72,7 +72,7 @@ def test_detect_as_json_creates_nothing(tmp_path: Path, home: Path) -> None:
     assert r.exit_code == 0, r.output
     data = json.loads(r.output)
     assert data["checks"] == ["npm test", "pnpm test"]
-    assert data["clis"] == {"claude": None, "cursor": None, "opencode": None, "gh": None}
+    assert data["clis"] == {"claude": None, "cursor": None, "opencode": None, "antigravity": None, "gh": None}
     assert {m["name"] for m in data["team_templates"]} == {"feature", "bugfix", "refactor"}
     assert data["defaults"]["connect"] == "none" and data["defaults"]["checks"] == "npm test"
     assert set(data) >= {"llm_models", "isolation_levels", "sandbox", "factories"}

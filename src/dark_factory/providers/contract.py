@@ -11,11 +11,13 @@ import contextlib
 import json
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from dark_factory.domain.models import Provider
+from dark_factory.providers.antigravity import AntigravityAdapter
 from dark_factory.providers.base import AdapterEvent, ProviderAdapter, SessionSpec
 from dark_factory.providers.claude import ClaudeAdapter
 from dark_factory.providers.cursor import CursorAdapter
@@ -30,8 +32,14 @@ DEFAULT_MODEL = {
     Provider.CLAUDE: "claude-haiku-5-5",
     Provider.CURSOR: "composer-2.5",
     Provider.OPENCODE: "anthropic/claude-haiku-5-5",
+    Provider.ANTIGRAVITY: "gemini-4-hydrogen-low",
 }
-DEFAULT_BINARY = {Provider.CLAUDE: "claude", Provider.CURSOR: "agent", Provider.OPENCODE: "opencode"}
+DEFAULT_BINARY = {
+    Provider.CLAUDE: "claude",
+    Provider.CURSOR: "agent",
+    Provider.OPENCODE: "opencode",
+    Provider.ANTIGRAVITY: "agy",
+}
 FILE = "providers.json"
 
 
@@ -56,10 +64,11 @@ class Check:
         return not self.problems
 
 
-ADAPTERS: dict[Provider, type[ClaudeAdapter] | type[CursorAdapter] | type[OpenCodeAdapter]] = {
+ADAPTERS: dict[Provider, Callable[[str], ProviderAdapter]] = {
     Provider.CLAUDE: ClaudeAdapter,
     Provider.CURSOR: CursorAdapter,
     Provider.OPENCODE: OpenCodeAdapter,
+    Provider.ANTIGRAVITY: AntigravityAdapter,
 }
 
 

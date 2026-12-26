@@ -599,8 +599,13 @@ def stop(factory: FactoryOption = None) -> None:
     typer.echo("Factory stopped." + (f" {len(orphans)} orphan sessions closed." if orphans else ""))
 
 
-PROVIDER_BY_CLI = {"claude": "claude", "cursor (agent)": "cursor", "opencode": "opencode"}
-CODE_VERSIONS = {"claude": "2.1", "cursor": "2026.12", "opencode": "1.17"}
+PROVIDER_BY_CLI = {
+    "claude": "claude",
+    "cursor (agent)": "cursor",
+    "opencode": "opencode",
+    "antigravity (agy)": "antigravity",
+}
+CODE_VERSIONS = {"claude": "2.1", "cursor": "2026.12", "opencode": "1.17", "antigravity": "1.6"}
 """Versions the adapters were written against; they apply until `check-providers` runs on the machine."""
 
 
@@ -632,7 +637,7 @@ def version_notice(name: str, output: str) -> str | None:
 @app.command("check-providers")
 def check_providers(
     provider: Annotated[
-        str | None, typer.Option(help="claude, cursor or opencode; without it, every installed one.")
+        str | None, typer.Option(help="claude, cursor, opencode or antigravity; without it, every installed one.")
     ] = None,
 ) -> None:
     """Runs a minimal real turn on each installed provider CLI, resumes the session and checks the stream and the
@@ -663,13 +668,14 @@ def check_providers(
 
 @app.command()
 def doctor(factory: FactoryOption = None) -> None:
-    """Checks dependencies (git, claude, cursor, opencode, gh, az) and the health of the factories."""
+    """Checks dependencies (git, claude, cursor, opencode, agy, gh, az) and the health of the factories."""
     ok = True
     for name, args, required in (
         ("git", ["git", "--version"], True),
         ("claude", ["claude", "--version"], True),
         ("cursor (agent)", ["agent", "--version"], False),
         ("opencode", ["opencode", "--version"], False),
+        ("antigravity (agy)", ["agy", "--version"], False),
         ("gh", ["gh", "--version"], False),
         ("az", ["az", "version", "--output", "tsv"], False),
     ):
@@ -723,6 +729,9 @@ def doctor(factory: FactoryOption = None) -> None:
                 typer.echo(
                     f"· {f.name}: {p.name} ({p.provider.value}) runs at '{effective.value}' (see docs/ISOLATION.md)"
                 )
+                if effective is IsolationLevel.SANDBOX and sandbox:
+                    typer.echo(f"✗ {f.name}: {p.name} needs the system sandbox; the factory will not start ({sandbox})")
+                    problems.append("sandbox unavailable")
         if store.factory_changed_outside():
             typer.echo(f"! {f.name}: FACTORY.md has uncommitted changes; the factory uses the committed version")
         ok = ok and not problems
@@ -846,7 +855,7 @@ def agent_hire(
     title: Annotated[str, typer.Option()],
     role: Annotated[str, typer.Option(help="Role: a catalog name or the path of a .md.")],
     model: Annotated[str, typer.Option()] = "claude-haiku-5-5",
-    provider: Annotated[str, typer.Option(help="claude, cursor or opencode.")] = "claude",
+    provider: Annotated[str, typer.Option(help="claude, cursor, opencode or antigravity.")] = "claude",
     manager: Annotated[str | None, typer.Option(help="Name or UUID of the manager.")] = None,
     skill: Annotated[list[str] | None, typer.Option()] = None,
     mcp: Annotated[list[str] | None, typer.Option()] = None,

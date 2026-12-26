@@ -15,15 +15,21 @@ DEFAULT: dict[str, tuple[float, float, float]] = {
 CURSOR_VALIDATED = ("composer-2.5",)
 # OpenCode models in provider/model format; OpenCode reports the cost of each step.
 OPENCODE_SUGGESTED = ("anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-6", "anthropic/claude-opus-5-6")
+# Antigravity models (`agy models`); billed by the Google plan, no cost in dollars.
+ANTIGRAVITY_SUGGESTED = tuple(
+    f"{m}-{e}" for m in ("gemini-4-hydrogen", "gemini-helium") for e in ("low", "medium", "high")
+)
 
 
 def suggested_models(overwritten: Mapping[str, object] | None = None) -> dict[str, list[str]]:
     """Suggestions per provider for the forms: the models with a known price and those in FACTORY.md."""
     known = [*DEFAULT, *(overwritten or {})]
     claude = sorted({m for m in known if m.startswith("claude-")})
-    cursor = sorted({*CURSOR_VALIDATED, *(m for m in known if not m.startswith("claude-") and "/" not in m)})
+    others = [m for m in known if not m.startswith(("claude-", "gemini-")) and "/" not in m]
+    cursor = sorted({*CURSOR_VALIDATED, *others})
     opencode = sorted({*OPENCODE_SUGGESTED, *(m for m in known if "/" in m)})
-    return {"claude": claude, "cursor": cursor, "opencode": opencode}
+    antigravity = sorted({*ANTIGRAVITY_SUGGESTED, *(m for m in known if m.startswith("gemini-"))})
+    return {"claude": claude, "cursor": cursor, "opencode": opencode, "antigravity": antigravity}
 
 
 def estimate(

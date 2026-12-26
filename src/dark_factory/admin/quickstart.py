@@ -34,6 +34,7 @@ CLIS = (
     ("claude", ("claude", "--version")),
     ("cursor", ("agent", "--version")),
     ("opencode", ("opencode", "--version")),
+    ("antigravity", ("agy", "--version")),
     ("gh", ("gh", "--version")),
 )
 DEFAULT_BUDGET = 20.0
