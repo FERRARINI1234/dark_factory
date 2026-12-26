@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-26
+
 ### Changed
 - The product is named **Dark Factory** in the UI, the dashboard, the `serve` banner and the PRs it opens; the
   package, the command and the repository keep their names. The README opens with a banner, shows the flow and the
@@ -206,7 +208,8 @@ All notable changes to this project are documented here. The format follows
   flow up to the merge with local, GitHub and Azure DevOps hosts, REST + SSE API, the browser UI, the CLI and
   the admin MCP.
 
-[Unreleased]: https://github.com/FERRARINI1234/dark-factory/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/FERRARINI1234/dark-factory/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/FERRARINI1234/dark-factory/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/FERRARINI1234/dark-factory/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/FERRARINI1234/dark-factory/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/FERRARINI1234/dark-factory/compare/v0.6.0...v0.7.0
