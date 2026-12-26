@@ -1,6 +1,6 @@
 # Architecture
 
-dark_factory runs a team of AI *agents* on your machine. Each agent is a session of an agent CLI
+Dark Factory runs a team of AI *agents* on your machine. Each agent is a session of an agent CLI
 (Claude Code, Cursor, OpenCode or Antigravity) working in its own git worktree. Agents talk only through the factory's MCP
 tools; the orchestrator wakes them when a message arrives and enforces the rules (checks, review, budget,
 isolation).

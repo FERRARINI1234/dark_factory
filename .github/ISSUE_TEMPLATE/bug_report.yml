@@ -24,7 +24,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: dark_factory version and OS
+      label: Dark Factory version and OS
       placeholder: "0.7.0 on Ubuntu 24.04"
     validations:
       required: true

@@ -1,6 +1,6 @@
-# Contributing to dark_factory
+# Contributing to Dark Factory
 
-Thanks for your interest. dark_factory is a small project and contributions of every size are welcome: a typo,
+Thanks for your interest. Dark Factory is a small project and contributions of every size are welcome: a typo,
 a test, a bug fix or a new provider.
 
 ## Setup
@@ -8,8 +8,8 @@ a test, a bug fix or a new provider.
 You need Python 3.12+, [uv](https://docs.astral.sh/uv/) and git. Docker is not used.
 
 ```bash
-git clone https://github.com/FERRARINI1234/dark_factory.git
-cd dark_factory
+git clone https://github.com/FERRARINI1234/dark-factory.git
+cd dark-factory
 uv sync
 uv run dark-factory --help
 ```
