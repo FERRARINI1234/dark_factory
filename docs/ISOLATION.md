@@ -23,7 +23,10 @@ It is computed in one place (`src/dark_factory/providers/isolation.py`) and appl
 
 - **Writes allowed:**
   - the agent's folder, `worktrees/<agent>/`, with one worktree per spec;
-  - a temporary folder of its own outside the factory, in `$TMPDIR/dark-factory/<agent>`.
+  - a temporary folder of its own outside the factory, in `$TMPDIR/dark-factory/<agent>`;
+  - for managers (agents with reports), QA and the PR reviewer, the specs' integration worktrees,
+    `worktrees/integration/`: they run tests and resolve conflicts there.
+- **Read only:** the integration worktrees, for every other agent.
 - **Reads and writes denied:**
   - the whole factory except `worktrees/`: git, `.runtime/`, `specs/`, `agents/`, `knowledge/`, the bare clone;
   - the other agents' worktrees;

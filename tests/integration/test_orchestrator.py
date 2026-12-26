@@ -8,6 +8,7 @@ import pytest
 
 from dark_factory.domain.models import DEFAULT_DENY, Agent, Sandbox, TaskStatus
 from dark_factory.orchestrator.runtime import Orchestrator
+from dark_factory.orchestrator.supervisor import _works_in_integration
 from dark_factory.providers.base import AdapterEvent
 from dark_factory.store.factory_store import FactoryStore
 from tests.support.git import commit_all, work_folder
@@ -155,3 +156,6 @@ async def test_session_runs_in_the_agent_folder_within_the_factory_boundary(
     assert spec.cwd == factory.root / "worktrees" / "sofia-aaaaaaaa"
     assert spec.boundary is not None and spec.boundary.level.value == "rules"
     assert factory.root / ".runtime" in spec.boundary.denied
+    assert spec.boundary.integration_writable  # the Supervisor integrates and resolves conflicts
+    diego = factory.get_agent(DIEGO)
+    assert not _works_in_integration(diego, factory.load_factory(), factory.list_agents())

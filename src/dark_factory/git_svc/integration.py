@@ -235,6 +235,19 @@ class Integration:
         await git(folder, *identity, "commit", "-q", f"--author={author.name} <{author.email}>", "-m", message)
         return (await git(folder, "rev-parse", "HEAD")).strip()
 
+    async def task_diff(self, spec_id: str, name: str, limit: int = 60_000) -> str:
+        """What the executor's branch adds to the integration (stat and patch, cut at `limit` characters): the
+        reviewer's view, through the factory instead of git in a shell, which the sandbox may not allow."""
+        async with self._locks[spec_id]:
+            folder = self.worktrees.folder(spec_id, "integration")
+            span = f"{self.worktrees.branch(spec_id, 'integration')}...{self.worktrees.branch(spec_id, name)}"
+            stat = (await git(folder, "diff", "--stat", span)).strip()
+            if not stat:
+                return ""
+            patch = await git(folder, *UNQUOTED, "diff", span)
+        cut = f"\n[cut at {limit} characters]" if len(patch) > limit else ""
+        return f"{stat}\n\n{patch[:limit]}{cut}"
+
     # ---------- history: what to record on the timeline while git still has it ----------
     async def describe(self, spec_id: str, sha: str) -> CommitInfo:
         folder = self.worktrees.folder(spec_id, "integration")

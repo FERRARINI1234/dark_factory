@@ -46,7 +46,7 @@ _SPEC: dict[SpecStatus, frozenset[SpecStatus]] = {
 def validate_task_transition(task: Task, new: TaskStatus) -> None:
     if new not in _TASK[task.status]:
         raise InvalidTransition(f"{task.id}: {task.status} → {new} is not allowed")
-    if new is TaskStatus.DONE and not task.commit:
+    if new is TaskStatus.DONE and not task.commit and not task.without_changes:
         raise InvalidTransition(f"{task.id}: moves to done only with the integrated commit")
     if new is TaskStatus.BLOCKED and not task.blocker:
         raise InvalidTransition(f"{task.id}: blocking requires a reason")

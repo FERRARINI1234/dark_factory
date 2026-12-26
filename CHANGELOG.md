@@ -9,6 +9,15 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - A request with an unknown priority is refused: the CLI lists `low`, `normal` and `high`, the API answers 422
   and the admin MCP returns the error.
+- The specs' integration worktrees (`worktrees/integration/`), which the factory hands to QA, the PR reviewer and
+  whoever resolves a conflict, were denied to every agent by the isolation boundary. Now every agent reads them,
+  and managers (agents with reports), QA and the PR reviewer also write there.
+- New factory MCP tool `task_diff`: the reviewer (or the assignee) sees what the assignee's branch adds to the
+  spec branch, plus what was left uncommitted. Reviews no longer depend on git in a shell, which the `sandbox`
+  level does not allow for another agent's branch.
+- A task whose work is not in the repository (a knowledge map, an analysis) no longer stalls its spec: the
+  reviewer ends it with `integrate_task(without_changes=true)`, done without a commit (`without_changes: true`
+  in the task). It is refused when the assignee's worktree has changes, so no work is lost.
 - At the `sandbox` level, git works in the agent's worktree: the system sandbox lets git read and write the
   factory's shared clone (`repo/`), where a worktree keeps its objects, refs and index. Before, no agent could
   commit inside the sandbox. The file tools still cannot read `repo/`.

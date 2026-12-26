@@ -351,13 +351,23 @@ class FactoryTools:
         branch = self.worktrees.branch(spec_id, _worktree_name(ch))
         text = (
             f"{ch.name} finished {task_id} ({t.title}): {summary}\n"
-            f"Review the diff of branch {branch} and call integrate_task or return_task."
+            f"Review it with task_diff (branch {branch}) and call integrate_task or return_task."
         )
         self._send(ch, reviewer, MessageKind.COMPLETION, text, spec=spec_id, task=task_id)
         # after notifying the reviewer: a git read problem must not leave the task waiting on someone unaware of it
         if attempt := await self.integration.attempt(spec_id, _worktree_name(ch)):
             publish_commits(self.events, spec_id, "attempt", [replace(attempt, task=task_id)], task=task_id)
         return f"Completion reported to {reviewer.name}."
+
+    async def task_diff(self, ch: Agent, spec_id: str, task_id: str) -> str:
+        t = self._task(spec_id, task_id)
+        if ch.uuid not in (t.reviewer, t.assignee) or not t.assignee:
+            raise Refusal(f"Only the assignee and the reviewer of {task_id} see its diff.")
+        name = _worktree_name(self.store.get_agent(t.assignee))
+        diff = await self.integration.task_diff(spec_id, name)
+        pending = [p for p in await self.integration.pending_work(spec_id, name) if p.startswith("uncommitted:")]
+        notice = f"\n\nNot committed (not part of the diff): {'; '.join(pending)}" if pending else ""
+        return (diff or f"{task_id}: the assignee's branch adds nothing to the spec branch.") + notice
 
     def return_task(self, ch: Agent, spec_id: str, task_id: str, reason: str) -> str:
         t = self._task(spec_id, task_id)
@@ -420,20 +430,47 @@ class FactoryTools:
         await self.flow.after_task_change(spec_id)
         return "Task unblocked."
 
-    async def integrate_task(self, ch: Agent, spec_id: str, task_id: str) -> str:
+    async def integrate_task(self, ch: Agent, spec_id: str, task_id: str, without_changes: bool = False) -> str:
         t = self._task(spec_id, task_id)
         if t.system == SYNC:
             raise Refusal(f"{task_id} ends with finish_sync.")
         if t.reviewer != ch.uuid or not t.awaiting_review or not t.assignee:
             raise Refusal(f"{task_id} is not awaiting your review.")
         executor = self.store.get_agent(t.assignee)
+        if without_changes:
+            return await self._complete_without_changes(ch, t, executor)
         try:
             r = await self.integration.integrate_task(
                 spec_id, t.id, t.title, _worktree_name(executor), _author(ch), self._checker(spec_id, t.id)
             )
         except GitError as exc:
+            if str(exc) == f"{task_id}: no changes to integrate":
+                raise Refusal(
+                    f"{task_id} has no changes to integrate. If the task needs no repository change (knowledge, "
+                    "analysis, a decision), call integrate_task with without_changes=true; otherwise return_task."
+                ) from exc
             raise Refusal(str(exc)) from exc
         return await self._after_integration(ch, t, executor, r)
+
+    async def _complete_without_changes(self, ch: Agent, t: Task, executor: Agent) -> str:
+        """A task whose work is not in the repository (a knowledge map, an analysis): done without a commit, but
+        only when the assignee's worktree really has nothing that would be lost."""
+        if pending := await self.integration.pending_work(t.spec, _worktree_name(executor)):
+            raise Refusal(f"{t.id} has repository changes ({'; '.join(pending)}): integrate it without the flag.")
+        completed = replace(t, status=TaskStatus.DONE, commit=None, awaiting_review=False, without_changes=True)
+        self._save_task(completed, f"{t.spec}/{t.id}: done without repository changes", "integrated", by=ch.uuid)
+        self.store.append_history(executor.uuid, f"{now():%Y-%m-%d} · {t.spec} {t.id} {t.title} · ✓ · no commit")
+        self.store.commit(f"{executor.name}: history {t.id}")
+        self._send(
+            ch,
+            executor,
+            MessageKind.SYSTEM,
+            f"{t.id} accepted without repository changes. Thanks!",
+            spec=t.spec,
+            task=t.id,
+        )
+        await self.flow.after_task_change(t.spec)
+        return f"{t.id} done without repository changes."
 
     async def finish_integration(self, ch: Agent, spec_id: str, task_id: str) -> str:
         t = self._task(spec_id, task_id)

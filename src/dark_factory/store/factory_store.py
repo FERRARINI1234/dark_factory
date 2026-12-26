@@ -205,7 +205,10 @@ class FactoryStore:
             old_meta, old_body = read_md(previous)
             current = codec.task_from_meta(old_meta, TaskStatus(previous.parent.name), old_body)
             if current.status is not task.status:
-                validate_task_transition(replace(current, commit=task.commit, blocker=task.blocker), task.status)
+                validate_task_transition(
+                    replace(current, commit=task.commit, blocker=task.blocker, without_changes=task.without_changes),
+                    task.status,
+                )
             previous.unlink()
         destination = base / task.status.value / f"{task.id}-{slugify(task.title)[:40]}.md"
         write_md(destination, codec.task_to_meta(task), task.body)

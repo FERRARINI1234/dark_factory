@@ -209,6 +209,8 @@ class Task:
     commit: str | None = None
     body: str = ""
     system: str | None = None  # task created by the factory: "sync" or "merge_checks"
+    without_changes: bool = False
+    """The reviewer accepted it with no repository change (a knowledge map, an analysis): done without a commit."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -472,8 +472,8 @@ assigns, integrates and sends work back, and only the assignee of the task repor
 |---|---|
 | Team | `get_my_team`, `send_message`, `hire_agent`, `assign_skills` |
 | Specs and tasks | `create_spec`, `get_spec`, `create_task`, `get_task`, `assign_task` |
-| Execution | `start_task`, `report_done`, `block_task`, `unblock_task`, `return_task` |
-| Git | `integrate_task`, `finish_integration` (after resolving a conflict), `finish_sync` (after resolving the conflict with the base) |
+| Execution | `start_task`, `report_done`, `task_diff` (the reviewer's view of the change), `block_task`, `unblock_task`, `return_task` |
+| Git | `integrate_task` (`without_changes=true` for a task with no repository change, such as a knowledge map), `finish_integration` (after resolving a conflict), `finish_sync` (after resolving the conflict with the base) |
 | Review | `review_pr`, `qa_approve`, `qa_reject` |
 | Knowledge | `knowledge_search`, `knowledge_read`, `knowledge_neighbors`, `knowledge_path`, `knowledge_context`, `knowledge_save`, `knowledge_link`, `knowledge_gaps`, `knowledge_map_code` |
 | Memory | `save_learning` (personal memory, by section), `rewrite_memory`, `write_note`, `write_adr` (shortcuts to the knowledge base), `save_handoff` |

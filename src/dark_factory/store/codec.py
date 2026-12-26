@@ -228,6 +228,7 @@ def task_to_meta(t: Task) -> dict[str, Any]:
         "blocker": t.blocker,
         "commit": t.commit,
         "system": t.system,
+        **({"without_changes": True} if t.without_changes else {}),
     }
 
 
@@ -246,6 +247,7 @@ def task_from_meta(meta: dict[str, Any], status: TaskStatus, body: str) -> Task:
         commit=meta.get("commit"),
         body=body,
         system=meta.get("system"),
+        without_changes=bool(meta.get("without_changes", False)),
     )
 
 

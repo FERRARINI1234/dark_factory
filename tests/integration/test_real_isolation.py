@@ -107,3 +107,24 @@ async def test_git_works_in_the_worktree_inside_the_sandbox(cloned_factory: Fact
     )
     assert inside(f"ls {cloned_factory.root / '.runtime'} | wc -l").stdout.strip() == "0"
     assert inside(f"echo x > {cloned_factory.root / 'FACTORY.md'}").returncode != 0
+
+
+@pytest.mark.skipif(no_sandbox is not None, reason=f"system sandbox unavailable: {no_sandbox}")
+def test_the_integration_is_readable_by_all_and_writable_by_some(tmp_path: Path) -> None:
+    root = tmp_path / "fac"
+    spec = root / "worktrees" / "integration" / "spec-001"
+    spec.mkdir(parents=True)
+    (spec / "app.py").write_text("x = 1\n")
+    me = root / "worktrees" / "diego-1"
+    me.mkdir()
+    temp = tmp_path / "tmp"
+    temp.mkdir()
+
+    def inside(writable: bool, command: str) -> subprocess.CompletedProcess[str]:
+        limits = boundary(IsolationLevel.SANDBOX, root, me, temp, integration_writable=writable)
+        return subprocess.run([*bwrap_arguments(limits), "sh", "-c", command], capture_output=True, text=True)
+
+    assert inside(False, f"cat {spec / 'app.py'}").stdout == "x = 1\n"
+    assert inside(False, f"echo y > {spec / 'app.py'}").returncode != 0
+    assert inside(True, f"echo y > {spec / 'app.py'}").returncode == 0
+    assert (spec / "app.py").read_text() == "y\n"
