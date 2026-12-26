@@ -186,7 +186,7 @@ repeats until approval.
 From PyPI (from 0.5.0 on) or straight from GitHub:
 
 ```bash
-uv tool install dark-factory                                              # PyPI
+uv tool install dark-factory-cli                                          # PyPI (the command is dark-factory)
 uv tool install git+https://github.com/FERRARINI1234/dark_factory.git     # GitHub, the main branch
 ```
 
@@ -487,7 +487,7 @@ and corrects course.
 
 ## Manage from your Claude Code or Cursor
 
-The [`integrations/`](integrations/) folder has what your Claude Code or Cursor needs to manage the
+The [`integrations/`](https://github.com/FERRARINI1234/dark_factory/tree/main/integrations/) folder has what your Claude Code or Cursor needs to manage the
 factory by conversation:
 
 - **4 skills**, in the `SKILL.md` format both clients read:
@@ -667,7 +667,7 @@ Every state change becomes a commit in the factory's git (`SPEC-001/T-01: starte
   but a shell command can still read outside it by another route. The `sandbox` level closes that with the
   operating system's sandbox; at that level, Cursor and OpenCode still stay at `rules`. Antigravity works the other
   way: its file tools ignore rules, so from the `rules` level it runs in the system sandbox. The network is not isolated.
-  Details in [docs/ISOLATION.md](docs/ISOLATION.md).
+  Details in [docs/ISOLATION.md](https://github.com/FERRARINI1234/dark_factory/blob/main/docs/ISOLATION.md).
 - **CLI versions:** the stream format changes between versions. `dark-factory check-providers` runs a
   minimal real turn on each installed CLI (a few cents), resumes the session and checks text, usage,
   `session_id` and cost. The version that passes is recorded in `~/.dark_factory/providers.json`, and `doctor`
@@ -697,14 +697,14 @@ and commands. Your factories move over on their own:
   factory's target repository is not touched: the migration names it and the command to run,
   `dark-factory connect claude --project <repo>` (or `cursor`), which replaces the old names.
 - **Scripts.** The old command names, flags, API routes and MCP tool names are gone, with no aliases; see the
-  [CHANGELOG](CHANGELOG.md).
+  [CHANGELOG](https://github.com/FERRARINI1234/dark_factory/blob/main/CHANGELOG.md).
 
 ## Development
 
-To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md): setup, CI checks, conventions and the real smoke test.
-The architecture fits on one page in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and
-[`docs/NEW_PROVIDER.md`](docs/NEW_PROVIDER.md) shows how to add a provider. Security issues go
-through the private reporting described in [`SECURITY.md`](SECURITY.md).
+To contribute, see [`CONTRIBUTING.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/CONTRIBUTING.md): setup, CI checks, conventions and the real smoke test.
+The architecture fits on one page in [`docs/ARCHITECTURE.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/docs/ARCHITECTURE.md), and
+[`docs/NEW_PROVIDER.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/docs/NEW_PROVIDER.md) shows how to add a provider. Security issues go
+through the private reporting described in [`SECURITY.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/SECURITY.md).
 
 ```bash
 uv sync
@@ -714,7 +714,7 @@ uv run mypy                      # strict
 ```
 
 The same trio runs on GitHub Actions on every push and PR (`.github/workflows/ci.yml`). Each layer runs
-on its own with `uv run pytest -m unit`, `-m integration` or `-m e2e`. [`tests/README.md`](tests/README.md)
+on its own with `uv run pytest -m unit`, `-m integration` or `-m e2e`. [`tests/README.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/tests/README.md)
 explains how the suite is organized, the helpers and how to write a new test.
 
 The E2E tests use a scripted `FakeAdapter`, which also simulates hung turns and providers that go down,
@@ -749,11 +749,11 @@ Contributions are welcome: open an issue or a PR.
 
 ### Publishing a release
 
-A `v*` tag triggers the [`release.yml`](.github/workflows/release.yml) pipeline: it runs the CI checks, builds the package,
+A `v*` tag triggers the [`release.yml`](https://github.com/FERRARINI1234/dark_factory/blob/main/.github/workflows/release.yml) pipeline: it runs the CI checks, builds the package,
 checks that it installs, publishes to TestPyPI and, after approval in the GitHub `pypi` environment, to PyPI. Publishing
 uses Trusted Publishing (OIDC), with no stored token. The version history is in
-[`CHANGELOG.md`](CHANGELOG.md).
+[`CHANGELOG.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE) © 2026 Diego Ferrarini. Use, modify and redistribute freely.
+[MIT](https://github.com/FERRARINI1234/dark_factory/blob/main/LICENSE) © 2026 Diego Ferrarini. Use, modify and redistribute freely.

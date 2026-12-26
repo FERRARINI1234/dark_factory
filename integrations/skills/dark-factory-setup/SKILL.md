@@ -8,7 +8,7 @@ description: Installs, creates, configures, starts and stops dark_factory factor
 ## Install and connect (once per machine)
 
 ```bash
-uv tool install git+https://github.com/FERRARINI1234/dark_factory.git   # or, in a clone: uv tool install .
+uv tool install dark-factory-cli   # PyPI; or the GitHub main branch: uv tool install git+https://github.com/FERRARINI1234/dark_factory.git
 dark-factory init
 dark-factory doctor          # checks git, claude, agent (Cursor), gh and az
 dark-factory connect claude  # or: dark-factory connect cursor

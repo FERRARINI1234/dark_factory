@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-26
+
+### Fixed
+- Package metadata for the first PyPI release: the package is `dark-factory-cli` (PyPI refuses `dark-factory`,
+  too close to an existing project; the command stays `dark-factory`), the description lists all four providers,
+  and the README links point to GitHub, so they work on the PyPI page.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added
@@ -184,7 +191,8 @@ All notable changes to this project are documented here. The format follows
   flow up to the merge with local, GitHub and Azure DevOps hosts, REST + SSE API, the browser UI, the CLI and
   the admin MCP.
 
-[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/FERRARINI1234/dark_factory/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.5.0...v0.6.0

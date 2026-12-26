@@ -301,8 +301,8 @@ wheels = [
 ]
 
 [[package]]
-name = "dark-factory"
-version = "0.8.0"
+name = "dark-factory-cli"
+version = "0.8.1"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

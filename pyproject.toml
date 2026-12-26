@@ -1,7 +1,7 @@
 [project]
-name = "dark-factory"
-version = "0.8.0"
-description = "Local factory of hierarchical AI agents (Claude Code and Cursor) with file-based state"
+name = "dark-factory-cli"
+version = "0.8.1"
+description = "Local factory of hierarchical AI agents (Claude Code, Cursor, OpenCode and Antigravity) with file-based state"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
