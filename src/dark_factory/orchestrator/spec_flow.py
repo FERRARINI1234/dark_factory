@@ -339,10 +339,10 @@ class SpecFlow:
             pr = spec.pr
             if not pr.url:
                 commits = "\n".join(f"- {c}" for c in await self._commits(spec, factory.base_branch))
-                body = f"{spec.body.strip()}\n\n## Tasks (1 commit each)\n{commits}\n\n🏭 Opened by dark_factory"
+                body = f"{spec.body.strip()}\n\n## Tasks (1 commit each)\n{commits}\n\n🏭 Opened by Dark Factory"
                 draft = PullRequestDraft(branch, factory.base_branch, f"{spec.id}: {spec.title}", body, spec.issue)
                 pr = await self.host.open_pr(draft)
-                await self._comment_issue(spec, f"dark_factory opened PR {pr.url} for {spec.id} ({spec.title}).")
+                await self._comment_issue(spec, f"Dark Factory opened PR {pr.url} for {spec.id} ({spec.title}).")
         except (GitError, HostError) as exc:
             self._notify(spec.supervisor, spec, f"Could not open the PR of {spec.id}: {exc}")
             return

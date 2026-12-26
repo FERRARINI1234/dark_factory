@@ -56,7 +56,7 @@ def create_app(orch: Orchestrator, mcps: tuple[MCPServer, ...] = (), requests_in
                 host.cancel()
                 await orch.stop()
 
-    app = FastAPI(title="dark_factory", lifespan=cycle)
+    app = FastAPI(title="Dark Factory", lifespan=cycle)
     app.state.orch = orch
     app.include_router(routes_factory.router)
     app.include_router(routes_agents.router)

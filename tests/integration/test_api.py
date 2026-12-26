@@ -156,7 +156,7 @@ async def test_specs_include_the_status_of_each_task(api: httpx.AsyncClient, sce
 
 async def test_ui_and_its_assets_are_served(api: httpx.AsyncClient) -> None:
     html = (await api.get("/")).text
-    assert "dark_factory" in html and "js/app.js" in html
+    assert "Dark Factory" in html and "js/app.js" in html
     assert (await api.get("/css/app.css")).status_code == 200
 
 

@@ -317,7 +317,7 @@ def serve(factory: FactoryOption = None, port: Annotated[int | None, typer.Optio
         ),
     )
     asgi = with_mcp(orch, create_mcp_server(orch.tools, orch.tokens), create_admin_mcp(orch, token_admin()))
-    typer.echo(f"dark_factory · {store.load_factory().name} → http://127.0.0.1:{port}")
+    typer.echo(f"Dark Factory · {store.load_factory().name} → http://127.0.0.1:{port}")
     # live sessions keep connections to the MCP open; without a deadline, shutdown would wait for them forever
     record.register(port)
     try:

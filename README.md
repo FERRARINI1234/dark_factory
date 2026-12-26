@@ -1,8 +1,6 @@
 <div align="center">
 
-# dark_factory
-
-**A local factory of AI agents that work like a real team.**
+<img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/banner.png" alt="Dark Factory: a local factory of AI agents that work like a real team" width="100%">
 
 You describe what you need. A Supervisor writes the spec, breaks it into tasks, hires specialists,
 delegates, reviews and integrates. A Reviewer approves the PR and the merge lands on `main`.
@@ -13,7 +11,8 @@ The product (CLI, UI, prompts, skills) is in English; the agents write their wor
 
 ![Python](https://img.shields.io/badge/python-3.12+-3776AB?logo=python&logoColor=white)
 ![MIT License](https://img.shields.io/badge/license-MIT-green)
-![Providers](https://img.shields.io/badge/providers-Claude%20Code%20%7C%20Cursor-8A2BE2)
+[![PyPI](https://img.shields.io/pypi/v/dark-factory-cli?color=5ec3f2)](https://pypi.org/project/dark-factory-cli/)
+![Providers](https://img.shields.io/badge/providers-Claude%20Code%20%7C%20Cursor%20%7C%20OpenCode%20%7C%20Antigravity-8A2BE2)
 ![Status](https://img.shields.io/badge/status-alpha-orange)
 [![CI](https://github.com/FERRARINI1234/dark_factory/actions/workflows/ci.yml/badge.svg)](https://github.com/FERRARINI1234/dark_factory/actions/workflows/ci.yml)
 
@@ -52,7 +51,7 @@ The product (CLI, UI, prompts, skills) is in English; the agents write their wor
 A single agent solves tasks. Real work needs **organization**: someone who understands the request,
 splits the work, picks who does what, follows up, reviews and only lets in what is ready.
 
-dark_factory builds that organization out of AI agents:
+Dark Factory builds that organization out of AI agents:
 
 - **A real hierarchy.** Manager, Supervisor, developers, QA, Reviewer. Each manager instructs and
   steps into the sessions of their reports, and nobody talks outside their own line.
@@ -65,6 +64,8 @@ dark_factory builds that organization out of AI agents:
 - **Autonomous, but under control.** Pause, stop and a budget in dollars.
 - **Checked by something that is not an LLM.** Deterministic checks (your test suite) run before each
   integration and before the merge; what does not pass does not get in.
+
+<p align="center"><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/hierarchy.png" alt="Any hierarchy, any provider: a manager over two supervisors, each with developers on Claude Code, Antigravity, Cursor and OpenCode, plus QA, PR reviewer and librarian" width="100%"></p>
 
 ## Features
 
@@ -91,45 +92,17 @@ dark_factory builds that organization out of AI agents:
 
 ## How it works
 
-```mermaid
-flowchart LR
-    V([You]) -- request --> S[Supervisor]
-    S -- creates spec and tasks --> SP[(specs/)]
-    S -- hires and assigns --> D1[Dev A<br/>Claude Haiku]
-    S -- assigns --> D2[Dev B<br/>Cursor Composer]
-    D1 -- 1 commit in its worktree --> S
-    D2 -- 1 commit in its worktree --> S
-    S -- integrates with squash --> I[spec branch]
-    I -- tasks done --> PR{{PR}}
-    R[Reviewer] -- approves or requests changes --> PR
-    PR -- merge --> M[(main of the target repository)]
-```
+<p align="center"><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/how-it-works.png" alt="How a request becomes a merged pull request: request, spec and tasks, delegate, review and integrate, QA and PR, merge" width="100%"></p>
 
 **A single orchestrator** (FastAPI + uvicorn on `127.0.0.1`) is the only process that writes to the factory's
 files. Agents do not edit the state directly: they act only through the tools of the **factory MCP**,
 which validates hierarchy, permissions and transitions. The LLM decides; the orchestrator executes.
 
-The life cycle of a spec:
-
-```mermaid
-sequenceDiagram
-    participant U as You
-    participant S as Supervisor
-    participant D as Developer
-    participant R as Reviewer
-    participant G as Git
-    U->>S: request
-    S->>S: create_spec + create_task
-    S->>D: assign_task (T-01)
-    D->>G: start_task (own worktree)
-    D->>G: commit
-    D->>S: report_done
-    S->>G: integrate_task (squash "T-01: ...")
-    Note over S,G: every task done → tasks_done
-    G->>R: PR open
-    R->>G: review_pr (approve)
-    G->>G: merge into main + cleanup of worktrees and branches
-```
+The life cycle of a spec, in the tools the agents call: the Supervisor runs `create_spec` and `create_task`, then
+`assign_task`; the developer runs `start_task` (in its own worktree), commits and calls `report_done`; the
+Supervisor reads it with `task_diff` and calls `integrate_task` (one squashed commit, `T-01: ...`). With every task
+integrated, the PR opens, the Reviewer calls `review_pr`, and the factory merges into `main` and removes the
+worktrees and branches.
 
 If the Reviewer requests changes, the spec goes back to `in_progress`, the Supervisor creates new tasks and the cycle
 repeats until approval.
@@ -256,7 +229,7 @@ fills the empty slots; whoever is already Supervisor or Reviewer stays.
 
 ```bash
 dark-factory serve --factory ~/factories/alfa
-# dark_factory · Alfa → http://127.0.0.1:7800
+# Dark Factory · Alfa → http://127.0.0.1:7800
 dark-factory stop --factory ~/factories/alfa    # stops the serve and ends the agents' sessions
 ```
 
@@ -408,7 +381,27 @@ the factories on this machine: status, open specs, what is waiting for the owner
 one, with the summed total and a link to the UI of each running factory. In the terminal, `dark-factory status --factories`
 shows the same as text (and it is what `status` without `-f` shows when there is more than one factory).
 
-The address is `http://127.0.0.1:7800`, served by `dark-factory serve` itself:
+The address is `http://127.0.0.1:7800`, served by `dark-factory serve` itself. The screenshots below come from a real
+run: three requests to a small to-do CLI, with developers on Claude Code and Antigravity.
+
+**Runs**: the live hierarchy, with each agent's task, context window, cost and model (a live trace of what each one does sits beside it).
+
+<img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-runs.png" alt="Runs view: live hierarchy of agents with their tasks, context usage, cost and provider, and the live trace" width="100%">
+
+**Board**: every task of every open spec, live.
+
+<img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-board.png" alt="Board view: tasks in To do, In progress, Blocked and Done columns" width="100%">
+
+<table>
+<tr>
+<td width="50%"><b>Spec history</b>: the trace from spec to commits, the numbers and the path, including a QA rejection and a review that asked for changes.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-spec-history.png" alt="Spec history: trace, numbers, spec path and tasks over time"></td>
+<td width="50%"><b>Report</b>: what the factory delivered in the period, with the change against the previous one.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-report.png" alt="Delivery report: specs delivered, PRs, approval on first review, request to merge time, cost"></td>
+</tr>
+<tr>
+<td colspan="2"><b>Chat</b>: talk to any agent; your message enters its session as an intervention.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-chat.png" alt="Chat with an Antigravity developer: tool calls, its report and the Supervisor's reply" width="100%"></td>
+</tr>
+</table>
+
 
 | View | What it shows |
 |---|---|

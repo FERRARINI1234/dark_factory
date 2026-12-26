@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The product is named **Dark Factory** in the UI, the dashboard, the `serve` banner and the PRs it opens; the
+  package, the command and the repository keep their names. The README opens with a banner, shows the flow and the
+  hierarchy as images (they also render on PyPI, unlike the Mermaid diagrams) and has screenshots of a real run.
+
 ### Fixed
 - A Claude Code manager could not read the integration worktree at the `rules` and `sandbox` levels, so every
   conflict on the sync with the base got stuck: Claude Code ignores an additional directory that does not exist
