@@ -32,6 +32,13 @@ It is computed in one place (`src/dark_factory/providers/isolation.py`) and appl
 
 Agents read the knowledge base, the specs and the team through the factory MCP tools, not through the files.
 
+**The shared clone (`repo/`) inside the sandbox.** A git worktree keeps its objects, refs and index in the clone it
+came from, so at the `sandbox` level the operating system's sandbox lets shell commands (git) read and write
+`repo/`; without it no agent could commit. For Claude Code this also means no `Edit(...)` rule on `repo/` at that
+level, because Claude Code turns an `Edit` deny into a sandbox write deny that wins over `allowWrite`. The `Read`
+rule stays (the Read tool and commands that name the path are refused), and `git push`, `git rebase` and
+`git worktree` stay denied commands.
+
 ## How each target applies the boundary
 
 - **Claude Code** (`--settings`):

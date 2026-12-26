@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - A request with an unknown priority is refused: the CLI lists `low`, `normal` and `high`, the API answers 422
   and the admin MCP returns the error.
+- At the `sandbox` level, git works in the agent's worktree: the system sandbox lets git read and write the
+  factory's shared clone (`repo/`), where a worktree keeps its objects, refs and index. Before, no agent could
+  commit inside the sandbox. The file tools still cannot read `repo/`.
 - A PR the host squashed or rebased on merge keeps its history: the merge commit comes from the host (GitHub
   `mergeCommit`, Azure DevOps `lastMergeCommit`), and the trace, the history API (`trace.squashed`), the UI and
   the knowledge note say that the task commits are kept in the PR.
