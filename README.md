@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/banner.png" alt="Dark Factory: a local factory of AI agents that work like a real team" width="100%">
+<img src="https://raw.githubusercontent.com/FERRARINI1234/dark-factory/main/docs/images/banner.png" alt="Dark Factory: a local factory of AI agents that work like a real team" width="100%">
 
 You describe what you need. A Supervisor writes the spec, breaks it into tasks, hires specialists,
 delegates, reviews and integrates. A Reviewer approves the PR and the merge lands on `main`.
@@ -14,7 +14,7 @@ The product (CLI, UI, prompts, skills) is in English; the agents write their wor
 [![PyPI](https://img.shields.io/pypi/v/dark-factory-cli?color=5ec3f2)](https://pypi.org/project/dark-factory-cli/)
 ![Providers](https://img.shields.io/badge/providers-Claude%20Code%20%7C%20Cursor%20%7C%20OpenCode%20%7C%20Antigravity-8A2BE2)
 ![Status](https://img.shields.io/badge/status-alpha-orange)
-[![CI](https://github.com/FERRARINI1234/dark_factory/actions/workflows/ci.yml/badge.svg)](https://github.com/FERRARINI1234/dark_factory/actions/workflows/ci.yml)
+[![CI](https://github.com/FERRARINI1234/dark-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/FERRARINI1234/dark-factory/actions/workflows/ci.yml)
 
 </div>
 
@@ -65,7 +65,7 @@ Dark Factory builds that organization out of AI agents:
 - **Checked by something that is not an LLM.** Deterministic checks (your test suite) run before each
   integration and before the merge; what does not pass does not get in.
 
-<p align="center"><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/hierarchy.png" alt="Any hierarchy, any provider: a manager over two supervisors, each with developers on Claude Code, Antigravity, Cursor and OpenCode, plus QA, PR reviewer and librarian" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/FERRARINI1234/dark-factory/main/docs/images/hierarchy.png" alt="Any hierarchy, any provider: a manager over two supervisors, each with developers on Claude Code, Antigravity, Cursor and OpenCode, plus QA, PR reviewer and librarian" width="100%"></p>
 
 ## Features
 
@@ -92,7 +92,7 @@ Dark Factory builds that organization out of AI agents:
 
 ## How it works
 
-<p align="center"><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/how-it-works.png" alt="How a request becomes a merged pull request: request, spec and tasks, delegate, review and integrate, QA and PR, merge" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/FERRARINI1234/dark-factory/main/docs/images/how-it-works.png" alt="How a request becomes a merged pull request: request, spec and tasks, delegate, review and integrate, QA and PR, merge" width="100%"></p>
 
 **A single orchestrator** (FastAPI + uvicorn on `127.0.0.1`) is the only process that writes to the factory's
 files. Agents do not edit the state directly: they act only through the tools of the **factory MCP**,
@@ -160,14 +160,14 @@ From PyPI (from 0.5.0 on) or straight from GitHub:
 
 ```bash
 uv tool install dark-factory-cli                                          # PyPI (the command is dark-factory)
-uv tool install git+https://github.com/FERRARINI1234/dark_factory.git     # GitHub, the main branch
+uv tool install git+https://github.com/FERRARINI1234/dark-factory.git     # GitHub, the main branch
 ```
 
 Or from a clone:
 
 ```bash
-git clone https://github.com/FERRARINI1234/dark_factory.git
-cd dark_factory
+git clone https://github.com/FERRARINI1234/dark-factory.git
+cd dark-factory
 uv tool install .        # installs the dark-factory command
 dark-factory init        # prepares ~/.dark_factory
 dark-factory doctor      # checks git, claude, cursor, opencode, agy, gh and az
@@ -386,19 +386,19 @@ run: three requests to a small to-do CLI, with developers on Claude Code and Ant
 
 **Runs**: the live hierarchy, with each agent's task, context window, cost and model (a live trace of what each one does sits beside it).
 
-<img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-runs.png" alt="Runs view: live hierarchy of agents with their tasks, context usage, cost and provider, and the live trace" width="100%">
+<img src="https://raw.githubusercontent.com/FERRARINI1234/dark-factory/main/docs/images/ui-runs.png" alt="Runs view: live hierarchy of agents with their tasks, context usage, cost and provider, and the live trace" width="100%">
 
 **Board**: every task of every open spec, live.
 
-<img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-board.png" alt="Board view: tasks in To do, In progress, Blocked and Done columns" width="100%">
+<img src="https://raw.githubusercontent.com/FERRARINI1234/dark-factory/main/docs/images/ui-board.png" alt="Board view: tasks in To do, In progress, Blocked and Done columns" width="100%">
 
 <table>
 <tr>
-<td width="50%"><b>Spec history</b>: the trace from spec to commits, the numbers and the path, including a QA rejection and a review that asked for changes.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-spec-history.png" alt="Spec history: trace, numbers, spec path and tasks over time"></td>
-<td width="50%"><b>Report</b>: what the factory delivered in the period, with the change against the previous one.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-report.png" alt="Delivery report: specs delivered, PRs, approval on first review, request to merge time, cost"></td>
+<td width="50%"><b>Spec history</b>: the trace from spec to commits, the numbers and the path, including a QA rejection and a review that asked for changes.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark-factory/main/docs/images/ui-spec-history.png" alt="Spec history: trace, numbers, spec path and tasks over time"></td>
+<td width="50%"><b>Report</b>: what the factory delivered in the period, with the change against the previous one.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark-factory/main/docs/images/ui-report.png" alt="Delivery report: specs delivered, PRs, approval on first review, request to merge time, cost"></td>
 </tr>
 <tr>
-<td colspan="2"><b>Chat</b>: talk to any agent; your message enters its session as an intervention.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark_factory/main/docs/images/ui-chat.png" alt="Chat with an Antigravity developer: tool calls, its report and the Supervisor's reply" width="100%"></td>
+<td colspan="2"><b>Chat</b>: talk to any agent; your message enters its session as an intervention.<br><br><img src="https://raw.githubusercontent.com/FERRARINI1234/dark-factory/main/docs/images/ui-chat.png" alt="Chat with an Antigravity developer: tool calls, its report and the Supervisor's reply" width="100%"></td>
 </tr>
 </table>
 
@@ -480,7 +480,7 @@ and corrects course.
 
 ## Manage from your Claude Code or Cursor
 
-The [`integrations/`](https://github.com/FERRARINI1234/dark_factory/tree/main/integrations/) folder has what your Claude Code or Cursor needs to manage the
+The [`integrations/`](https://github.com/FERRARINI1234/dark-factory/tree/main/integrations/) folder has what your Claude Code or Cursor needs to manage the
 factory by conversation:
 
 - **4 skills**, in the `SKILL.md` format both clients read:
@@ -660,7 +660,7 @@ Every state change becomes a commit in the factory's git (`SPEC-001/T-01: starte
   but a shell command can still read outside it by another route. The `sandbox` level closes that with the
   operating system's sandbox; at that level, Cursor and OpenCode still stay at `rules`. Antigravity works the other
   way: its file tools ignore rules, so from the `rules` level it runs in the system sandbox. The network is not isolated.
-  Details in [docs/ISOLATION.md](https://github.com/FERRARINI1234/dark_factory/blob/main/docs/ISOLATION.md).
+  Details in [docs/ISOLATION.md](https://github.com/FERRARINI1234/dark-factory/blob/main/docs/ISOLATION.md).
 - **CLI versions:** the stream format changes between versions. `dark-factory check-providers` runs a
   minimal real turn on each installed CLI (a few cents), resumes the session and checks text, usage,
   `session_id` and cost. The version that passes is recorded in `~/.dark_factory/providers.json`, and `doctor`
@@ -690,14 +690,14 @@ and commands. Your factories move over on their own:
   factory's target repository is not touched: the migration names it and the command to run,
   `dark-factory connect claude --project <repo>` (or `cursor`), which replaces the old names.
 - **Scripts.** The old command names, flags, API routes and MCP tool names are gone, with no aliases; see the
-  [CHANGELOG](https://github.com/FERRARINI1234/dark_factory/blob/main/CHANGELOG.md).
+  [CHANGELOG](https://github.com/FERRARINI1234/dark-factory/blob/main/CHANGELOG.md).
 
 ## Development
 
-To contribute, see [`CONTRIBUTING.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/CONTRIBUTING.md): setup, CI checks, conventions and the real smoke test.
-The architecture fits on one page in [`docs/ARCHITECTURE.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/docs/ARCHITECTURE.md), and
-[`docs/NEW_PROVIDER.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/docs/NEW_PROVIDER.md) shows how to add a provider. Security issues go
-through the private reporting described in [`SECURITY.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/SECURITY.md).
+To contribute, see [`CONTRIBUTING.md`](https://github.com/FERRARINI1234/dark-factory/blob/main/CONTRIBUTING.md): setup, CI checks, conventions and the real smoke test.
+The architecture fits on one page in [`docs/ARCHITECTURE.md`](https://github.com/FERRARINI1234/dark-factory/blob/main/docs/ARCHITECTURE.md), and
+[`docs/NEW_PROVIDER.md`](https://github.com/FERRARINI1234/dark-factory/blob/main/docs/NEW_PROVIDER.md) shows how to add a provider. Security issues go
+through the private reporting described in [`SECURITY.md`](https://github.com/FERRARINI1234/dark-factory/blob/main/SECURITY.md).
 
 ```bash
 uv sync
@@ -707,7 +707,7 @@ uv run mypy                      # strict
 ```
 
 The same trio runs on GitHub Actions on every push and PR (`.github/workflows/ci.yml`). Each layer runs
-on its own with `uv run pytest -m unit`, `-m integration` or `-m e2e`. [`tests/README.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/tests/README.md)
+on its own with `uv run pytest -m unit`, `-m integration` or `-m e2e`. [`tests/README.md`](https://github.com/FERRARINI1234/dark-factory/blob/main/tests/README.md)
 explains how the suite is organized, the helpers and how to write a new test.
 
 The E2E tests use a scripted `FakeAdapter`, which also simulates hung turns and providers that go down,
@@ -742,11 +742,11 @@ Contributions are welcome: open an issue or a PR.
 
 ### Publishing a release
 
-A `v*` tag triggers the [`release.yml`](https://github.com/FERRARINI1234/dark_factory/blob/main/.github/workflows/release.yml) pipeline: it runs the CI checks, builds the package,
+A `v*` tag triggers the [`release.yml`](https://github.com/FERRARINI1234/dark-factory/blob/main/.github/workflows/release.yml) pipeline: it runs the CI checks, builds the package,
 checks that it installs, publishes to TestPyPI and, after approval in the GitHub `pypi` environment, to PyPI. Publishing
 uses Trusted Publishing (OIDC), with no stored token. The version history is in
-[`CHANGELOG.md`](https://github.com/FERRARINI1234/dark_factory/blob/main/CHANGELOG.md).
+[`CHANGELOG.md`](https://github.com/FERRARINI1234/dark-factory/blob/main/CHANGELOG.md).
 
 ## License
 
-[MIT](https://github.com/FERRARINI1234/dark_factory/blob/main/LICENSE) © 2026 Diego Ferrarini. Use, modify and redistribute freely.
+[MIT](https://github.com/FERRARINI1234/dark-factory/blob/main/LICENSE) © 2026 Diego Ferrarini. Use, modify and redistribute freely.

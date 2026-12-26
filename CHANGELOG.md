@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 - Every other label says **Dark Factory** too: the notices agents receive (`[Dark Factory] ...`), the commit author,
   the CLI help, the dashboard title, the agents' rules, the admin MCP and the Claude Code and Cursor commands and skills.
   Internal ids (the `dark_factory` sender in message files, the module and the package) stay as they are.
+- The repository moved to `FERRARINI1234/dark-factory`; every link points there (GitHub redirects the old one).
 
 ### Fixed
 - A Claude Code manager could not read the integration worktree at the `rules` and `sandbox` levels, so every
@@ -205,13 +206,13 @@ All notable changes to this project are documented here. The format follows
   flow up to the merge with local, GitHub and Azure DevOps hosts, REST + SSE API, the browser UI, the CLI and
   the admin MCP.
 
-[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.8.1...HEAD
-[0.8.1]: https://github.com/FERRARINI1234/dark_factory/compare/v0.8.0...v0.8.1
-[0.8.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/FERRARINI1234/dark_factory/releases/tag/v0.3.0
-[0.2.0]: https://github.com/FERRARINI1234/dark_factory/tree/7476fd5
-[0.1.0]: https://github.com/FERRARINI1234/dark_factory/tree/7643ca6
+[Unreleased]: https://github.com/FERRARINI1234/dark-factory/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/FERRARINI1234/dark-factory/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/FERRARINI1234/dark-factory/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/FERRARINI1234/dark-factory/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/FERRARINI1234/dark-factory/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/FERRARINI1234/dark-factory/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/FERRARINI1234/dark-factory/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/FERRARINI1234/dark-factory/releases/tag/v0.3.0
+[0.2.0]: https://github.com/FERRARINI1234/dark-factory/tree/7476fd5
+[0.1.0]: https://github.com/FERRARINI1234/dark-factory/tree/7643ca6

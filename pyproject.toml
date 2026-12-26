@@ -36,11 +36,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/FERRARINI1234/dark_factory"
-Repository = "https://github.com/FERRARINI1234/dark_factory"
-Issues = "https://github.com/FERRARINI1234/dark_factory/issues"
-Changelog = "https://github.com/FERRARINI1234/dark_factory/blob/main/CHANGELOG.md"
-Documentation = "https://github.com/FERRARINI1234/dark_factory#readme"
+Homepage = "https://github.com/FERRARINI1234/dark-factory"
+Repository = "https://github.com/FERRARINI1234/dark-factory"
+Issues = "https://github.com/FERRARINI1234/dark-factory/issues"
+Changelog = "https://github.com/FERRARINI1234/dark-factory/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/FERRARINI1234/dark-factory#readme"
 
 [project.scripts]
 dark-factory = "dark_factory.cli:app"

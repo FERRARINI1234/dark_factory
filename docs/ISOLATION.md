@@ -1,6 +1,6 @@
 # Agent isolation
 
-dark_factory isolates the agents without containers. The level comes from `isolation` in `FACTORY.md`, and the
+Dark Factory isolates the agents without containers. The level comes from `isolation` in `FACTORY.md`, and the
 committed version always applies: an agent cannot loosen its own isolation.
 
 | Level | What it guarantees |

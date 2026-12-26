@@ -42,7 +42,7 @@ jobs:
 
       - name: Identidade do git (os testes criam repositórios e commits)
         run: |
-          git config --global user.name "dark_factory CI"
+          git config --global user.name "Dark Factory CI"
           git config --global user.email "ci@dark-factory.local"
           git config --global init.defaultBranch main
 
