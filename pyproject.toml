@@ -1,5 +1,5 @@
 [project]
-name = "dark-factory"
+name = "dark-factory-cli"
 version = "0.8.1"
 description = "Local factory of hierarchical AI agents (Claude Code, Cursor, OpenCode and Antigravity) with file-based state"
 readme = "README.md"

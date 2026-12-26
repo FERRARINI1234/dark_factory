@@ -301,7 +301,7 @@ wheels = [
 ]
 
 [[package]]
-name = "dark-factory"
+name = "dark-factory-cli"
 version = "0.8.1"
 source = { editable = "." }
 dependencies = [

@@ -1,8 +1,8 @@
 name: Release
 
-# Uma tag v* (ex.: v0.5.0) roda os gates, gera o pacote, publica no TestPyPI e, depois da aprovação no
-# ambiente "pypi", no PyPI. Publicação por Trusted Publishing (OIDC): nenhum token guardado no repositório.
-# Para só ensaiar no TestPyPI, rode o workflow à mão (Actions > Release > Run workflow).
+# A v* tag (e.g. v0.8.1) runs the gates, builds the package and, once approved in the "pypi" environment,
+# publishes it to PyPI as dark-factory-cli. Trusted Publishing (OIDC): no token is stored in the repository.
+# To rehearse on TestPyPI only, run the workflow by hand (Actions > Release > Run workflow).
 
 on:
   push:
@@ -66,10 +66,11 @@ jobs:
 
   testpypi:
     needs: pacote
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment:
       name: testpypi
-      url: https://test.pypi.org/p/dark-factory
+      url: https://test.pypi.org/p/dark-factory-cli
     permissions:
       id-token: write
     steps:
@@ -84,12 +85,12 @@ jobs:
           skip-existing: true
 
   pypi:
-    needs: testpypi
+    needs: pacote
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/dark-factory
+      url: https://pypi.org/p/dark-factory-cli
     permissions:
       id-token: write
     steps:

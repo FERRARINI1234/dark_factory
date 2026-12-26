@@ -9,8 +9,9 @@ All notable changes to this project are documented here. The format follows
 ## [0.8.1] - 2026-12-26
 
 ### Fixed
-- Package metadata for the first PyPI release: the description lists all four providers, and the README links
-  point to GitHub, so they work on the PyPI page.
+- Package metadata for the first PyPI release: the package is `dark-factory-cli` (PyPI refuses `dark-factory`,
+  too close to an existing project; the command stays `dark-factory`), the description lists all four providers,
+  and the README links point to GitHub, so they work on the PyPI page.
 
 ## [0.8.0] - 2026-12-26
 

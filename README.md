@@ -186,7 +186,7 @@ repeats until approval.
 From PyPI (from 0.5.0 on) or straight from GitHub:
 
 ```bash
-uv tool install dark-factory                                              # PyPI
+uv tool install dark-factory-cli                                          # PyPI (the command is dark-factory)
 uv tool install git+https://github.com/FERRARINI1234/dark_factory.git     # GitHub, the main branch
 ```
 
