@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+### Added
+- **Antigravity provider** (`provider: antigravity`, CLI `agy`, Gemini models), over the Agent Client Protocol
+  (`agy acp`): the factory's MCPs and the composed context per session, the model per session, resume with
+  `session/load`, tokens and context window per turn, cost estimated from `prices_usd_per_mtok`. The factory
+  answers its permission requests and refuses the denied commands. Its file tools ignore rules, so from the
+  `rules` level it runs in the system sandbox; `serve` refuses to start without it, and `doctor` says why.
+  `doctor`, `check-providers`, the quickstart and the panel know it.
+
 ### Fixed
 - A request with an unknown priority is refused: the CLI lists `low`, `normal` and `high`, the API answers 422
   and the admin MCP returns the error.
@@ -174,7 +184,8 @@ All notable changes to this project are documented here. The format follows
   flow up to the merge with local, GitHub and Azure DevOps hosts, REST + SSE API, the browser UI, the CLI and
   the admin MCP.
 
-[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/FERRARINI1234/dark_factory/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/FERRARINI1234/dark_factory/compare/v0.4.0...v0.5.0

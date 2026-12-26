@@ -1,7 +1,7 @@
 # Architecture
 
 dark_factory runs a team of AI *agents* on your machine. Each agent is a session of an agent CLI
-(Claude Code, Cursor or OpenCode) working in its own git worktree. Agents talk only through the factory's MCP
+(Claude Code, Cursor, OpenCode or Antigravity) working in its own git worktree. Agents talk only through the factory's MCP
 tools; the orchestrator wakes them when a message arrives and enforces the rules (checks, review, budget,
 isolation).
 
@@ -25,8 +25,8 @@ isolation).
 ┌──────────────┐  ┌───────────────────┐ ┌──────────────┐ ┌──────────────────────┐
 │ store/       │  │ providers/        │ │ git_svc/     │ │ host_svc/            │
 │ Markdown +   │  │ claude · cursor · │ │ worktrees ·  │ │ local · github ·     │
-│ front matter │  │ opencode · fake   │ │ integration  │ │ azure_devops (PRs)   │
-│ in git       │  │ contract·isolation│ └──────────────┘ └──────────────────────┘
+│ front matter │  │ opencode · agy ·  │ │ integration  │ │ azure_devops (PRs)   │
+│ in git       │  │ acp · fake · iso. │ └──────────────┘ └──────────────────────┘
 └──────────────┘  └───────────────────┘
    domain/ (models, state machines) · quality/ (checks) · telemetry/ · knowledge/ · notify/
 ```

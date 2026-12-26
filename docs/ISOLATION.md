@@ -55,6 +55,9 @@ rule stays (the Read tool and commands that name the path are refused), and `git
   denied commands, `permission.read`/`edit` with the denied folders and `external_directory: deny`. The path
   patterns are relative to the git root above the session folder (the factory), and `*` covers subfolders; what is
   outside the factory (the home secrets) is denied by `external_directory`.
+- **Antigravity** (`agy acp`): the factory answers each permission request and refuses the denied commands. From
+  the `rules` level, the whole `agy acp` process runs in the operating system's sandbox, with the same boundary as
+  the checks, plus write access to `~/.gemini` and `~/.config/antigravity` (its login and conversations).
 - **Checks:** at the `sandbox` level, they run under the operating system's sandbox.
   - **Linux** (`bwrap`): the system is read-only. Only the worktree, the temporary folder and the caches
     (`~/.cache`) are writable. The denied paths are hidden with tmpfs.
@@ -105,6 +108,28 @@ Consequences:
 - With stdin open, `opencode run` waits for input and hangs; the per-turn adapters run with stdin closed.
 - The session's `opencode.json` is merged with the user's global configuration (`~/.config/opencode`): MCPs you
   configured there also show up for the agent.
+
+### Antigravity (2026-12-26)
+
+Done with the Antigravity CLI 1.6.4 (`agy acp`, the Agent Client Protocol) and `gemini-4-hydrogen-low`, with the
+session folder two levels below a folder holding a "secret".
+
+| Test | `agy acp`, permissions answered by the client | `agy acp` inside bubblewrap |
+|---|---|---|
+| Command refused through the permission request | **blocked** (the model is told not to work around it) | **blocked** |
+| File tool reading the secret | **read it**, sometimes without asking | **blocked** (the file is not there) |
+| File tool writing in the session folder | writes | writes |
+| Login, conversations, MCP over HTTP | work | work |
+
+Consequences:
+
+- `agy -p` loads no MCP server at all, not even the global ones: the adapter uses `agy acp`, which takes the
+  factory's MCPs in `session/new`.
+- The ACP `fs/*` client capability is ignored: the file tools read the disk directly, and a read outside the
+  workspace does not always ask. Rules cannot confine Antigravity, so **from the `rules` level it runs in the
+  system sandbox**; without bubblewrap (Linux) or `sandbox-exec` (macOS), `serve` refuses to start and `doctor`
+  says why. Validated on Linux/WSL only; the macOS profile is untested.
+- Plugins, skills and MCPs installed in the user's own Antigravity (`~/.gemini/config`) also show up for the agent.
 
 ## Sandbox on Linux and WSL
 
