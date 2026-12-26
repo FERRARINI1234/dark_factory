@@ -31,7 +31,7 @@ const pauseLabel = (paused) => (paused ? "Resume factory" : "Pause factory");
 
 async function reload() {
   [state.factory, state.agents] = await Promise.all([api("/factory"), api("/agents")]);
-  $("#title").textContent = "dark_factory · " + state.factory.name;
+  $("#title").textContent = "Dark Factory · " + state.factory.name;
   $("#bt-pause").textContent = pauseLabel(state.factory.paused);
 }
 
